@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en-AU">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#102a28">
+  <title>MoveAU | Trip planning test surface</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to main content</a>
+  <header class="topbar">
+    <div class="top-inner">
+      <a class="brand" href="/" aria-label="MoveAU home"><span aria-hidden="true" class="brand-icon">↗</span> MoveAU</a>
+      <nav aria-label="MoveAU sections">
+        <button type="button" data-page="planner" aria-current="page">Plan</button>
+        <button type="button" data-page="live-map">Map &amp; data</button>
+        <button type="button" data-page="trips">Trips</button>
+        <button type="button" data-page="settings">Preferences</button>
+        <button type="button" data-page="costs">Costs</button>
+      </nav>
+      <span class="environment" id="environment-badge">Synthetic data</span>
+    </div>
+  </header>
+  <main id="main" tabindex="-1">
+    <div class="control-strip">
+      <div><label for="environment">Data</label>
+        <select id="environment"><option value="fixture">Sydney acceptance fixtures</option><option value="live">Authorised provider mode</option></select>
+      </div>
+      <div id="scenario-control"><label for="scenario">Scenario</label>
+        <select id="scenario"><option value="normal">Normal</option><option value="disrupted">Delays &amp; closures</option><option value="unavailable">Provider outage</option></select>
+      </div>
+      <p id="mode-description">Sample trip clock · Friday 4 December 2026, 6:30 pm AEDT. For testing only.</p>
+    </div>
+
+    <section id="planner" data-panel>
+      <div class="intro">
+        <h1>Where are you headed?</h1>
+        <p>Plan a journey by time, cost, or the way you prefer to travel.</p>
+      </div>
+      <div class="planner-grid">
+        <div class="planner-column">
+          <section class="card agent" aria-labelledby="agent-title">
+            <div class="card-header"><h2 id="agent-title">Travel agent</h2><button type="button" class="quiet" id="reset">New conversation</button></div>
+            <ul id="thread" aria-label="Conversation history"></ul>
+            <div class="examples" aria-label="Example prompts">
+              <button type="button" data-demo="Drive from Schofields to Town Hall, fill up with the cheapest petrol on my way.">Drive &amp; refuel</button>
+              <button type="button" data-demo="Take the train from Schofields to Town Hall; I need to be in the city by 9 pm.">Train by 9 pm</button>
+              <button type="button" data-demo="Compare the cheapest way to get from Schofields to Town Hall by 9 pm. I can drive or take public transport.">Compare modes</button>
+            </div>
+            <form id="composer">
+              <label for="message">Your request</label>
+              <textarea id="message" rows="2" maxlength="350" required placeholder="Take the train to Town Hall by 9 pm"></textarea>
+              <div class="actions">
+                <button type="submit" id="send" class="primary">Send request</button>
+                <button type="button" id="mic" hidden>Talk</button>
+                <button type="button" id="speak" hidden>Read result aloud</button>
+              </div>
+              <div id="voice-settings" hidden><label class="check"><input type="checkbox" id="voice-consent"> I am stationary and permit browser speech recognition. My browser or operating system may process audio online.</label></div>
+              <p class="fine" id="voice-help">Keyboard dictation is also available if your device supports it.</p>
+            </form>
+            <details class="location">
+              <summary>Use current location for one request</summary>
+              <p class="fine">MoveAU sends the position to this local planner once and clears it from the form. The limited place resolver uses named locations for fixture routes.</p>
+              <label for="location-state">State or territory</label>
+              <select id="location-state" aria-label="State or territory"></select>
+              <button type="button" id="locate">Allow one location reading</button>
+              <button type="button" id="clear-location" hidden>Clear location</button>
+            </details>
+            <p id="agent-status" class="status" role="status" aria-live="polite"></p>
+          </section>
+          <section class="card" id="result-card" aria-labelledby="result-title" hidden>
+            <div class="card-header"><h2 id="result-title">Journey options</h2><button type="button" id="save-trip" hidden>Save trip</button></div>
+            <div id="results"></div>
+          </section>
+        </div>
+        <aside class="card map-card" aria-labelledby="map-title">
+          <div class="card-header"><h2 id="map-title">Journey map</h2><span class="map-chip" id="map-state">Route overlay</span></div>
+          <div id="map-empty"><p>Route and data locations appear here when you run a request.</p></div>
+          <canvas id="map" width="600" height="390" role="img" aria-label="Route geometry. A text equivalent follows." hidden></canvas>
+          <p id="map-text" class="fine"></p>
+          <label class="check" id="basemap-control" hidden><input type="checkbox" id="basemap"> Load OpenStreetMap tiles for this view</label>
+          <p class="fine" id="basemap-note" hidden>Tile requests reveal the viewed area to OpenStreetMap. <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a></p>
+        </aside>
+      </div>
+    </section>
+
+    <section id="live-map" data-panel hidden>
+      <div class="intro"><h1>Map &amp; data</h1><p>Query the same parking, traffic, fuel, and transit data used by the planner.</p></div>
+      <div class="card">
+        <h2>Search an available layer</h2>
+        <form id="layer-form">
+          <label for="layer">Layer</label>
+          <select id="layer"><option value="parking">Parking</option><option value="traffic">Road impacts</option><option value="fuel">Fuel prices</option><option value="delays">Transit delays</option><option value="vehicles">Bus positions</option></select>
+          <label for="layer-place">Suburb or city</label><input id="layer-place" placeholder="Town Hall" maxlength="100" required>
+          <div id="bus-row" hidden><label for="bus-route">Bus route number</label><input id="bus-route" placeholder="745" maxlength="10"></div>
+          <button type="submit" class="primary">Show on journey map</button>
+        </form>
+        <h2>Jurisdiction coverage</h2>
+        <ul id="coverage"></ul>
+      </div>
+    </section>
+
+    <section id="trips" data-panel hidden>
+      <div class="intro"><h1>Saved trips</h1><p>Trips you save stay in this browser. Each replay recalculates the journey.</p></div>
+      <div class="card" id="saved-trips"></div>
+    </section>
+
+    <section id="settings" data-panel hidden>
+      <div class="intro"><h1>Travel preferences</h1><p>Save origins and travel defaults on this device. A conversation can override these values for the current trip.</p></div>
+      <form class="card" id="preferences">
+        <div class="form-grid" id="preference-fields"></div>
+        <div class="actions"><button class="primary" type="submit">Save preferences</button><button type="button" id="delete-preferences">Delete saved preferences</button></div>
+        <p id="preferences-status" role="status"></p>
+      </form>
+    </section>
+
+    <section id="costs" data-panel hidden>
+      <div class="intro"><h1>Costs &amp; quotas</h1><p>Travel costs appear with each journey. This register tracks project operating costs and provider limits.</p></div>
+      <div class="card" id="cost-content" aria-live="polite"></div>
+    </section>
+  </main>
+</body>
+</html>

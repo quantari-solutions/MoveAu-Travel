@@ -1,0 +1,12 @@
+.env
+.env.*
+!.env.example
+node_modules/
+.expo/
+dist/
+mobile/android/
+mobile/ios/
+*.apk
+*.ipa
+*.jks
+*.p12

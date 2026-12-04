@@ -1,0 +1,14 @@
+{
+  "cli": { "appVersionSource": "local" },
+  "build": {
+    "internal": {
+      "distribution": "internal",
+      "android": { "buildType": "apk" },
+      "ios": { "simulator": false }
+    },
+    "testflight": {
+      "distribution": "store",
+      "ios": { "simulator": false }
+    }
+  }
+}

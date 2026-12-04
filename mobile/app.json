@@ -1,0 +1,23 @@
+{
+  "expo": {
+    "name": "MoveAU Integration",
+    "slug": "moveau-integration",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "platforms": ["android", "ios"],
+    "ios": { "bundleIdentifier": "dev.moveau.integration", "supportsTablet": true },
+    "android": { "package": "dev.moveau.integration" },
+    "plugins": [
+      ["expo-location", {
+        "locationWhenInUsePermission": "Allow MoveAU to use your location for one nearby search when you choose to share it.",
+        "isIosBackgroundLocationEnabled": false,
+        "isAndroidBackgroundLocationEnabled": false,
+        "isAndroidForegroundServiceEnabled": false
+      }],
+      ["expo-speech-recognition", {
+        "microphonePermission": "Allow MoveAU to listen when you press Talk. You review the transcript before using it.",
+        "speechRecognitionPermission": "Allow MoveAU to use device speech recognition for the trip prompt."
+      }]
+    ]
+  }
+}
