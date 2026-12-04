@@ -1,0 +1,106 @@
+name: Android APK release
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: moveau-android-release
+  cancel-in-progress: false
+
+jobs:
+  android:
+    if: github.repository == 'quantari-solutions/MoveAu-Travel'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    permissions:
+      contents: write
+    env:
+      EXPO_NO_TELEMETRY: '1'
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Verify version tag and test the planner
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node mobile/scripts/android-release.mjs check-tag "$TAG"
+          npm test
+      - name: Prepare Android SDK and Expo
+        working-directory: mobile
+        run: |
+          tools="${ANDROID_HOME:?}/cmdline-tools/latest/bin"
+          if [[ -x "$tools/android" ]]; then
+            printf '%s\n' y y y y y y y y | "$tools/android" --no-metrics sdk install \
+              'platforms/android-37.0' 'build-tools/37.0.0' 'build-tools/36.0.0' 'ndk/27.1.12297006' 'cmake/3.22.1'
+          else
+            printf '%s\n' y y y y y y y y | "$tools/sdkmanager" --install \
+              'platforms;android-37.0' 'build-tools;37.0.0' 'build-tools;36.0.0' 'ndk;27.1.12297006' 'cmake;3.22.1'
+          fi
+          test -f "$ANDROID_HOME/platforms/android-37.0/android.jar"
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run typecheck
+          node node_modules/expo/bin/cli prebuild --platform android --no-install
+      - name: Assemble unsigned release APK
+        working-directory: mobile/android
+        env:
+          EXPO_OFFLINE: '1'
+        run: ./gradlew --no-daemon --console=plain :app:assembleRelease -PreactNativeArchitectures=arm64-v8a
+      - name: Sign and verify APK with the original MoveAU key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.MOVEAU_ANDROID_KEYSTORE_BASE64 }}
+          SIGNING_PASSWORD: ${{ secrets.MOVEAU_ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [[ -z "$KEYSTORE_BASE64" || -z "$SIGNING_PASSWORD" ]]; then
+            echo 'Configure the original MoveAU keystore and its password as Actions secrets.' >&2
+            exit 1
+          fi
+          umask 077
+          key=$(mktemp "$RUNNER_TEMP/moveau-key.XXXXXXXX")
+          aligned=$(mktemp "$RUNNER_TEMP/moveau-aligned.XXXXXXXX")
+          trap 'rm -f -- "$key" "$aligned"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$key"
+          unset KEYSTORE_BASE64
+          tools="$ANDROID_HOME/build-tools/37.0.0"
+          mkdir -p android-release
+          apk="android-release/MoveAU-Android-${TAG#v}.apk"
+          "$tools/zipalign" -f -P 16 4 mobile/android/app/build/outputs/apk/release/app-release-unsigned.apk "$aligned"
+          "$tools/apksigner" sign --ks "$key" --ks-key-alias moveau-release \
+            --ks-pass env:SIGNING_PASSWORD --key-pass env:SIGNING_PASSWORD --v4-signing-enabled false --out "$apk" "$aligned"
+          unset SIGNING_PASSWORD
+          signature=$("$tools/apksigner" verify --verbose --print-certs "$apk")
+          grep -Fxq 'Number of signers: 1' <<< "$signature"
+          certificate=$(sed -En 's/^(Signer #[0-9]+|V[0-9]+\.[0-9]+ Signer:) certificate SHA-256 digest: ([0-9a-fA-F]{64})[[:space:]]*$/\2/p' <<< "$signature" | tr '[:upper:]' '[:lower:]' | sort -u)
+          expected=$(tr -d '\r\n' < mobile/release-signer.sha256)
+          [[ "$certificate" == "$expected" ]]
+          "$tools/zipalign" -c -P 16 4 "$apk"
+          versionCode=$(node -p "require('./mobile/app.json').expo.android.versionCode")
+          "$tools/aapt2" dump badging "$apk" > "$RUNNER_TEMP/moveau-badging.txt"
+          grep -F "package: name='dev.moveau.integration' versionCode='$versionCode' versionName='${TAG#v}'" "$RUNNER_TEMP/moveau-badging.txt"
+          node mobile/scripts/android-release.mjs manifest "$apk"
+      - name: Publish the verified APK and update manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if draft=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft); then
+            [[ "$draft" == 'true' ]] || { echo 'This release is already published.' >&2; exit 1; }
+          else
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
+              --title "MoveAU ${TAG#v} for Android" --generate-notes --draft
+          fi
+          gh release upload "$TAG" "android-release/MoveAU-Android-${TAG#v}.apk" android-release/moveau-update.json \
+            --repo "$GITHUB_REPOSITORY" --clobber
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest

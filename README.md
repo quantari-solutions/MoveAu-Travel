@@ -1,6 +1,8 @@
 # MoveAu-Travel
 
-MoveAU plans trips from a conversation. This first implementation adds a shared TypeScript journey engine, a local web surface and an Expo Android/iOS client. The starting Git commit contained this README only. The v0.3 source and its tests were unavailable for comparison.
+MoveAU plans trips from a conversation. The project uses a shared TypeScript journey engine, a local web surface and an Expo Android/iOS client. The starting Git commit contained this README only. The v0.3 source and its tests were unavailable for comparison.
+
+For Android installation, signing, and the **Preferences → App updates** screen, see the [Android release guide](docs/ANDROID-RELEASE.md).
 
 ## Run the web surface
 
@@ -24,7 +26,8 @@ The fixture clock is 4 December 2026, 6:30 pm AEDT. The browser and native clien
 | Melbourne parking | A bounded CBD sample was retrieved from the public council sensor API and verified through the journey layer. Operator enablement is required for local use. |
 | NSW road impacts | The TfNSW open incident adapter passed contract tests. Live verification requires an authorised key and confirmed quota. |
 | Park&Ride and private parking | Park&Ride is exercised with fixtures. A loopback-only, authenticated partner intake supports validated observations. Real partner data and agreements are pending. |
-| Android and iOS | The Expo SDK 58 client has internal and TestFlight build profiles. Android and iOS bundles were exported. Signed packages and real-device tests remain pending. |
+| Android | Signed MoveAU 0.1.0 APK for 64-bit ARM phones on Android 7.0 or later. The release workflow and in-app update checks are ready. A real-device upgrade is pending. |
+| iOS | The Expo SDK 58 client has a TestFlight build profile and an exported JavaScript bundle. A signed iOS package and real-device tests are pending. |
 | Approved spend | $0 AUD. The register tracks published references, estimates and verified bills separately. |
 
 - [Acceptance and executed checks](docs/ACCEPTANCE.md)

@@ -10,6 +10,7 @@ import { fixtureClock, fixtureProviders, type FixtureScenario } from '../src/fix
 import { approvedSpendAud, costRegister, monthlyProjections } from '../src/finance.ts';
 import { defaultPreferences, fuelTypes, jurisdictions, modes, preferences, type Coordinate, type Jurisdiction, type Preferences } from '../src/model.ts';
 import { RouteOverlay } from './RouteOverlay';
+import { AndroidUpdates } from './AndroidUpdates';
 
 const screens = ['Plan', 'Map', 'Trips', 'Preferences', 'Costs'] as const;
 type Screen = typeof screens[number];
@@ -295,6 +296,7 @@ function AppBody() {
       </>}
       {screen === 'Preferences' && <>
         <Text accessibilityRole="header" style={styles.heading}>Preferences</Text>
+        <AndroidUpdates />
         {Object.entries(labels).map(([rawKey, label]) => {
           const key = rawKey as keyof Preferences;
           const options = choices[key];

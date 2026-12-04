@@ -6,7 +6,10 @@ node_modules/
 dist/
 mobile/android/
 mobile/ios/
+mobile/modules/*/android/build/
 *.apk
 *.ipa
 *.jks
 *.p12
+*.dpapi
+android-release/

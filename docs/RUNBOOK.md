@@ -33,7 +33,7 @@ For multi-user staging, keep the loopback implementation behind an authenticated
 
 ## Android and iOS
 
-The native client imports the parent TypeScript engine. Keep both directories in the same checkout. `dev.moveau.integration` is a temporary bundle identifier used for the isolated source verification. Set the registered identifiers and application name before signing a release.
+The native client imports the parent TypeScript engine. Keep both directories in the same checkout. `dev.moveau.integration` is the package identifier for the Android sideload release track and its updates. Confirm the iOS bundle identifier before signing an iOS release.
 
 ```powershell
 cd mobile
@@ -55,4 +55,4 @@ npx eas-cli build --platform ios --profile internal
 npx eas-cli build --platform ios --profile testflight
 ```
 
-On signed physical builds verify microphone allow/deny, on-device language support, transcript review, audio output, headphone or silent-mode behaviour, one-time GPS and denial fallback, map/VoiceOver/TalkBack access and preference deletion. Push and background tests follow worker and notification provisioning. No signed APK or IPA was produced from the Windows QA environment.
+On signed physical builds verify microphone allow/deny, on-device language support, transcript review, audio output, headphone or silent-mode behaviour, one-time GPS and denial fallback, map/VoiceOver/TalkBack access and preference deletion. Push and background tests follow worker and notification provisioning. See the [Android release guide](ANDROID-RELEASE.md) for the separate APK signing and verification workflow.

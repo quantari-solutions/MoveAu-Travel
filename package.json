@@ -6,6 +6,6 @@
   "engines": { "node": ">=24" },
   "scripts": {
     "start": "node src/server.ts",
-    "test": "node --test tests/engine.test.ts tests/integration.test.ts"
+    "test": "node --test tests/engine.test.ts tests/integration.test.ts tests/android-release.test.ts"
   }
 }
