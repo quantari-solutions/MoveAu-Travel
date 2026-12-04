@@ -2,13 +2,15 @@ import React, { useEffect, useRef, useState } from 'react';
 import { AppState, Pressable, ScrollView, StatusBar, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { fetch as expoFetch } from 'expo/fetch';
 import * as Location from 'expo-location';
 import * as Speech from 'expo-speech';
 import { ExpoSpeechRecognitionModule as recognizer, useSpeechRecognitionEvent } from 'expo-speech-recognition';
-import { answer, type LocationUse, type Reply } from '../src/engine.ts';
+import { answer, type LayerItem, type LocationUse, type Reply } from '../src/engine.ts';
 import { fixtureClock, fixtureProviders, type FixtureScenario } from '../src/fixtures.ts';
 import { approvedSpendAud, costRegister, monthlyProjections } from '../src/finance.ts';
-import { defaultPreferences, fuelTypes, jurisdictions, modes, preferences, type Coordinate, type Jurisdiction, type Preferences } from '../src/model.ts';
+import { defaultPreferences, freshness, fuelTypes, jurisdictions, modes, preferences, type Coordinate, type Jurisdiction, type Preferences } from '../src/model.ts';
+import { LivePlannerError, livePlannerEndpoint, requestLivePlan } from '../src/live-planner-client.ts';
 import { RouteOverlay } from './RouteOverlay';
 import { AndroidUpdates } from './AndroidUpdates';
 
@@ -17,11 +19,16 @@ type Screen = typeof screens[number];
 interface SavedTrip { id: string; name: string; turns: string[] }
 const prefKey = 'moveau.preferences.v1';
 const tripKey = 'moveau.trips.v1';
-const samples = {
+const fixtureSamples = {
   'Drive & refuel': 'Drive from Schofields to Town Hall, fill up with the cheapest petrol on my way.',
   'Train by 9 pm': 'Take the train from Schofields to Town Hall; I need to be in the city by 9 pm.',
   'Compare modes': 'Compare the cheapest way to get from Schofields to Town Hall by 9 pm. I can drive or take public transport.',
 };
+const liveSamples = {
+  'Melbourne parking': 'Show live parking near Melbourne',
+  'NSW road incidents': 'Are any roads closed near Town Hall?',
+};
+const liveEndpoint = livePlannerEndpoint(process.env.EXPO_PUBLIC_MOVEAU_API_ORIGIN);
 const clock = (value: number, timeZone?: string) => new Intl.DateTimeFormat('en-AU', {
   timeZone: timeZone ?? 'Australia/Sydney', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
 }).format(value);
@@ -32,6 +39,14 @@ function Button({ label, run, active = false, disabled = false }: { label: strin
     style={[styles.button, active && styles.selected, disabled && styles.disabled]}>
     <Text style={[styles.buttonText, active && styles.buttonActive]}>{label}</Text>
   </Pressable>;
+}
+
+function LayerCard({ item, resultTime }: { item: LayerItem; resultTime?: number }) {
+  const source = item.source;
+  return <View style={styles.card}><Text style={styles.title}>{item.name}</Text><Text>{item.details.join(' · ')}</Text>
+    {resultTime !== undefined && <Text style={styles.muted}>{source.name} · {freshness(source, resultTime)}.
+      Observed {source.observedAt === null ? 'unknown' : clock(source.observedAt)}. Retrieved {clock(source.fetchedAt)}.</Text>}
+  </View>;
 }
 
 const labels: Record<keyof Preferences, string> = {
@@ -57,6 +72,7 @@ function AppBody() {
   const [reply, setReply] = useState<Reply | null>(null);
   const [status, setStatus] = useState('');
   const [scenario, setScenario] = useState<FixtureScenario>('normal');
+  const [live, setLive] = useState(false);
   const [prefs, setPrefs] = useState<Preferences>({ ...defaultPreferences });
   const [draft, setDraft] = useState<PrefDraft>(() => toDraft(defaultPreferences));
   const [trips, setTrips] = useState<SavedTrip[]>([]);
@@ -68,6 +84,7 @@ function AppBody() {
   const locationRevision = useRef(0);
   const voiceAllowed = useRef(false);
   const revision = useRef(0);
+  const liveRequest = useRef<AbortController | null>(null);
   const [selected, select] = useState(0);
 
   useEffect(() => {
@@ -89,7 +106,7 @@ function AppBody() {
         setLocation(null);
       }
     });
-    return () => { mounted = false; subscription.remove(); recognizer.abort(); void Speech.stop(); };
+    return () => { mounted = false; revision.current++; liveRequest.current?.abort(); subscription.remove(); recognizer.abort(); void Speech.stop(); };
   }, []);
 
   useSpeechRecognitionEvent('start', () => setRecognising(true));
@@ -109,25 +126,38 @@ function AppBody() {
   async function run(next: string[], variant = scenario, position = currentLocation) {
     if (next.length > 40) { setStatus('Start a new conversation to send more messages.'); return; }
     const ticket = ++revision.current;
+    liveRequest.current?.abort();
+    const controller = live && liveEndpoint ? new AbortController() : null;
+    liveRequest.current = controller;
     setTurns(next);
     setPending(true);
     setStatus('Calculating…');
     setLocation(null);
     try {
-      const result = await answer(next, prefs, fixtureProviders(variant), fixtureClock, position);
+      const result = controller && liveEndpoint
+        ? await requestLivePlan(liveEndpoint, next, prefs, position, expoFetch, controller)
+        : await answer(next, prefs, fixtureProviders(variant), fixtureClock, position);
       if (ticket !== revision.current) return;
       setReply(result);
       select(0);
       setStatus(result.question ?? result.summary);
-    } catch {
-      if (ticket === revision.current) setStatus('The journey engine could not run this fixture.');
+    } catch (error) {
+      if (ticket === revision.current) {
+        if (controller) {
+          setReply(null);
+          setStatus(error instanceof LivePlannerError ? error.message
+            : 'The live lookup failed. Check your connection to the pilot server and try again.');
+        } else setStatus('The journey engine could not run this fixture.');
+      }
     } finally {
-      if (ticket === revision.current) setPending(false);
+      if (ticket === revision.current) { liveRequest.current = null; setPending(false); }
     }
   }
 
   function clear() {
     revision.current++;
+    liveRequest.current?.abort();
+    liveRequest.current = null;
     locationRevision.current++;
     recognizer.abort();
     void Speech.stop();
@@ -217,7 +247,7 @@ function AppBody() {
 
   return <SafeAreaView style={styles.safe}>
     <StatusBar barStyle="dark-content" />
-    <View style={styles.header}><Text style={styles.brand}>MoveAU</Text><Text style={styles.badge}>Synthetic data</Text></View>
+    <View style={styles.header}><Text style={styles.brand}>MoveAU</Text><Text style={styles.badge}>{live ? 'Provider mode' : 'Synthetic data'}</Text></View>
     <View style={styles.nav}>{screens.map(tab => <Button key={tab} label={tab} active={tab === screen} run={() => {
       if (tab !== 'Plan') { recognizer.abort(); voiceAllowed.current = false; setStationary(false); }
       if (tab === 'Preferences') setDraft(toDraft(prefs));
@@ -226,10 +256,16 @@ function AppBody() {
     <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
       {screen === 'Plan' && <>
         <Text accessibilityRole="header" style={styles.heading}>Where are you headed?</Text>
-        <Text style={styles.muted}>Sydney test clock · 4 December 2026, 6:30 pm AEDT.</Text>
+        {liveEndpoint && <>
+          <View style={styles.switchRow}><Text style={styles.muted}>Use live provider data</Text>
+            <Switch accessibilityLabel="Use live provider data" value={live} onValueChange={value => { clear(); setLive(value); }} />
+          </View>
+          <Text style={styles.muted}>Live mode sends your trip request, preferences and any location you attach to the MoveAU server.</Text>
+        </>}
+        {!live && <Text style={styles.muted}>Sydney test clock · 4 December 2026, 6:30 pm AEDT.</Text>}
         <View style={styles.card}>
           <Text style={styles.title} accessibilityRole="header">Travel agent</Text>
-          <View style={styles.row}>{Object.entries(samples).map(([label, prompt]) => <Button key={label} label={label} run={() => { clear(); setMessage(prompt); }} />)}</View>
+          <View style={styles.row}>{Object.entries(live ? liveSamples : fixtureSamples).map(([label, prompt]) => <Button key={label} label={label} run={() => { clear(); setMessage(prompt); }} />)}</View>
           {turns.map((turn, i) => <Text style={styles.turn} key={i}>You · {turn}</Text>)}
           <TextInput multiline value={message} onChangeText={setMessage} maxLength={350} accessibilityLabel="Travel request"
             placeholder="Take the train to Town Hall by 9 pm" style={[styles.input, styles.composer]} />
@@ -246,16 +282,19 @@ function AppBody() {
             {reply && <Button label="Read result aloud" run={() => {
               void Speech.stop().then(() => {
                 const first = reply.options[0];
-                Speech.speak(`Synthetic test data. ${reply.question ?? reply.summary}${first ? ` ${first.title}. Leave ${clock(first.leaveAt, reply.from?.timeZone)}.` : ''}`, { language: 'en-AU' });
+                const label = reply.environment === 'fixture' ? 'Synthetic test data. ' : '';
+                Speech.speak(`${label}${reply.question ?? reply.summary}${first ? ` ${first.title}. Leave ${clock(first.leaveAt, reply.from?.timeZone)}.` : ''}`, { language: 'en-AU' });
               });
             }} />}
           </View>
           <Text style={styles.muted}>Keyboard dictation is an alternative. Speech playback uses the device voice service.</Text>
-          <Text style={styles.title}>Test data scenario</Text>
-          <View style={styles.row}>{(['normal', 'disrupted', 'unavailable'] as const).map(value => <Button key={value}
-            label={{ normal: 'Normal', disrupted: 'Disrupted', unavailable: 'Outage' }[value]} active={scenario === value} run={() => {
-              setScenario(value); if (turns.length) void run(turns, value, null);
-            }} />)}</View>
+          {!live && <>
+            <Text style={styles.title}>Test data scenario</Text>
+            <View style={styles.row}>{(['normal', 'disrupted', 'unavailable'] as const).map(value => <Button key={value}
+              label={{ normal: 'Normal', disrupted: 'Disrupted', unavailable: 'Outage' }[value]} active={scenario === value} run={() => {
+                setScenario(value); if (turns.length) void run(turns, value, null);
+              }} />)}</View>
+          </>}
         </View>
         <Text accessibilityLiveRegion="polite" style={styles.muted}>{status}</Text>
         {reply?.time && <Text>{reply.time.kind === 'arrive' ? 'Arrive by' : 'Depart from'} {clock(reply.time.at, reply.time.zone)}</Text>}
@@ -279,19 +318,19 @@ function AppBody() {
         </View>)}
         {reply?.lastReturn && <Text>Last return in the loaded service day · leave {clock(reply.lastReturn.leaveAt, reply.to?.timeZone)}.</Text>}
         {!!reply?.options.length && reply.from?.id !== 'current-location' && <Button label="Save trip" run={saveRoute} />}
-        {reply?.items.map(item => <View key={item.id} style={styles.card}><Text style={styles.title}>{item.name}</Text><Text>{item.details.join(' · ')}</Text></View>)}
+        {reply?.items.map(item => <LayerCard key={item.id} item={item} resultTime={live ? reply.now : undefined} />)}
         {reply?.notes.map((note, i) => <Text key={i} style={styles.muted}>{note}</Text>)}
       </>}
       {screen === 'Map' && <>
         <Text accessibilityRole="header" style={styles.heading}>Map &amp; data</Text>
         <RouteOverlay lines={option?.geometry ?? []} marks={marks} />
-        {reply?.items.map(item => <View style={styles.card} key={item.id}><Text style={styles.title}>{item.name}</Text><Text>{item.details.join(' · ')}</Text></View>)}
+        {reply?.items.map(item => <LayerCard key={item.id} item={item} resultTime={live ? reply.now : undefined} />)}
         <Text style={styles.muted}>Select the jurisdiction for a one-time nearby search.</Text>
         <View style={styles.row}>{Object.keys(jurisdictions).map(key => <Button key={key} label={key} active={jurisdiction === key} run={() => setJurisdiction(key as Jurisdiction)} />)}</View>
         <Button label="Share location for one request" run={() => void locate()} />
         {currentLocation && <Button label="Clear attached location" run={() => { setLocation(null); setStatus('Location cleared.'); }} />}
         <Text accessibilityLiveRegion="polite" style={styles.muted}>{status}</Text>
-        <Text style={styles.muted}>The Sydney fixtures cover sample records. Authorised feeds and other jurisdictions are disconnected on this device surface.</Text>
+        <Text style={styles.muted}>{live ? 'Feed coverage and availability depend on the MoveAU server.' : 'The Sydney fixtures cover sample records.'}</Text>
         <Button label="Ask a parking, fuel or road question" run={() => setScreen('Plan')} />
       </>}
       {screen === 'Preferences' && <>

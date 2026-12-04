@@ -31,6 +31,14 @@ The loopback server also supports optional `POST /api/operator/parking`. Registe
 
 For multi-user staging, keep the loopback implementation behind an authenticated private boundary. Review its Host and Origin validation, connect authorized operator identities under TLS and add durable tenant limits and facility ownership before changing the listener. Deploy private HTTPS, per-account quota storage and redacted observability as part of the integration. Worker-driven push, background refresh and alerts require a connected worker, permitted feed polling and device consent.
 
+### Android live-data pilot
+
+Enable and verify the desired feeds on the server first. Melbourne CBD bay sensors are keyless. The NSW open-incident feed requires `TFNSW_API_KEY` and a confirmed request cap. In a managed environment, permit outbound HTTPS to each enabled feed host (`data.melbourne.vic.gov.au` and `api.transport.nsw.gov.au`) and start Node with `NODE_USE_ENV_PROXY=1` when egress uses the environment proxy.
+
+Set `EXPO_PUBLIC_MOVEAU_API_ORIGIN` to the pilot's private HTTPS origin when exporting or building the native app. Protect the origin with a private network that the test device has joined. Route `POST /api/agent` to the loopback service with its expected local `Host` header. The device sends requests to that endpoint without an app-wide credential. Keep provider keys in the server's secret settings. `EXPO_PUBLIC_` values are visible in the client bundle.
+
+The app starts in synthetic mode. On **Plan**, turn on **Use live provider data**, send **Melbourne parking** or **NSW road incidents**, and compare the source and observed time with the upstream feed. Denied or unavailable feeds should show a limitation. With no pilot origin configured, the device continues to use offline fixtures. Live turn-by-turn routing, fuel prices, transit and fares require additional integrations.
+
 ## Android and iOS
 
 The native client imports the parent TypeScript engine. Keep both directories in the same checkout. `dev.moveau.integration` is the package identifier for the Android sideload release track and its updates. Confirm the iOS bundle identifier before signing an iOS release.

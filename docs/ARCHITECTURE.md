@@ -2,13 +2,14 @@
 
 ## Running components
 
-The browser and Expo client use deterministic intent and journey models. The web client sends bounded requests to the Node server. The native client executes the offline fixture provider on-device. Both use `answer()` to select routes and build a result from typed providers. Source metadata travels with prices, trips, parking and hazard observations. Optional live fetches run only in the server, behind explicit configuration.
+The browser and Expo client use deterministic intent and journey models. The web client sends bounded requests to the Node server. The native client runs fixtures on-device and can opt into live lookups through the server when built with a private HTTPS pilot origin. Both use `answer()` to select routes and build a result from typed providers. Source metadata travels with prices, trips, parking and hazard observations. Upstream provider fetches run on the server, behind explicit configuration.
 
 ```mermaid
 flowchart LR
   W[Browser planner] --> A[Local API]
+  N[Expo client] -->|Live mode via private HTTPS| A
   A --> J[Shared journey engine]
-  N[Expo client] --> J
+  N -->|Offline fixtures| J
   J --> P[Preferences and time constraints]
   J --> F[Offline fixtures]
   J --> L[Server-only provider adapters]

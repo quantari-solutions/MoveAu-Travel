@@ -3,6 +3,7 @@
 MoveAU plans trips from a conversation. The project uses a shared TypeScript journey engine, a local web surface and an Expo Android/iOS client. The starting Git commit contained this README only. The v0.3 source and its tests were unavailable for comparison.
 
 For Android installation, signing, and the **Preferences → App updates** screen, see the [Android release guide](docs/ANDROID-RELEASE.md).
+For the project history, signed APK, test results, and remaining work, start with the [project handoff notes](docs/HANDOFF.md).
 
 ## Run the web surface
 

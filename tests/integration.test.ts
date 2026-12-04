@@ -4,9 +4,10 @@ import { once } from 'node:events';
 import { makeServer } from '../src/server.ts';
 import { fixtureClock } from '../src/fixtures.ts';
 import { incidentAdapter, melbourneParkingAdapter, normalizeIncidents, normalizeMelbourneParking } from '../src/live.ts';
-import { freshness } from '../src/model.ts';
+import { freshness, preferences } from '../src/model.ts';
 import { partnerParking } from '../src/partner-parking.ts';
 import { MINUTE } from '../src/time.ts';
+import { livePlannerEndpoint, requestLivePlan } from '../src/live-planner-client.ts';
 
 const prompt = 'Show live parking near Town Hall';
 
@@ -132,6 +133,37 @@ test('Live Melbourne queries use a fixed public search area and the shared spati
   assert.equal(first.body.items.length, 2);
   assert.equal(second.body.items[1].details[0], 'Spaces unknown');
   assert.equal(calls, 1);
+});
+
+test('Mobile live mode uses the planner API and rejects a fixture response', async t => {
+  const melbourne = melbourneParkingAdapter(true, async () => Response.json(fixtureBays(fixtureClock)));
+  const server = await listen(t, { melbourne });
+  assert.equal(livePlannerEndpoint('http://moveau.example'), null);
+  assert.equal(livePlannerEndpoint('https://secret@moveau.example'), null);
+  const endpoint = livePlannerEndpoint('https://moveau.example');
+  assert.equal(endpoint, 'https://moveau.example/api/agent');
+  assert.ok(endpoint);
+  const turns = ['Show live parking near Melbourne'];
+  const result = await requestLivePlan(endpoint, turns, preferences(), null, async (url, options) => {
+    assert.equal(url, endpoint);
+    assert.equal(options.redirect, 'error');
+    assert.equal(options.credentials, 'omit');
+    const body = JSON.parse(options.body);
+    assert.equal(body.location, undefined);
+    assert.equal(body.locationConsent, undefined);
+    return fetch(`${server}/api/agent`, options);
+  }, new AbortController());
+  assert.equal(result.environment, 'live');
+  assert.ok(result.items.length > 0);
+  assert.equal(result.items[0].source.kind, 'observed');
+
+  await assert.rejects(requestLivePlan(endpoint, turns, preferences(),
+    { coordinate: [144.9643239, -37.8098984], jurisdiction: 'VIC' }, async (_, options) => {
+      const body = JSON.parse(options.body);
+      assert.equal(body.locationConsent, true);
+      assert.equal(body.location.jurisdiction, 'VIC');
+      return Response.json({ ...result, environment: 'fixture' });
+    }, new AbortController()), /did not return a MoveAU live result/);
 });
 
 test('Default local backend serves the web surface and full conversational acceptance path', async t => {
