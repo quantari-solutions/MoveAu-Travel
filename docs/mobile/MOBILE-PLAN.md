@@ -18,30 +18,32 @@ Identity of the existing app:
 
 ## What this branch adds
 
-This branch has no mobile app yet. It adds what a mobile app needs:
+The iOS and Android apps, made from the web app with Capacitor 9 (ADR-014):
 
-- the API it should call;
-- the shared TypeScript packages for parking, fuel, traffic, journeys and costs;
-- the Quantari theme tokens in `apps/web/src/styles.css`.
+- `apps/web/ios`: Xcode project (Swift Package Manager), bundle ID `dev.moveau.integration`, iPhone and iPad.
+- `apps/web/android`: Android Studio project, application ID `dev.moveau.integration`, `versionCode` 2.
+- Native speech, location, haptics, status bar, keyboard, splash screen and back-button handling.
+- Icons and launch screens made from the Quantari cube, in `apps/web/assets/`.
+- An app layout: Ask MoveAU at the top, large screen titles, grouped lists and a bottom tab bar.
 
-The web app works on phones in the browser, but it is not an installed app.
+**Neither app has been built or run on a phone yet.** iOS needs a Mac with Xcode; the Android SDK could not be downloaded in the build environment used so far.
+
+The [App Store and Google Play release guide](APP-STORE-RELEASE.md) covers building, signing, store accounts, privacy answers, review risks and a test checklist.
 
 ## Plan
 
-1. **Keep the identity.** Build the new app as `apps/mobile` (Expo). Keep:
+1. **Keep the identity.** The app keeps:
    - the package `dev.moveau.integration`;
    - the same signing key;
-   - a `versionCode` above 1.
+   - a `versionCode` above 1 (it is 2).
 
-   Android will only install an update over 0.1.0 if the package name and signing key match.
+   Android will only install an update over 0.1.0 if the package name and signing key match. Decide before the first store upload whether to keep this ID; it cannot change after that.
 2. **Back up the signing key now.** Keep it, and its passwords, in two safe places such as a password manager and an encrypted offline copy. **If the key is lost, phones with 0.1.0 cannot upgrade; users would have to uninstall first.**
-3. **Reuse the screens** from `apps/web`: same API, theme, labels and rules. Use MapLibre Native (`@maplibre/maplibre-react-native`) for the map.
-4. **Keep keys off the phone.** The app calls only the MoveAU API.
-5. **Releases.**
-   - Keep the Codex release workflow and update check: tag `v0.2.0`, sign, publish to GitHub Releases.
-   - Move to Google Play and TestFlight once the accounts exist (US$25 once and US$99 a year).
-6. **Test the upgrade on a real phone:** install 0.1.0, then upgrade to the new build without uninstalling. This upgrade has not been tested yet, for 0.1.0 or anything later.
+3. **Build on a developer machine.** Follow the release guide: a Mac with Xcode for iOS, Android Studio for Android.
+4. **Keep keys off the phone.** The app calls only the MoveAU API (`VITE_API_BASE`).
+5. **Releases.** TestFlight and Google Play internal testing first, then the stores (US$99 a year and US$25 once). Submit the live build, not the demo build.
+6. **Test the upgrade on a real phone:** install 0.1.0, then the new build over it without uninstalling. This has not been tested yet.
 
-## Cost
+The Expo app on `moveau/implementation` is no longer the plan; its release workflow and update check can still be reused for builds shared outside the stores.
 
-Expo's free plan gives 15 Android and 15 iOS builds a month. Starter is US$19 a month plus usage. See the [pricing register](../financials/PRICING.md).
+Contact: Quantari Solutions, 0413 799 594.

@@ -1,5 +1,5 @@
 import { api } from '../api';
-import { Card, Pin } from '../components';
+import { Card, Pin, ScreenTitle } from '../components';
 import { age } from '../format';
 import type { SavedItem } from '../settings';
 import { useApi } from '../settings';
@@ -24,11 +24,7 @@ export function Saved({ saved, toggle, go }: { saved: SavedItem[]; toggle: (item
   const stations = saved.filter((item) => item.kind === 'fuel_station');
   return (
     <div className="page">
-      <div>
-        <p className="section-label">Saved</p>
-        <h1 className="page-title">Your places</h1>
-        <p className="muted">Saved on this device only. Nothing is uploaded.</p>
-      </div>
+      <ScreenTitle title="Saved" sub="Your places, saved on this device only. Nothing is uploaded." />
       <Card title="Car parks">
         {carParks.length === 0 ? (
           <div className="empty">

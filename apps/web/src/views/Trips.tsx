@@ -1,9 +1,13 @@
-import { useState, type FormEvent } from 'react';
-import { api, type Journey, type SavingsResult } from '../api';
-import { Card, DemoTag, ErrorNote, Loading, Notices } from '../components';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { PLACES, type Place } from '@moveau/assistant';
+import { api, type Journey, type SavingsResult, type TripBriefing } from '../api';
+import { Card, DemoTag, ErrorNote, Icon, Loading, Notices, ScreenTitle } from '../components';
 import { clock, duration, journeyLabel, money } from '../format';
-import type { Settings } from '../settings';
+import { useTripFocus } from '../mapFocus';
+import { currentPosition, LocationError, tap } from '../native';
+import { foodToSend, type Settings } from '../settings';
 import { useApi } from '../settings';
+import { TripView } from '../TripView';
 
 const SORTS = ['fastest', 'cheapest', 'fewest_transfers', 'least_walking'] as const;
 
@@ -154,16 +158,184 @@ function SavingsCalculator({ settings }: { settings: Settings }) {
   );
 }
 
-export function Trips({ settings }: { settings: Settings }) {
+interface Spot {
+  name: string;
+  location: { lng: number; lat: number };
+}
+type When = 'now' | 'depart' | 'arrive';
+const HERE = 'My location';
+const KIND_LABEL: Record<Place['kind'], string> = { station: 'Stations', suburb: 'Suburbs', city: 'Cities' };
+const byName = (name: string): Spot | null => {
+  const place = PLACES.find((entry) => entry.name === name);
+  return place ? { name: place.name, location: place.location } : null;
+};
+/** A datetime-local value for a time, in this device's time zone. */
+const localValue = (epochMs: number) => {
+  const date = new Date(epochMs - new Date(epochMs).getTimezoneOffset() * 60_000);
+  return date.toISOString().slice(0, 16);
+};
+
+function PlaceSelect({ label, value, extra, onChange }: { label: string; value: Spot; extra: Spot[]; onChange: (name: string) => void }) {
+  const kinds = ['station', 'suburb', 'city'] as const;
+  return (
+    <label className="trip-field">
+      <span className="trip-field-label">{label}</span>
+      <select aria-label={label} value={value.name} onChange={(event) => onChange(event.target.value)}>
+        <option value={HERE}>{HERE}</option>
+        {extra.filter((spot) => spot.name !== HERE).map((spot) => (
+          <option key={spot.name} value={spot.name}>{spot.name}</option>
+        ))}
+        {kinds.map((kind) => (
+          <optgroup key={kind} label={KIND_LABEL[kind]}>
+            {PLACES.filter((place) => place.kind === kind).map((place) => (
+              <option key={place.name} value={place.name}>{place.name}</option>
+            ))}
+          </optgroup>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+/** Where from, where to, and when: every way to go, delays, fuel, food and parking. */
+function PlanTrip({ settings }: { settings: Settings }) {
+  const [from, setFrom] = useState<Spot>(() => byName('Rouse Hill')!);
+  const [to, setTo] = useState<Spot>(() => byName('Martin Place')!);
+  const [extra, setExtra] = useState<Spot[]>([]);
+  const [when, setWhen] = useState<When>('now');
+  const [at, setAt] = useState(() => localValue(Date.now() + 30 * 60_000));
+  const [briefing, setBriefing] = useState<TripBriefing | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const [focus, clearFocus] = useTripFocus();
+  const latest = useRef(0);
+
+  const plan = useCallback(
+    async (start: Spot, end: Spot) => {
+      const ticket = ++latest.current;
+      setLoading(true);
+      setError(null);
+      const food = foodToSend(settings);
+      try {
+        const response = await api.planTrip({
+          from: start,
+          to: end,
+          ...(when === 'now' ? {} : { at: new Date(at).toISOString(), timeKind: when }),
+          vehicle: { fuelType: settings.fuelType, litres: settings.litres, consumption: settings.consumption },
+          ...(food ? { food } : {}),
+          suggestFood: settings.suggestFood,
+        });
+        if (ticket === latest.current) setBriefing(response.data);
+      } catch (failure) {
+        if (ticket === latest.current) {
+          setBriefing(null);
+          setError((failure as Error).message);
+        }
+      } finally {
+        if (ticket === latest.current) setLoading(false);
+      }
+    },
+    [settings, when, at],
+  );
+
+  // A trip opened from Ask MoveAU arrives already planned; otherwise plan the commute once, so the screen is never empty.
+  const first = useRef(true);
+  useEffect(() => {
+    if (focus) {
+      setFrom(focus.from);
+      setTo(focus.to);
+      setExtra((current) => [...current.filter((spot) => spot.name !== focus.from.name && spot.name !== focus.to.name), ...[focus.from, focus.to].filter((spot) => !byName(spot.name))]);
+      setWhen('now');
+      setBriefing(focus);
+      setError(null);
+      clearFocus();
+    } else if (first.current) {
+      void plan(from, to);
+    }
+    first.current = false;
+  }, [focus]);
+
+  const choose = (which: 'from' | 'to') => async (name: string) => {
+    const set = which === 'from' ? setFrom : setTo;
+    setNote(null);
+    if (name !== HERE) {
+      set(byName(name) ?? extra.find((spot) => spot.name === name)!);
+      return;
+    }
+    try {
+      const point = await currentPosition();
+      const here = { name: HERE, location: point };
+      setExtra((current) => [...current.filter((spot) => spot.name !== HERE), here]);
+      set(here);
+    } catch (failure) {
+      const reason = failure instanceof LocationError ? failure.reason : 'unavailable';
+      setNote(reason === 'denied' ? 'Location access was refused. Pick a station or suburb, or allow location for MoveAU in Settings.' : 'Your location could not be found. Pick a station or suburb instead.');
+    }
+  };
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    tap();
+    if (from.name === to.name && from.name !== HERE) {
+      setError('Pick two different places.');
+      return;
+    }
+    void plan(from, to);
+  };
+
+  return (
+    <>
+      <form className="trip-form card" onSubmit={submit} aria-label="Plan a trip">
+        <div className="trip-places">
+          <PlaceSelect label="From" value={from} extra={extra} onChange={(name) => void choose('from')(name)} />
+          <button
+            type="button"
+            className="icon-btn trip-swap"
+            aria-label="Swap start and destination"
+            onClick={() => {
+              tap();
+              setFrom(to);
+              setTo(from);
+            }}
+          >
+            <Icon name="swap" />
+          </button>
+          <PlaceSelect label="To" value={to} extra={extra} onChange={(name) => void choose('to')(name)} />
+        </div>
+        <div className="segmented" role="group" aria-label="When">
+          {([['now', 'Leave now'], ['depart', 'Leave at'], ['arrive', 'Arrive by']] as Array<[When, string]>).map(([choice, label]) => (
+            <button key={choice} type="button" aria-pressed={when === choice} onClick={() => setWhen(choice)}>
+              {label}
+            </button>
+          ))}
+        </div>
+        {when !== 'now' ? (
+          <label className="trip-field">
+            <span className="trip-field-label">{when === 'arrive' ? 'Arrive by' : 'Leave at'}</span>
+            <input type="datetime-local" value={at} min={localValue(Date.now() - 3_600_000)} max={localValue(Date.now() + 14 * 86_400_000)} onChange={(event) => setAt(event.target.value)} required />
+          </label>
+        ) : null}
+        {note ? <p className="faint">{note}</p> : null}
+        <button type="submit" className="btn-primary block" disabled={loading}>
+          {loading ? 'Planning…' : 'Plan trip'}
+        </button>
+      </form>
+      {error ? <p className="notice error" role="alert">{error}</p> : null}
+      {loading && !briefing ? <Loading what="every way to go" /> : null}
+      {briefing ? <div className={loading ? 'is-stale' : ''}><TripView briefing={briefing} /></div> : null}
+    </>
+  );
+}
+
+function Commute() {
   const [sortBy, setSortBy] = useState<(typeof SORTS)[number]>('fastest');
   const commute = useApi(() => api.demoCommute(sortBy), [sortBy], 60_000);
   return (
-    <div className="page">
-      <div>
-        <p className="section-label">Trips</p>
-        <h1 className="page-title">Compare your commute <DemoTag /></h1>
-        <p className="muted">Rouse Hill to Martin Place, leaving now. Each option shows its cost per trip, week and year. An unknown fare makes the total unknown; it is never counted as free.</p>
-      </div>
+    <>
+      <p className="muted">
+        Rouse Hill to Martin Place, leaving now, with the cost per trip, week and year. An unknown fare makes the total unknown; it is never counted as free. <DemoTag />
+      </p>
       <div className="segmented" role="group" aria-label="Sort by">
         {SORTS.map((sort) => (
           <button key={sort} type="button" aria-pressed={sortBy === sort} onClick={() => setSortBy(sort)}>
@@ -184,7 +356,36 @@ export function Trips({ settings }: { settings: Settings }) {
           </div>
         </>
       )}
-      <SavingsCalculator settings={settings} />
+    </>
+  );
+}
+
+const SECTIONS = [
+  ['plan', 'Plan a trip'],
+  ['commute', 'Commute costs'],
+  ['fuel', 'Fuel savings'],
+] as const;
+
+export function Trips({ settings }: { settings: Settings }) {
+  const [section, setSection] = useState<(typeof SECTIONS)[number][0]>('plan');
+  const [focus] = useTripFocus();
+  useEffect(() => {
+    if (focus) setSection('plan');
+  }, [focus]);
+  return (
+    <div className="page">
+      <ScreenTitle title="Trips">
+        <div className="segmented" role="tablist" aria-label="Trips">
+          {SECTIONS.map(([id, label]) => (
+            <button key={id} type="button" role="tab" aria-selected={section === id} aria-pressed={section === id} onClick={() => setSection(id)}>
+              {label}
+            </button>
+          ))}
+        </div>
+      </ScreenTitle>
+      {section === 'plan' ? <PlanTrip settings={settings} /> : null}
+      {section === 'commute' ? <Commute /> : null}
+      {section === 'fuel' ? <SavingsCalculator settings={settings} /> : null}
     </div>
   );
 }

@@ -99,7 +99,7 @@ Short records of the main choices, why they were made, and what would change the
   - It is cheap and quick: one short Claude call at most, with no tools and no agent loop.
   - It works with Claude switched off, so the paid service stays optional.
 - **Default model:** Claude Opus 5.5, the most capable. `AI_ASSISTANT_MODEL` switches to Sonnet 5.5 or Haiku 5.5 at lower cost; that choice is the operator's.
-- **Voice** uses the browser's speech recognition and speech synthesis, in Australian English. MoveAU's server never receives audio.
+- **Voice** uses the browser's speech recognition and speech synthesis in a browser, and the phone's own speech services in the iOS and Android apps, in Australian English. MoveAU's server never receives audio.
 
 ## ADR-011: Paid services need three switches
 
@@ -108,3 +108,32 @@ Short records of the main choices, why they were made, and what would change the
   - The cost engine's gate (`decidePaidRequest`) pauses non-essential paid calls above 90% and stops all of them at 100%. The app then serves cached data labelled as old, or says the feature is unavailable.
   - Claude for Ask MoveAU is the first paid service. It needs `ENABLE_AI_ASSISTANT` as its own flag, and it pauses with other non-essential paid calls above 90% of the budget. Claude bills in US dollars, which the budget cannot add up without a dated exchange rate, so its own spend is bounded by `AI_ASSISTANT_MONTHLY_REQUEST_LIMIT`.
 - **Why:** The master prompt requires paid services to be off by default and costs to be controlled.
+
+## ADR-013: A trip is a briefing, built from MoveAU's own data
+
+- **Decision:** `POST /api/v1/trips/plan` (package `@moveau/trips`) answers "from A to B" with a briefing:
+  - every way to go (drive, public transport, Park&Ride, walk, cycle), each with leave and arrive times, a cost and the reason when it doesn't suit;
+  - service alerts on the lines it uses and road incidents and heavy traffic along the road corridor;
+  - the cheapest fuel on the way after the detour;
+  - something to eat that fits the traveller's food preferences: on the way when driving, near the destination by public transport;
+  - the closest car park near the destination with spaces counted, and the cheapest by known day prices.
+  - The recommendation is the quickest everyday option, stepping past one with a closure or major disruption when another is close.
+- **Why:**
+  - One request gives the whole picture the traveller asked for, on screen and in Ask MoveAU.
+  - Every figure comes from a provider record or a stated estimate. A delay is listed with what the source says, never with a made-up number of minutes; tolls stay unknown until a routing engine is connected.
+- **Limits, stated in every briefing:** public transport uses a simplified demo network until the TfNSW Trip Planner is connected; drive times come from distance and time of day, not live traffic; food needs a places provider in live mode.
+- **Food preferences** live on the phone. They are sent with a trip request to filter suggestions and are not stored or logged. A diet is a hard filter: a place that doesn't say it caters for a diet is left out.
+
+## ADR-014: The phone apps are the web app in Capacitor
+
+- **Decision:** The iOS and Android apps wrap `apps/web` with Capacitor 9 (`apps/web/ios`, `apps/web/android`). Native plugins handle speech, location, haptics, the status bar, the keyboard, the splash screen and the Android back button. The interface is laid out as an app: a fixed top bar with Ask MoveAU, large screen titles, grouped lists, a bottom tab bar (a side rail on tablets), and safe areas for the notch and home indicator.
+- **Why:**
+  - One code base for web, iOS and Android, so every screen, rule and DEMO label stays the same everywhere.
+  - The earlier plan, an Expo app in `apps/mobile`, would have meant rebuilding every screen.
+  - MapLibre GL JS already runs in the phone's web view; MapLibre Native can replace it later if the map needs to be faster.
+- **Identity:** the app keeps `dev.moveau.integration` (ADR-010).
+- **Trade-offs:**
+  - The app's look comes from CSS rather than native controls, so it needs testing on real phones.
+  - Apple can reject apps that feel like a website (Guideline 4.2); native speech, location, haptics and the app layout address this, and the store build must show live data.
+  - The two community speech plugins are built for Capacitor 8.
+- See the [App Store and Google Play release guide](../mobile/APP-STORE-RELEASE.md).

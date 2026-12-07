@@ -74,11 +74,29 @@ describe('Ask MoveAU with the built-in parser', () => {
     expect(body.data.options.length).toBeGreaterThan(1);
   });
 
-  it('compares the demo commute and names the contrasting option', async () => {
+  it('plans a trip from the demo home, with every way to go', async () => {
     const { body } = await ask(app, { text: 'Fastest way to Martin Place' });
-    expect(body.data.understood.priority).toBe('fastest');
+    expect(body.data.understood).toMatchObject({ intent: 'plan_trip', priority: 'fastest', originSource: 'demo_home', place: { name: 'Martin Place' } });
     expect(body.data.best.kind).toBe('journey');
-    expect(body.data.answer).toMatch(/^Fastest from Rouse Hill to Martin Place: .+ Cheapest is /);
+    expect(body.data.answer).toMatch(/^From Rouse Hill Station to Martin Place\. Fastest: .+ Other ways: /);
+    expect(body.data.trip.modes).toHaveLength(5);
+    expect(body.data.notices.join(' ')).toContain('the demo home');
+  });
+
+  it('plans a trip between two named places, with delays, fuel, food and parking', async () => {
+    const { body } = await ask(app, { text: 'From Castle Hill to Chatswood', food: { diets: ['vegetarian'], likes: ['thai'] } });
+    const data = body.data;
+    expect(data.understood).toMatchObject({ intent: 'plan_trip', originSource: 'named', origin: { name: 'Castle Hill' }, place: { name: 'Chatswood' } });
+    expect(data.answer).toMatch(/Heads up: .*Trackwork/);
+    expect(data.trip.food.preferencesUsed).toBe(true);
+    expect(data.trip.parking.options.length).toBeGreaterThan(0);
+  });
+
+  it('hears eating preferences and hands them back for the device to keep', async () => {
+    const { body } = await ask(app, { text: "I'm vegetarian and I love Thai but I don't eat seafood" });
+    expect(body.data).toMatchObject({ status: 'ANSWERED', understood: { intent: 'set_food_preferences' } });
+    expect(body.data.preferences).toEqual({ diets: ['vegetarian'], likes: ['thai'], avoid: ['seafood'], maxPriceLevel: null });
+    expect(body.data.answer).toContain('kept on this device only');
   });
 
   it('lists traffic incidents with closures first', async () => {
@@ -205,8 +223,13 @@ describe('Claude set-up', () => {
   });
 
   it('drops values MoveAU cannot use', () => {
-    const base = { intent: 'find_parking' as const, fuelType: null, priority: null, parkAndRideOnly: false };
+    const base = { intent: 'find_parking' as const, origin: 'Kellyville', timeKind: 'arrive' as const, food: null, fuelType: null, priority: null, parkAndRideOnly: false };
     expect(cleanQuery({ ...base, place: '  ', litres: 0, time: { hour: 25, minute: 0, dayOffset: 0 } })).toMatchObject({ place: null, litres: null, time: null });
     expect(cleanQuery({ ...base, place: ' Tallawong ', litres: 45, time: { hour: 8, minute: 15, dayOffset: 1 } })).toMatchObject({ place: 'Tallawong', litres: 45, time: { hour: 8, minute: 15, dayOffset: 1 } });
+    // Trip fields only belong to trips; empty food is no food; budgets stay within 1 to 4.
+    expect(cleanQuery({ ...base, place: 'Tallawong', litres: null, time: null })).toMatchObject({ origin: null, timeKind: null, food: null });
+    const trip = cleanQuery({ ...base, intent: 'plan_trip', place: 'Parramatta', litres: null, time: { hour: 9, minute: 0, dayOffset: 0 }, food: { diets: ['halal'], likes: [], avoid: [], maxPriceLevel: 9 } });
+    expect(trip).toMatchObject({ origin: 'Kellyville', timeKind: 'arrive', food: { diets: ['halal'], maxPriceLevel: null } });
+    expect(cleanQuery({ ...base, litres: null, time: null, place: null, food: { diets: [], likes: [], avoid: [], maxPriceLevel: null } }).food).toBeNull();
   });
 });

@@ -51,6 +51,21 @@ Verification levels for an adapter:
 
 Off by default. Without it the built-in parser answers, at no cost.
 
+## Places for food suggestions (to choose)
+
+Trip briefings suggest something to eat on the way or near the destination. In demo mode they use synthetic places labelled DEMO. **In live mode there is no places provider yet**, so the briefing says food suggestions are not connected.
+
+A provider has to give, for places along a route: name, location, cuisine, opening hours, price level, and ideally whether it caters for vegetarian, vegan, halal, kosher and gluten-free diets. Diets are a hard filter: a place that doesn't say is left out, so dietary data decides how useful suggestions are.
+
+| Candidate | Diet information | Cost | Notes |
+| --- | --- | --- | --- |
+| OpenStreetMap (Overpass API, or an own copy of the data) | `diet:*` tags where mappers added them; coverage varies by suburb | Free data (ODbL, attribution required). Public Overpass servers have fair-use limits, so production use means hosting a copy. | Cheapest; patchy hours and diet tags. |
+| Google Places API (New) | Some fields, such as `servesVegetarianFood`; no halal or kosher field known | Paid per request; check the current price list | Best coverage of hours and price levels. Google's terms limit storing and mixing its data. |
+| Foursquare Places API | Category and attribute data | Paid; check the current price list and any free tier | |
+| TomTom Search API | Categories and opening hours | Paid beyond a free tier; check the current price list | Could share a contract with TomTom traffic and routing (Phase 3). |
+
+This is a cost decision for Quantari Solutions. Whichever is chosen becomes a provider adapter like the others and is metered in the pricing register; nothing is called until it is chosen, budgeted and switched on.
+
 ## Coverage by state today
 
 Demo data covers Sydney only. "Built" means an adapter exists but is switched off.
@@ -70,7 +85,7 @@ Demo data covers Sydney only. "Built" means an adapter exists but is switched of
 
 | Provider | Data | Phase | Notes |
 | --- | --- | --- | --- |
-| TfNSW Trip Planner and Stop Finder | Journeys, stop search | 2 | Same key and quota as the other TfNSW APIs. |
+| TfNSW Trip Planner and Stop Finder | Journeys, stop search | 2 | Same key and quota as the other TfNSW APIs. **Needed for live public transport trips**: until it is connected, trip briefings use a simplified demo network, and live mode says public transport is not connected. |
 | TfNSW GTFS static | Timetables | 2 | Large ZIP. Download daily, not per request. |
 | TfNSW trip updates and alerts | Delays, cancellations, alerts | 2 | Decoder and timetable join built and tested; feed paths to confirm. |
 | Transport Victoria open data | Timetables, real-time, disruptions | 4 | Key and licence terms identified. |

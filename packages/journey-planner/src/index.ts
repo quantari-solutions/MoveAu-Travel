@@ -137,3 +137,4 @@ export function compareJourneys(options: JourneyOptionInput[], preferences: Comp
 export function departBy(arriveBy: number, totalMinutes: number): number {
   return arriveBy - totalMinutes * 60_000;
 }
+export * from './network';

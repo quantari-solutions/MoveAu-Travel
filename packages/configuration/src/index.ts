@@ -51,7 +51,8 @@ export const envSchema = z.object({
   DATA_MODE: z.enum(['demo', 'live', 'mixed']).default('demo'),
   PORT: nonNegativeInt(8787),
   HOST: z.string().default('127.0.0.1'),
-  CORS_ORIGINS: z.string().default('http://localhost:5173,http://127.0.0.1:5173'),
+  // The last two are the iOS and Android app (Capacitor web views).
+  CORS_ORIGINS: z.string().default('http://localhost:5173,http://127.0.0.1:5173,capacitor://localhost,https://localhost'),
   DATABASE_URL: optionalSecret,
   REDIS_URL: optionalSecret,
   ADMIN_API_TOKEN: optionalSecret,

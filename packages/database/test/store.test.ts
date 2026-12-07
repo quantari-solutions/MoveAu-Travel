@@ -87,8 +87,8 @@ for (const harness of harnesses) {
       expect(nearby.map((r) => r.facility.id)).toEqual(['demo-carpark:26', 'demo-carpark:27', 'demo-carpark:28']);
       expect(nearby[0]!.distanceMetres).toBeLessThan(1);
       for (let i = 1; i < nearby.length; i++) expect(nearby[i]!.distanceMetres!).toBeGreaterThanOrEqual(nearby[i - 1]!.distanceMetres!);
-      const wide = await store.nearbyParking({ center: TALLAWONG, radiusMetres: 50_000, categories: ['street_free', 'underground'] });
-      expect(wide.map((r) => r.facility.category).sort()).toEqual(['street_free', 'underground']);
+      const wide = await store.nearbyParking({ center: TALLAWONG, radiusMetres: 50_000, categories: ['street_free', 'council'] });
+      expect(wide.map((r) => r.facility.category).sort()).toEqual(['council', 'street_free']);
       expect(await store.nearbyParking({ center: TALLAWONG, radiusMetres: 50_000, limit: 2 })).toHaveLength(2);
     });
 
@@ -195,7 +195,7 @@ for (const harness of harnesses) {
 
     it('seeds enough synthetic history for a prediction, all flagged synthetic', async () => {
       const summary = await seedStore(store, NOW, { historyDays: 28, historyStepMinutes: 15 });
-      expect(summary.facilities).toBe(16);
+      expect(summary.facilities).toBe(23);
       expect(summary.historyReadings).toBeGreaterThan(12 * 28 * 90);
       const history = await store.occupancyHistory('demo-carpark:27', NOW - 29 * 86_400_000);
       const prediction = predictAvailability({ history, arriveAt: NOW + 7 * 86_400_000 - 5 * 3_600_000, timeZone: 'Australia/Sydney' });

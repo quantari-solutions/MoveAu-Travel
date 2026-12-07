@@ -11,7 +11,7 @@ import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
 import { z } from 'zod';
 import { ASSISTANT_INTENTS, ASSISTANT_PRIORITIES, PLACES, type AssistantQuery } from '@moveau/assistant';
 import type { AppConfig } from '@moveau/configuration';
-import { FUEL_TYPES } from '@moveau/shared-types';
+import { CUISINES, DIETS, FUEL_TYPES, type PriceLevel } from '@moveau/shared-types';
 
 export interface Understanding {
   query: AssistantQuery;
@@ -27,6 +27,16 @@ export type Understander = (text: string) => Promise<Understanding>;
 export const UnderstandingSchema = z.object({
   intent: z.enum(ASSISTANT_INTENTS),
   place: z.string().nullable(),
+  origin: z.string().nullable(),
+  timeKind: z.enum(['depart', 'arrive']).nullable(),
+  food: z
+    .object({
+      diets: z.array(z.enum(DIETS)),
+      likes: z.array(z.enum(CUISINES)),
+      avoid: z.array(z.enum(CUISINES)),
+      maxPriceLevel: z.number().int().nullable(),
+    })
+    .nullable(),
   fuelType: z.enum(FUEL_TYPES).nullable(),
   litres: z.number().nullable(),
   priority: z.enum(ASSISTANT_PRIORITIES).nullable(),
@@ -42,15 +52,20 @@ Only fill in the fields. Do not answer the request: MoveAU looks up parking, fue
 intent:
 - find_parking: where to park, car park spaces, Park&Ride availability.
 - cheapest_fuel: fuel or petrol prices, where to fill up.
-- plan_commute: the best way to get somewhere (drive, metro, train, bus or Park&Ride), how long it takes or what it costs.
+- plan_trip: getting from one place to another: the best way (drive, metro, train, bus, Park&Ride, walk or cycle), how long it takes, what it costs, delays on the way.
 - traffic: incidents, crashes, roadworks, closures, congestion.
+- set_food_preferences: the traveller says what they eat or like to eat, and asks for nothing else.
 - unknown: anything else.
 
-place: the station, suburb or city the request is about. When it matches one of these, write the name exactly as listed: ${PLACES.map((place) => place.name).join(', ')}. For "the city" or "the CBD" in Sydney, write Martin Place. If it names somewhere not listed, write the name as said. Use null for "near me", "here", or when no place is named. For traffic "on the way" somewhere, use null.
+place: the station, suburb or city the request is about; for plan_trip, the destination. When it matches one of these, write the name exactly as listed: ${PLACES.map((place) => place.name).join(', ')}. For "the city" or "the CBD" in Sydney, write Martin Place. If it names somewhere not listed, write the name as said. Use null for "near me", "here", or when no place is named. For traffic "on the way" somewhere, use null.
+
+origin: for plan_trip, where the trip starts, written the same way as place. Null when not said ("from here" or "from home" is null).
+timeKind: for plan_trip with a time, "arrive" for arriving by then and "depart" for leaving then. Null without a time.
+food: eating preferences said in the request, or null. diets lists only requirements they state (vegetarian, vegan, halal, kosher, gluten_free). likes and avoid list cuisines: ${CUISINES.join(', ')}. maxPriceLevel is 1 to 4 when they mention a budget (cheap eats is 2), otherwise null. Never guess preferences that were not said.
 
 fuelType: U91 (unleaded, regular, 91), E10, P95 (premium 95, or "premium" alone), P98, E85, DL (diesel), PDL (premium diesel), LPG (gas, autogas). Null when not said.
 litres: the number of litres if said, otherwise null.
-priority, for plan_commute only: fastest, cheapest, fewest_transfers, least_walking or best_park_and_ride. Null when not said.
+priority, for plan_trip only: fastest, cheapest, fewest_transfers, least_walking or best_park_and_ride. Null when not said.
 parkAndRideOnly: true only when they ask for Park&Ride or commuter car parks.
 time: the clock time they want to park or arrive, as a 24-hour hour and minute, with dayOffset 0 for today and 1 for tomorrow. Without am or pm, read 1 to 6 as afternoon and 7 to 11 as morning. Null when no time is said.`;
 
@@ -87,5 +102,9 @@ export function cleanQuery(parsed: z.infer<typeof UnderstandingSchema>): Assista
   const t = parsed.time;
   const time = t && t.hour >= 0 && t.hour <= 23 && t.minute >= 0 && t.minute <= 59 && t.dayOffset >= 0 && t.dayOffset <= 7 ? t : null;
   const litres = parsed.litres !== null && parsed.litres > 0 && parsed.litres <= 200 ? parsed.litres : null;
-  return { ...parsed, place: parsed.place?.trim() || null, litres, time };
+  const food = parsed.food && (parsed.food.diets.length || parsed.food.likes.length || parsed.food.avoid.length || parsed.food.maxPriceLevel !== null)
+    ? { ...parsed.food, maxPriceLevel: parsed.food.maxPriceLevel !== null && parsed.food.maxPriceLevel >= 1 && parsed.food.maxPriceLevel <= 4 ? (parsed.food.maxPriceLevel as PriceLevel) : null }
+    : null;
+  const trip = parsed.intent === 'plan_trip';
+  return { ...parsed, place: parsed.place?.trim() || null, origin: trip ? parsed.origin?.trim() || null : null, timeKind: trip && time ? parsed.timeKind : null, food, litres, time };
 }

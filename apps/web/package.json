@@ -7,9 +7,16 @@
     "dev": "vite",
     "build": "vite build",
     "build:prototype": "vite build --mode prototype",
+    "build:app": "vite build --mode app",
+    "cap:sync": "vite build --mode app && cap sync",
+    "cap:ios": "cap open ios",
+    "cap:android": "cap open android",
+    "cap:assets": "capacitor-assets generate --iconBackgroundColor '#050508' --iconBackgroundColorDark '#050508' --splashBackgroundColor '#050508' --splashBackgroundColorDark '#050508'",
     "preview": "vite preview"
   },
   "devDependencies": {
+    "@capacitor/assets": "^4.0.0",
+    "@capacitor/cli": "^9.1.0",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
@@ -18,9 +25,21 @@
     "vite": "^8.4.1"
   },
   "dependencies": {
+    "@capacitor-community/speech-recognition": "^8.0.0",
+    "@capacitor-community/text-to-speech": "^8.0.2",
+    "@capacitor/android": "^9.1.0",
+    "@capacitor/app": "^9.0.2",
+    "@capacitor/core": "^9.1.0",
+    "@capacitor/geolocation": "^9.0.0",
+    "@capacitor/haptics": "^9.0.0",
+    "@capacitor/ios": "^9.1.0",
+    "@capacitor/keyboard": "^9.0.0",
+    "@capacitor/splash-screen": "^9.0.2",
+    "@capacitor/status-bar": "^9.0.2",
     "@fontsource-variable/inter": "^5.3.1",
     "@moveau/assistant": "*",
     "@moveau/shared-types": "*",
+    "@moveau/trips": "*",
     "maplibre-gl": "^6.21.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"

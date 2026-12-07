@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { FuelType } from '@moveau/shared-types';
+import type { FoodPreferences, FuelType } from '@moveau/shared-types';
+import { setStatusBar } from './native';
 
 export type ThemeChoice = 'dark' | 'light' | 'system';
 /** When Ask MoveAU reads its answer aloud: after a spoken question, after every question, or never. */
@@ -11,9 +12,19 @@ export interface Settings {
   consumption: number;
   litres: number;
   speakAnswers: SpeakChoice;
+  /** What the traveller eats and likes, for food suggestions on trips. Kept on this device. */
+  food: FoodPreferences;
+  suggestFood: boolean;
 }
 
-const DEFAULTS: Settings = { theme: 'dark', fuelType: 'U91', consumption: 8, litres: 50, speakAnswers: 'voice' };
+export const NO_FOOD_PREFERENCES: FoodPreferences = { diets: [], likes: [], avoid: [], maxPriceLevel: null };
+const DEFAULTS: Settings = { theme: 'dark', fuelType: 'U91', consumption: 8, litres: 50, speakAnswers: 'voice', food: NO_FOOD_PREFERENCES, suggestFood: true };
+
+/** The preferences to send with a trip, or null when none are set (the server then suggests without filtering). */
+export function foodToSend(settings: Settings): FoodPreferences | null {
+  const food = settings.food;
+  return food.diets.length || food.likes.length || food.avoid.length || food.maxPriceLevel !== null ? food : null;
+}
 const KEY = 'moveau.settings.v1';
 const SAVED_KEY = 'moveau.saved.v1';
 
@@ -50,6 +61,7 @@ export function useSettings(): [Settings, (patch: Partial<Settings>) => void] {
       const dark = settings.theme === 'dark' || (settings.theme === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
       document.documentElement.dataset.theme = dark ? 'dark' : 'light';
       document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#050508' : '#f7f5ef');
+      setStatusBar(dark ? 'dark' : 'light');
     };
     apply();
     if (settings.theme !== 'system') return;

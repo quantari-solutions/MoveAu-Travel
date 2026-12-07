@@ -15,8 +15,20 @@ import type {
   VehiclePosition,
 } from '@moveau/shared-types';
 import type { AssistantAnswer, AssistantOption } from '@moveau/assistant';
+import type { FoodPick, FuelPick, ParkingPick, TripBriefing, TripDisruption, TripMode, TripModeKind } from '@moveau/trips';
 
 export type { AssistantAnswer, AssistantOption };
+export type { FoodPick, FuelPick, ParkingPick, TripBriefing, TripDisruption, TripMode, TripModeKind };
+
+export interface TripPlanBody {
+  from: { name?: string; location: { lng: number; lat: number } };
+  to: { name?: string; location: { lng: number; lat: number } };
+  at?: string;
+  timeKind?: 'depart' | 'arrive';
+  vehicle?: { fuelType?: FuelType; litres?: number; consumption?: number };
+  food?: import('@moveau/shared-types').FoodPreferences;
+  suggestFood?: boolean;
+}
 export type { CongestionLevel, CostItem, DataState, FuelType, ParkingFacility, ParkingOccupancy, ServiceAlert, TrafficIncident, TrafficSegment, VehiclePosition };
 
 export interface Envelope<T> {
@@ -150,6 +162,8 @@ export class ApiRequestError extends Error {
 }
 
 const BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? '/api/v1';
+/** A full address on the API, for links (in the phone apps the API is on another host). */
+export const apiUrl = (path: string): string => `${BASE}${path}`;
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<Envelope<T>> {
   const response = await fetch(`${BASE}${path}`, { ...init, headers: { Accept: 'application/json', ...(init.body ? { 'Content-Type': 'application/json' } : {}), ...init.headers } });
@@ -183,7 +197,8 @@ export const api = {
   register: () => request<PriceSchedule[]>('/costs/register'),
   projections: () => request<Projection[]>('/costs/projections'),
   /** Ask MoveAU. `near` is sent only when the traveller chose to share their location. */
-  assistant: (body: { text: string; near?: { lng: number; lat: number }; defaults?: { fuelType: FuelType; litres: number; consumption: number } }) =>
+  planTrip: (body: TripPlanBody) => request<TripBriefing>('/trips/plan', { method: 'POST', body: JSON.stringify(body) }),
+  assistant: (body: { text: string; near?: { lng: number; lat: number }; defaults?: { fuelType: FuelType; litres: number; consumption: number }; food?: import('@moveau/shared-types').FoodPreferences; suggestFood?: boolean }) =>
     request<AssistantAnswer>('/assistant/query', { method: 'POST', body: JSON.stringify(body) }),
   admin: <T,>(path: string, token: string) => request<T>(`/admin/${path}`, { headers: { Authorization: `Bearer ${token}` } }),
 };

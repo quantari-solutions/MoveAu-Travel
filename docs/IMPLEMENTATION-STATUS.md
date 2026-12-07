@@ -10,13 +10,15 @@ These were run, and passed, on 7 December 2026:
 
 | Check | Result |
 | --- | --- |
-| `npm test` with `TEST_DATABASE_URL` set (PostGIS 3.4 on PostgreSQL 16) | 295 tests in 15 files passed, including the database contract and migration tests |
+| `npm test` with `TEST_DATABASE_URL` set (PostGIS 3.4 on PostgreSQL 16) | 330 tests in 17 files passed, including the database contract and migration tests |
 | `npm run typecheck` (all packages, services and the web app) | No errors |
 | `npm run lint` | No errors or warnings |
 | `npm run build -w @moveau/web` | Builds |
 | API against PostGIS (`npm run db:migrate`, then the API on that database) | Served every endpoint |
 | Web app in Chromium (Playwright), at 390 px mobile and 1280 px desktop, dark and light | No console errors; screenshots checked by eye |
-| Prototype build (`npm run build:prototype`) from a static host, in Chromium | Every screen works, no outside requests; the in-page API matches the server on 26 requests, errors and Ask MoveAU included |
+| Prototype build (`npm run build:prototype`) from a static host, in Chromium | Every screen works, no outside requests; the in-page API matches the server on 34 checks, trip briefings, errors and Ask MoveAU included |
+| App layout in Chromium (Playwright) at 390 × 844 with touch, and at 1280 px | Home, Trips (plan a trip, arrive-by, swap), Ask MoveAU full screen with a trip briefing and "Open in Trips", a food preference said to Ask MoveAU and saved to the Profile, Map, light theme, the desktop side rail. No console errors and no outside requests; screenshots checked by eye. |
+| iOS and Android projects (`cap add`, `cap sync`, icons and splash screens generated) | Generated and synced. **Not compiled and not run on a phone or simulator** (no Mac here, and the Android SDK could not be downloaded). |
 | Ask MoveAU in Chromium (Playwright), 390 px and 1280 px, dark and light | Typed questions, example chips, "Show on map" (flies to the place and opens its details), Escape to close. Voice checked with a stand-in recogniser: the heard words are asked and the answer is passed to speech synthesis; a refused microphone shows a clear message. Not tried with a real microphone. |
 
 ## Status by area
@@ -31,9 +33,13 @@ These were run, and passed, on 7 December 2026:
 | Fuel cheapest-after-detour and savings | Yes | Unit tests | n/a |
 | Traffic incidents, merging and congestion legend | Yes | Unit tests | n/a |
 | Journey comparison and commute cost | Yes | Unit tests | n/a |
+| Trip briefing, `POST /api/v1/trips/plan`: every mode with times and costs, delays on the way, fuel on the way, food, destination parking, depart or arrive by | Yes | 18 unit tests and 5 HTTP tests | Demo network and demo places only; driving uses distance estimates |
+| Trips screen: plan a trip (places, "My location", leave now, leave at, arrive by) and the full briefing | Yes | Browser checks (see above) | Demo data only |
+| Food preferences (diets, cuisines, budget), set in Profile or by telling Ask MoveAU | Yes | Parser and HTTP tests; browser check | Kept on the device |
+| iOS and Android apps (Capacitor 9): native speech, location, haptics, status bar, keyboard, splash, back button | Projects generated | **Not built or run yet** | n/a |
 | Cost engine: pricing register, quota plans, projections | Yes | Unit tests | Generated CSV and JSON in `docs/financials` |
 | Admin endpoints (usage, budget, runs, data quality, polling plan) | Yes | Tests, including token checks | Off unless `ADMIN_API_TOKEN` is set |
-| Ask MoveAU: built-in parser, answers from MoveAU data, `POST /api/v1/assistant/query` | Yes | 28 unit tests and 19 HTTP tests | Demo data only |
+| Ask MoveAU: built-in parser, answers from MoveAU data, `POST /api/v1/assistant/query` | Yes | 33 unit tests and 21 HTTP tests | Demo data only |
 | Ask MoveAU: Claude understanding (optional, paid) | Yes | HTTP tests with a stand-in for Claude: gate, cap, fallback, metering | **Not yet called with a real key** |
 | Ask MoveAU bar: typing, voice input (en-AU), spoken answers, "Show on map" | Yes | Browser checks (see above) | Uses the browser's speech services |
 
@@ -55,21 +61,25 @@ These were run, and passed, on 7 December 2026:
   - The default map draws no basemap tiles: you see a dark grid with roads drawn from data.
   - This avoids third-party tile requests and costs.
   - Set `VITE_BASEMAP_STYLE_URL` to a MapLibre style (for example from MapTiler or TomTom) for a real basemap. That provider's terms and costs then apply.
-- **Trip planning is a fixed demo commute.** The TfNSW Trip Planner, GTFS static timetables and trip updates are not connected. Live mode says so instead of showing timetables.
+- **Public transport trips use a simplified demo network.** It has the M1 Metro and the T1, T5 and T9 lines with typical frequencies and demo fares, not timetables. The TfNSW Trip Planner, GTFS static timetables and trip updates are not connected; live mode says public transport is not connected instead of guessing.
+- **Driving times are estimates** from the distance and the time of day (with a weekday peak factor), not live traffic, because there is no routing engine. **Tolls are unknown** for the same reason, so a drive's total cost says "plus tolls (not known)".
+- **Delays are listed, not predicted.** A trip shows the service alerts, road incidents and heavy traffic on its way, with what the source says. MoveAU does not add minutes for them; a closure or major disruption only changes which option it recommends.
+- **Food suggestions need a places provider.** Demo mode uses synthetic places labelled DEMO. Live mode says food is not connected until a provider is chosen (see [providers](api-integrations/PROVIDERS.md)).
 - **Departures are demo only.** In live mode `/transport/stops/:id/departures` returns "not connected yet".
 - **Parking predictions** use the stored history for that car park. Until a live feed has run for some weeks, predictions use demo history and say so.
 - **No user accounts.** Saved places and preferences live in the browser's local storage. The `users` tables exist, but nothing writes to them yet.
 - **No notifications.** Tables exist; nothing sends notifications.
-- **No mobile app in this branch.** See the [mobile plan](mobile/MOBILE-PLAN.md).
+- **The iOS and Android apps have not been built yet.** The Capacitor projects are generated and synced, but compiling needs a Mac with Xcode (iOS) and the Android SDK (which this environment could not download). The two community speech plugins are built for Capacitor 8 and need testing on real phones. See the [release guide](mobile/APP-STORE-RELEASE.md).
+- **The Capacitor command-line tool needs Node.js 24**; the rest of the repository runs on 22.12 or later.
 - **Private parking operators, TomTom and satellite imagery** are registered as planned only. They need commercial agreements or budgets first.
 - **Dependency advisory.**
   - `npm audit` reports 3 moderate advisories, one root cause: `glob` (GHSA-c6wh-w8c3-cv3g).
   - The chain is `gtfs-realtime-bindings` → `protobufjs-cli` → `glob`.
   - `protobufjs-cli` is a code-generation tool. MoveAU never runs it, so the issue is not reachable at run time.
   - The suggested fix downgrades `gtfs-realtime-bindings` to 0.0.6, which breaks the decoder. Leave it and recheck when a new version ships.
-- **Ask MoveAU understands four kinds of request**: parking (now or at a time), cheapest fuel, the demo commute and traffic. It knows the Metro North West stations, nearby suburbs and a few city centres; other places get "I don't know where that is yet" rather than a guess. A geocoder would widen this.
+- **Ask MoveAU understands six kinds of request**: trips from one place to another, parking (now or at a time), cheapest fuel, traffic, and food preferences ("I'm vegetarian and I love Thai"). It knows the Metro North West stations, nearby suburbs and a few city centres; other places get "I don't know where that is yet" rather than a guess. A geocoder would widen this.
 - **Claude has not been called with a real key from this build** (none was available). The request follows the SDK's structured-output interface and is tested with a stand-in. Watch the first real requests in the admin usage view.
-- **Voice depends on the browser.** Chrome, Edge and Safari support speech input; Firefox does not, and the bar then asks you to type. Some browsers send the audio to their vendor's speech service. iPhones may only read an answer aloud after a tap on the speaker button.
+- **Voice depends on the browser** on the web; the phone apps use the phone's own speech services. Chrome, Edge and Safari support speech input; Firefox does not, and the bar then asks you to type. Some browsers send the audio to their vendor's speech service. iPhones may only read an answer aloud after a tap on the speaker button.
 - **The shared prototype link** runs inside a sandboxed frame that may block the microphone and location. Typing works there; voice needs the app opened from a normal web address.
 - **Browsers without WebGL2** cannot draw the map. Live Map then says so and the rest of the app keeps working.
 - **Web bundle size.** The main JavaScript bundle is about 384 kB gzipped, mostly MapLibre. Code-splitting the map would speed up the first load on phones.
@@ -83,4 +93,5 @@ These were run, and passed, on 7 December 2026:
 4. Host PostgreSQL with backups (Supabase Pro or similar), and set `ADMIN_API_TOKEN`, `CORS_ORIGINS` and HTTPS.
 5. Add accounts, privacy notice and data deletion before collecting any personal data (see [security and privacy](security/SECURITY-AND-PRIVACY.md)).
 6. Load-test the API and the worker against the quotas.
-7. Build the mobile app, signed with the existing Android key (see the [mobile plan](mobile/MOBILE-PLAN.md)).
+7. Build and test the iOS and Android apps on real phones, sign Android with the existing key, and submit the live build (see the [release guide](mobile/APP-STORE-RELEASE.md)).
+8. Choose a places provider for food suggestions, and connect the TfNSW Trip Planner for live public transport trips.

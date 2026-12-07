@@ -1,6 +1,7 @@
 export * from './types';
 export * from './http';
 export * from './demo';
+export * from './demo-network';
 export * from './registry';
 export * from './tfnsw-carpark';
 export * from './tfnsw-hazards';

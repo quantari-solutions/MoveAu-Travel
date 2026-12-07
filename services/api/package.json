@@ -27,6 +27,7 @@
     "@moveau/provider-adapters": "*",
     "@moveau/shared-types": "*",
     "@moveau/traffic": "*",
+    "@moveau/trips": "*",
     "decimal.js": "^10.6.0",
     "fastify": "^5.12.8",
     "zod": "^4.6.7"

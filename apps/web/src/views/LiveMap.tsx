@@ -5,6 +5,7 @@ import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import type { FeatureCollection } from 'geojson';
 import { api, type CongestionLevel, type FuelItem, type ParkingItem, type TrafficIncident } from '../api';
 import { useMapFocus } from '../mapFocus';
+import { onBack } from '../native';
 import { BASEMAP_STYLE_URL, schematicStyle } from '../mapStyle';
 import type { Settings } from '../settings';
 import { useApi } from '../settings';
@@ -215,6 +216,9 @@ export function LiveMap({ settings, theme, savedToggle, isSaved }: { settings: S
     clearFocus();
   }, [focus, ready, fuelStations.data, incidents.data, layers, clearFocus]);
 
+  // The Android back button closes the details sheet first.
+  useEffect(() => (selected ? onBack(() => setSelected(null)) : undefined), [selected]);
+
   const legend = flow.data?.data.legend;
   const errors = [parking.error, incidents.error, flow.error, vehicles.error].filter(Boolean);
 
@@ -269,6 +273,7 @@ export function LiveMap({ settings, theme, savedToggle, isSaved }: { settings: S
 
       {selected ? (
         <div className="sheet glass" role="dialog" aria-label="Details">
+          <span className="grabber" aria-hidden="true" />
           {selected.kind === 'parking' ? (
             <FacilitySheet id={selected.id} onClose={() => setSelected(null)} saved={isSaved(selected.id)} onToggleSave={(item: ParkingItem) => savedToggle({ id: item.facility.id, kind: 'car_park', name: item.facility.name })} />
           ) : selected.kind === 'fuel' ? (

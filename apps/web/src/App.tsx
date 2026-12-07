@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api } from './api';
 import { AskBar } from './AskBar';
 import { Icon } from './components';
+import { startNative, tap } from './native';
 import { useApi, useSaved, useSettings } from './settings';
 import { Home } from './views/Home';
 import { LiveMap } from './views/LiveMap';
@@ -10,11 +11,11 @@ import { Saved } from './views/Saved';
 import { Trips } from './views/Trips';
 
 const TABS = [
-  { id: 'home', label: 'Home' },
-  { id: 'map', label: 'Live Map' },
-  { id: 'trips', label: 'Trips' },
-  { id: 'saved', label: 'Saved' },
-  { id: 'profile', label: 'Profile' },
+  { id: 'home', label: 'Home', icon: 'home' },
+  { id: 'map', label: 'Map', icon: 'map' },
+  { id: 'trips', label: 'Trips', icon: 'trips' },
+  { id: 'saved', label: 'Saved', icon: 'saved' },
+  { id: 'profile', label: 'Profile', icon: 'profile' },
 ] as const;
 type Tab = (typeof TABS)[number]['id'];
 
@@ -24,12 +25,18 @@ const fromHash = (): Tab => {
   return (TABS.find((tab) => tab.id === id)?.id ?? 'home') as Tab;
 };
 
+/**
+ * The app shell: Ask MoveAU at the top, one screen at a time, and a tab bar
+ * at the bottom (a side rail on tablets and desktops). The same shell runs in
+ * the iOS and Android apps and in a browser.
+ */
 export function App() {
   const [tab, setTab] = useState<Tab>(fromHash);
   const [settings, update] = useSettings();
   const [saved, toggleSaved, isSaved] = useSaved();
   const meta = useApi(() => api.meta(), []);
   const [theme, setTheme] = useState<'dark' | 'light'>(() => (document.documentElement.dataset.theme === 'light' ? 'light' : 'dark'));
+  const main = useRef<HTMLElement>(null);
 
   useEffect(() => {
     const onHash = () => setTab(fromHash());
@@ -41,6 +48,20 @@ export function App() {
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
     return () => observer.disconnect();
   }, []);
+  // Android's back button: anything open closes first (see native.ts), then back to Home, then out of the app.
+  useEffect(
+    () =>
+      startNative(() => {
+        if (fromHash() === 'home') return false;
+        location.hash = 'home';
+        return true;
+      }),
+    [],
+  );
+  // Each screen opens at its top, as in any phone app. (Braces: newer browsers return a Promise from scrollTo, which must not become the effect's cleanup.)
+  useEffect(() => {
+    main.current?.scrollTo(0, 0);
+  }, [tab]);
 
   const go = (next: string) => {
     location.hash = next;
@@ -48,43 +69,49 @@ export function App() {
   const demo = meta.data ? meta.data.data.dataMode !== 'live' : true;
 
   return (
-    <div className="app">
-      <header className="header glass">
-        <a className="brand" href="#home" aria-label="MoveAU home">
-          <img src={`${import.meta.env.BASE_URL}quantari-cube.png`} alt="" width={30} height={38} />
-          <div>
-            <div className="brand-name gradient-text">MoveAU</div>
-            <div className="brand-by">by Quantari Solutions</div>
-          </div>
+    <div className={`app on-${tab}`}>
+      <header className="topbar">
+        <a className="topbar-logo" href="#home" aria-label="MoveAU home">
+          <img src={`${import.meta.env.BASE_URL}quantari-cube.png`} alt="" width={24} height={30} />
         </a>
-        <AskBar settings={settings} go={go} />
-        <div className="header-actions">
-          {demo ? <span className="tag" title="This deployment serves synthetic demonstration data">DEMO DATA</span> : <span className="tag good">LIVE</span>}
-          <button type="button" className="icon-btn" aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`} onClick={() => update({ theme: theme === 'dark' ? 'light' : 'dark' })}>
-            <span style={{ width: 18, height: 18, display: 'block' }}><Icon name={theme === 'dark' ? 'sun' : 'moon'} /></span>
-          </button>
-        </div>
+        <AskBar settings={settings} update={update} go={go} />
+        {demo ? (
+          <span className="tag demo-pill" title="This app is showing synthetic demonstration data">DEMO</span>
+        ) : (
+          <span className="tag good demo-pill">LIVE</span>
+        )}
       </header>
       {demo ? (
-        <div className="demo-banner" role="status">
-          <strong>DEMO</strong> Demonstration data. Not live. Do not use it for travel decisions.
+        <div className="demo-strip" role="status">
+          Demonstration data, not live. Don't use it for travel decisions.
         </div>
-      ) : (
-        <div />
-      )}
-      <main className="main" id="main">
-        {meta.error && !meta.data ? <div className="page"><div className="notice error" role="alert">Cannot reach the MoveAU API ({meta.error}). Start it with npm run dev:api.</div></div> : null}
+      ) : null}
+
+      <main className="main" id="main" ref={main}>
+        {meta.error && !meta.data ? (
+          <div className="page">
+            <div className="notice error" role="alert">Cannot reach the MoveAU service ({meta.error}). Check your connection and try again.</div>
+          </div>
+        ) : null}
         {tab === 'home' ? <Home settings={settings} go={go} /> : null}
         {tab === 'map' ? <LiveMap settings={settings} theme={theme} savedToggle={toggleSaved} isSaved={isSaved} /> : null}
         {tab === 'trips' ? <Trips settings={settings} /> : null}
         {tab === 'saved' ? <Saved saved={saved} toggle={toggleSaved} go={go} /> : null}
         {tab === 'profile' ? <Profile settings={settings} update={update} /> : null}
       </main>
-      <nav className="bottom-nav glass" aria-label="Main">
+
+      <nav className="tabbar" aria-label="Main">
+        <a className="rail-brand" href="#home" aria-label="MoveAU home">
+          <img src={`${import.meta.env.BASE_URL}quantari-cube.png`} alt="" width={30} height={38} />
+          <span>
+            <span className="brand-name gradient-text">MoveAU</span>
+            <span className="brand-by">by Quantari Solutions</span>
+          </span>
+        </a>
         {TABS.map((item) => (
-          <a key={item.id} className="nav-item" href={`#${item.id}`} aria-current={tab === item.id ? 'page' : undefined}>
-            <Icon name={item.id === 'map' ? 'map' : item.id} />
-            {item.label}
+          <a key={item.id} className="tab" href={`#${item.id}`} aria-current={tab === item.id ? 'page' : undefined} onClick={() => tap()}>
+            <Icon name={item.icon} />
+            <span>{item.label}</span>
           </a>
         ))}
       </nav>

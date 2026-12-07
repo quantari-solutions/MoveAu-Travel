@@ -41,7 +41,8 @@
 - The browser talks only to the MoveAU server, which talks to providers.
 - Providers therefore never see a user's location or IP address.
 - **Ask MoveAU and Claude.** With Claude switched on, the words of a request go to Anthropic's API from the server. Claude never receives the user's location, IP address or anything else. The request text is not written to logs or the database; only a count of requests and tokens is kept. Check Anthropic's data retention terms for the account before switching it on.
-- **Speech.** Voice input and spoken answers use the browser's own speech features. Some browsers (Chrome and Edge, for example) send the recorded audio to their vendor's speech service to turn it into text. MoveAU receives only the resulting words. The Profile screen says this.
+- **Speech.** Voice input and spoken answers use the browser's own speech features, or in the iOS and Android apps the phone's own speech services. Some browsers (Chrome and Edge, for example), Apple and Google may send the recorded audio to their own speech service to turn it into text. MoveAU receives only the resulting words. The Profile screen and the iOS permission text say this.
+- **Food preferences.** Diets, liked and avoided cuisines and a budget are kept on the device. They go to the MoveAU API with a trip request, only to pick food suggestions, and are not written to logs or the database. A diet such as halal or kosher can reveal religious belief, which the Privacy Act treats as sensitive information (APP 3.3): if food preferences are ever stored on a server, that needs consent first.
 
 ## Personal information in Phase 1
 
@@ -49,11 +50,13 @@ Phase 1 has no accounts, so MoveAU does not store personal information on its se
 
 | Data | Where it lives | Notes |
 | --- | --- | --- |
-| Saved places, preferences, theme | The user's browser (local storage) | Never sent to the server. Cleared by clearing site data. |
+| Saved places, preferences, theme | The user's browser or the app's storage on the phone | Never sent to the server. Cleared by clearing site data or the app's data. In the phone apps it is part of the phone's own backup (iCloud or Google) if the user has one. |
+| Food preferences (diets, cuisines, budget) | On the device | Sent with each trip request to pick suggestions; not stored or logged. Diets can be sensitive information (see above). |
+| Start and destination of a trip | Sent with the trip request, not stored | Not written to logs or the database. |
 | Location for "near me" queries | Sent with each request, not stored | Not written to logs or the database. |
 | Ask MoveAU questions | Sent to the MoveAU server; with Claude on, the words alone go on to Anthropic | Not logged or stored by MoveAU. |
 | Location for Ask MoveAU | Asked for only when the user taps "Use my location"; kept in the page's memory for that visit | Never sent to Claude. |
-| Voice | Handled by the browser | May be processed by the browser vendor's speech service. |
+| Voice | Handled by the browser, or by the phone's speech service in the apps | May be processed by Apple, Google or the browser vendor. |
 | IP address | Held in memory by the rate limiter for one minute | Hosting providers may log IPs; check the host's settings. |
 
 ## Required before accounts or analytics
@@ -76,6 +79,7 @@ Phase 1 has no accounts, so MoveAU does not store personal information on its se
 7. **Deletion.** One action in the app deletes the account and all its data.
 8. **Breach response.** A written plan for the Notifiable Data Breaches scheme: assess within 30 days, and notify the OAIC and affected users when serious harm is likely.
 9. **Children.** Decide on a minimum age; app stores ask.
+10. **Store privacy forms.** Apple's App Privacy answers and Google's Data safety form must match the privacy policy. A draft is in the [release guide](../mobile/APP-STORE-RELEASE.md).
 
 ## Before production
 

@@ -21,6 +21,7 @@ import { assistantRoutes } from '../../../services/api/src/routes/assistant';
 import { costRoutes } from '../../../services/api/src/routes/costs';
 import { fuelRoutes } from '../../../services/api/src/routes/fuel';
 import { journeyRoutes } from '../../../services/api/src/routes/journeys';
+import { tripRoutes } from '../../../services/api/src/routes/trips';
 import { parkingRoutes } from '../../../services/api/src/routes/parking';
 import { providerRoutes } from '../../../services/api/src/routes/providers';
 import { trafficRoutes } from '../../../services/api/src/routes/traffic';
@@ -112,6 +113,7 @@ export class BrowserApi {
     trafficRoutes(instance, context);
     fuelRoutes(instance, context);
     journeyRoutes(instance, context);
+    tripRoutes(instance, context);
     providerRoutes(instance, context);
     costRoutes(instance, context);
     assistantRoutes(instance, context, {

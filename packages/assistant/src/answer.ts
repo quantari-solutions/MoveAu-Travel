@@ -1,5 +1,6 @@
-import type { CostItem, DataState, FuelType, JourneyLeg, LngLat, ParkingFacility, ParkingOccupancy, TrafficIncident, TrafficSegment } from '@moveau/shared-types';
-import type { AssistantIntent, AssistantPriority, AssistantQuery } from './parse';
+import { CUISINE_LABELS, DIET_LABELS, type FoodPreferences, type FuelType, type LngLat, type ParkingFacility, type ParkingOccupancy, type TrafficIncident, type TrafficSegment } from '@moveau/shared-types';
+import type { TripBriefing, TripMode } from '@moveau/trips';
+import type { AssistantIntent, AssistantPriority, AssistantQuery, FoodStatement } from './parse';
 import { DEMO_HOME, resolvePlace, type Place } from './places';
 import { describeTime, resolveLocalTime } from './time';
 
@@ -26,6 +27,10 @@ export interface AssistantRun {
   /** The traveller's position, only when they chose to share it. */
   near: LngLat | null;
   defaults: AssistantDefaults;
+  /** The traveller's saved eating preferences, from their device; null when none are set. */
+  food?: FoodPreferences | null;
+  /** False when the traveller turned off food suggestions on trips. */
+  suggestFood?: boolean;
   notices?: string[];
 }
 
@@ -48,8 +53,11 @@ export interface AssistantAnswer {
   understood: {
     intent: AssistantIntent;
     summary: string;
+    /** For a trip, the destination. */
     place: { name: string; location: LngLat } | null;
     placeSource: 'named' | 'your_location' | 'demo_home' | null;
+    origin: { name: string; location: LngLat } | null;
+    originSource: 'named' | 'your_location' | 'demo_home' | null;
     fuelType: FuelType | null;
     litres: number | null;
     priority: AssistantPriority | null;
@@ -63,6 +71,10 @@ export interface AssistantAnswer {
   options: AssistantOption[];
   suggestions: string[];
   notices: string[];
+  /** The full trip briefing behind a trip answer. */
+  trip: TripBriefing | null;
+  /** Eating preferences heard in the request, for the app to save on the device. */
+  preferences: FoodStatement | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -88,20 +100,6 @@ interface RankedStation {
 type Prediction =
   | { status: 'OK'; expectedAvailable: number; lowerAvailable: number; upperAvailable: number; confidence: 'low' | 'medium' | 'high'; sampleSize: number }
   | { status: 'INSUFFICIENT_DATA'; message: string };
-interface Journey {
-  id: string;
-  title: string;
-  legs: JourneyLeg[];
-  departAt: number;
-  arriveAt: number;
-  totalMinutes: number;
-  transfers: number;
-  walkingMinutes: number;
-  labels: string[];
-  dataState: DataState;
-  parking: { facilityId: string; availableSpaces: number | null; state: DataState } | null;
-  cost: { items: CostItem[]; totalCents: number | null };
-}
 
 type Fetched<T> = { ok: true; data: T; notices: string[] } | { ok: false; status: number; code: string; message: string };
 
@@ -120,7 +118,7 @@ async function get<T>(run: AssistantRun, path: string): Promise<Fetched<T>> {
 
 const FUEL_SPOKEN: Record<FuelType, string> = { U91: 'unleaded 91', E10: 'E10', P95: 'premium 95', P98: 'premium 98', E85: 'E85', DL: 'diesel', PDL: 'premium diesel', LPG: 'LPG' };
 const PRIORITY_WORD: Record<AssistantPriority, string> = { fastest: 'Fastest', cheapest: 'Cheapest', fewest_transfers: 'Fewest changes', least_walking: 'Least walking', best_park_and_ride: 'Best Park&Ride option' };
-const INTENT_WORD: Record<AssistantIntent, string> = { find_parking: 'Parking', cheapest_fuel: 'Fuel', plan_commute: 'Commute', traffic: 'Traffic', unknown: 'Not sure' };
+const INTENT_WORD: Record<AssistantIntent, string> = { find_parking: 'Parking', cheapest_fuel: 'Fuel', plan_trip: 'Trip', traffic: 'Traffic', set_food_preferences: 'Food preferences', unknown: 'Not sure' };
 const SEVERITY_RANK: Record<TrafficIncident['severity'], number> = { major: 0, moderate: 1, minor: 2, unknown: 3 };
 
 export function money(cents: number | null): string {
@@ -189,7 +187,7 @@ function placeLabel(place: Place): string {
   return place.kind === 'station' ? `${place.name} Station` : place.name;
 }
 
-type Outcome = Pick<AssistantAnswer, 'status' | 'answer' | 'best' | 'options'> & { notices?: string[]; suggestions?: string[] };
+type Outcome = Pick<AssistantAnswer, 'status' | 'answer' | 'best' | 'options'> & { notices?: string[]; suggestions?: string[]; trip?: TripBriefing };
 
 // ---------------------------------------------------------------------------
 // Parking
@@ -327,63 +325,121 @@ async function answerFuel(run: AssistantRun, where: Where): Promise<Outcome> {
 // Commute
 // ---------------------------------------------------------------------------
 
-const COMMUTE_PLACES = new Set(['Martin Place', 'Rouse Hill']);
 
-function journeyDetail(journey: Journey): string {
-  const changes = journey.transfers === 0 ? 'no changes' : plural(journey.transfers, 'change');
-  return `${minutesText(journey.totalMinutes)} · ${journey.cost.totalCents === null ? 'cost unknown' : `${money(journey.cost.totalCents)} one way`} · ${changes} · ${minutesText(journey.walkingMinutes)} walking`;
+function costText(mode: TripMode): string {
+  const cost = mode.journey!.cost;
+  if (cost.totalCents !== null) return cost.totalCents === 0 ? 'free' : money(cost.totalCents);
+  const unknown = cost.unknownRequired.map((label) => label.toLowerCase().replace(/ \(.*\)$/, '')).join(' and ');
+  return cost.knownSubtotalCents > 0 ? `${money(cost.knownSubtotalCents)} plus ${unknown} (not known)` : 'cost unknown';
 }
 
-async function answerCommute(run: AssistantRun, named: Place | null): Promise<Outcome> {
-  if (run.dataMode === 'live') {
-    return { status: 'NOT_AVAILABLE', answer: "Trip planning isn't connected yet. It needs the Transport for NSW Trip Planner, planned for the next phase.", best: null, options: [] };
+function tripDetail(mode: TripMode): string {
+  const journey = mode.journey!;
+  const changes = mode.lines.length > 1 ? ` · ${plural(mode.lines.length - 1, 'change')}` : '';
+  const delays = mode.disruptions.length ? ` · ${plural(mode.disruptions.length, 'disruption')}` : '';
+  return `${minutesText(journey.totalMinutes)} · ${costText(mode)}${changes}${delays}`;
+}
+
+function pickMode(trip: TripBriefing, priority: AssistantPriority | null): TripMode | null {
+  const usable = trip.modes.filter((mode) => mode.available && mode.journey && mode.kind !== 'cycle' && (mode.kind !== 'walk' || mode.journey.totalMinutes <= 25));
+  const find = (kind: string | null) => usable.find((mode) => mode.kind === kind) ?? null;
+  const fewest = (score: (mode: TripMode) => number) => [...usable].sort((a, b) => score(a) - score(b))[0] ?? null;
+  switch (priority) {
+    case 'fastest':
+      return find(trip.fastest);
+    case 'cheapest':
+      return find(trip.cheapest) ?? find(trip.recommended);
+    case 'fewest_transfers':
+      return fewest((mode) => mode.journey!.transfers * 1000 + mode.journey!.totalMinutes);
+    case 'least_walking':
+      return fewest((mode) => mode.journey!.walkingMinutes * 1000 + mode.journey!.totalMinutes);
+    case 'best_park_and_ride':
+      return find('park_and_ride') ?? find(trip.recommended);
+    default:
+      return find(trip.recommended);
   }
-  if (named && !COMMUTE_PLACES.has(named.name)) {
-    return {
-      status: 'NOT_AVAILABLE',
-      answer: `I can only compare the demo commute from Rouse Hill to Martin Place. Planning a trip to ${placeLabel(named)} needs the Transport for NSW Trip Planner, which isn't connected yet.`,
-      best: null, options: [], suggestions: ['Fastest way to Martin Place', 'Cheapest way to the city'],
-    };
-  }
-  const priority = run.query.priority ?? 'fastest';
+}
+
+const DRIVES: ReadonlySet<string> = new Set(['drive', 'park_and_ride']);
+
+async function answerTrip(run: AssistantRun, from: Where, to: Where, food: FoodPreferences | null): Promise<Outcome> {
   const notices: string[] = [];
-  let arriveBy: number | null = null;
+  let at: number | null = null;
   if (run.query.time) {
     const resolved = resolveLocalTime(run.query.time, run.now);
-    arriveBy = resolved.at;
-    if (resolved.rolled) notices.push(`That time has passed today, so this is for ${describeTime(arriveBy, run.now)}.`);
+    at = resolved.at;
+    if (resolved.rolled) notices.push(`That time has passed today, so this is for ${describeTime(at, run.now)}.`);
   }
-  const result = await get<{ journeys: Journey[]; excluded: Array<{ id: string; reason: string }>; synthetic?: boolean }>(
-    run, `/journeys/demo-commute?sortBy=${priority}${arriveBy !== null ? `&arriveBy=${encodeURIComponent(new Date(arriveBy).toISOString())}` : ''}`,
-  );
-  if (!result.ok) return failed(result);
-  notices.push(...result.notices);
-  const synthetic = result.data.synthetic ?? false;
-  const journeys = result.data.journeys;
-  if (!journeys.length) {
-    let earliest = '';
-    if (arriveBy !== null) {
-      const any = await get<{ journeys: Journey[] }>(run, '/journeys/demo-commute?sortBy=fastest');
-      const first = any.ok ? any.data.journeys[0] : undefined;
-      if (first) earliest = ` The earliest arrival is ${describeTime(first.arriveAt, run.now)}, by ${first.title}.`;
-    }
-    return { status: 'NO_RESULTS', answer: `None of the commute options gets you to Martin Place${arriveBy !== null ? ` by ${describeTime(arriveBy, run.now)}` : ''}.${earliest}`, best: null, options: [], notices };
+  const timeKind = run.query.timeKind ?? 'arrive';
+  const response = await run.call('POST', '/trips/plan', {
+    from: { name: from.name, location: from.location },
+    to: { name: to.name, location: to.location },
+    ...(at !== null ? { at: new Date(at).toISOString(), timeKind } : {}),
+    vehicle: { fuelType: run.defaults.fuelType, litres: run.defaults.litres, consumption: run.defaults.consumption },
+    ...(food ? { food } : {}),
+    suggestFood: run.suggestFood ?? true,
+  });
+  const body = response.body as { data?: TripBriefing; meta?: { notices?: string[] }; error?: { code?: string; message?: string } } | null;
+  if (response.status >= 400 || !body?.data) return failed({ ok: false, status: response.status, code: body?.error?.code ?? 'ERROR', message: body?.error?.message ?? `Request failed (${response.status}).` });
+  const trip = body.data;
+  notices.push(...(body.meta?.notices ?? []), ...trip.notices);
+  const chosen = pickMode(trip, run.query.priority);
+  const route = `${from.label === 'you' ? 'From you' : `From ${from.label}`} to ${to.label}`;
+  if (!chosen) {
+    return { status: 'NO_RESULTS', answer: `${route}: I couldn't plan a way to make this trip. ${trip.modes.map((mode) => mode.reason).filter(Boolean)[0] ?? ''}`.trim(), best: null, options: [], notices, trip };
   }
-  const option = (journey: Journey, best: boolean): AssistantOption => ({ kind: 'journey', id: journey.id, title: journey.title, detail: journeyDetail(journey), location: null, synthetic, best });
-  const chosen = journeys.find((journey) => journey.labels.includes(priority)) ?? journeys[0]!;
-  const cost = chosen.cost.totalCents === null ? 'cost unknown' : `${money(chosen.cost.totalCents)} one way`;
-  let answer = `${PRIORITY_WORD[priority]} from Rouse Hill to Martin Place: ${chosen.title}, ${minutesText(chosen.totalMinutes)}, ${cost}.`;
-  if (arriveBy !== null) answer += ` Leave at ${describeTime(chosen.departAt, run.now)} to arrive by ${describeTime(chosen.arriveAt, run.now)}.`;
-  if (chosen.parking) {
-    answer += chosen.parking.availableSpaces !== null ? ` The Park&Ride reports ${chosen.parking.availableSpaces} spaces free.` : ' Park&Ride availability is unknown right now.';
+  const journey = chosen.journey!;
+  const word = run.query.priority ? PRIORITY_WORD[run.query.priority] : 'Best';
+  let answer = `${route}. ${word}: ${chosen.title}, ${minutesText(journey.totalMinutes)}, ${costText(chosen)}.`;
+  if (at !== null && timeKind === 'arrive') answer += ` Leave at ${describeTime(journey.departAt, run.now)} to arrive by ${describeTime(journey.arriveAt, run.now)}.`;
+  else if (at !== null) answer += ` Leaving at ${describeTime(journey.departAt, run.now)}, you arrive about ${describeTime(journey.arriveAt, run.now)}.`;
+  if (!run.query.priority && trip.recommended === chosen.kind && trip.fastest !== chosen.kind) answer += ` ${trip.recommendation}`;
+  if (chosen.parkAndRide) answer += chosen.parkAndRide.availableSpaces !== null ? ` ${chosen.parkAndRide.name} reports ${chosen.parkAndRide.availableSpaces} spaces free.` : ' Park&Ride availability is unknown right now.';
+  const others = trip.modes.filter((mode) => mode !== chosen && mode.available && mode.journey && (mode.kind !== 'walk' || mode.journey.totalMinutes <= 60));
+  if (others.length) answer += ` Other ways: ${others.map((mode) => `${mode.kind === 'public_transport' ? 'public transport' : mode.kind === 'park_and_ride' ? 'Park&Ride' : mode.title.toLowerCase()} ${minutesText(mode.journey!.totalMinutes)}`).join(', ')}.`;
+  const disruptions = chosen.disruptions.length ? chosen.disruptions : [];
+  if (disruptions.length) {
+    const top = [...disruptions].sort((a, b) => Number(b.isClosure || b.severity === 'major' || b.severity === 'severe') - Number(a.isClosure || a.severity === 'major' || a.severity === 'severe'))[0]!;
+    answer += ` Heads up: ${top.title}${top.detail ? `. ${top.detail}` : ''}${disruptions.length > 1 ? ` (and ${plural(disruptions.length - 1, 'more disruption')})` : ''}.`.replace(/\.\./g, '.');
+  } else if (DRIVES.has(chosen.kind) || chosen.kind === 'public_transport') {
+    answer += ' No disruptions are reported on the way.';
   }
-  const contrast: AssistantPriority = priority === 'cheapest' ? 'fastest' : 'cheapest';
-  const other = journeys.find((journey) => journey.labels.includes(contrast));
-  if (other && other.id !== chosen.id) {
-    answer += ` ${PRIORITY_WORD[contrast]} is ${other.title}: ${minutesText(other.totalMinutes)}, ${other.cost.totalCents === null ? 'cost unknown' : money(other.cost.totalCents)}.`;
+  const driving = DRIVES.has(chosen.kind);
+  const fuel = trip.fuel?.picks[0];
+  if (driving && fuel) answer += ` Cheapest ${trip.fuel!.fuelType} on the way: ${fuel.name}, ${fuel.centsPerLitre} c/L${fuel.detourKm > 0.2 ? `, ${fuel.detourKm} km extra` : ''}.`;
+  const meal = chosen.kind === 'drive' ? trip.food?.onTheWay[0] : trip.food?.nearDestination[0];
+  if (meal) answer += ` To eat ${chosen.kind === 'drive' ? 'on the way' : `near ${to.label}`}: ${meal.place.name}${meal.why[0] ? ` (${meal.why[0]})` : ''}.`;
+  if (chosen.kind === 'drive') {
+    const { closest, cheapest } = trip.parking;
+    if (closest) answer += ` Parking: ${closest.name} is closest with ${closest.availableSpaces} spaces free, ${minutesText(closest.walkingMinutes)} walk.`;
+    if (cheapest && cheapest.facilityId !== closest?.facilityId) answer += ` Cheapest is ${cheapest.name} at ${money(cheapest.dayCostCents)} (${cheapest.priceBasis.toLowerCase()}).`;
+    else if (cheapest) answer += ` It is also the cheapest, ${money(cheapest.dayCostCents)} (${cheapest.priceBasis.toLowerCase()}).`;
   }
-  const best = option(chosen, true);
-  return { status: 'ANSWERED', answer, best, options: [best, ...journeys.filter((journey) => journey !== chosen).slice(0, 4).map((journey) => option(journey, false))], notices };
+  const option = (mode: TripMode): AssistantOption => ({ kind: 'journey', id: mode.kind, title: mode.title, detail: tripDetail(mode), location: null, synthetic: mode.synthetic, best: mode === chosen });
+  const best = option(chosen);
+  return { status: 'ANSWERED', answer, best, options: [best, ...others.map(option)], notices, trip };
+}
+
+/** Adds what the traveller just said to their saved food preferences. Saying you like a cuisine lifts an earlier "avoid", and the other way round. */
+export function mergeFood(saved: FoodPreferences | null | undefined, said: FoodStatement | null): FoodPreferences | null {
+  if (!said) return saved ?? null;
+  const base = saved ?? { diets: [], likes: [], avoid: [], maxPriceLevel: null };
+  const avoid = [...new Set([...base.avoid.filter((cuisine) => !said.likes.includes(cuisine)), ...said.avoid])];
+  return {
+    diets: [...new Set([...base.diets, ...said.diets])],
+    likes: [...new Set([...base.likes.filter((cuisine) => !said.avoid.includes(cuisine)), ...said.likes])],
+    avoid,
+    maxPriceLevel: said.maxPriceLevel ?? base.maxPriceLevel,
+  };
+}
+
+function describeFood(food: FoodStatement): string {
+  const parts: string[] = [];
+  if (food.diets.length) parts.push(food.diets.map((diet) => DIET_LABELS[diet].toLowerCase()).join(' and '));
+  if (food.likes.length) parts.push(`you like ${food.likes.map((cuisine) => CUISINE_LABELS[cuisine]).join(', ')}`);
+  if (food.avoid.length) parts.push(`no ${food.avoid.map((cuisine) => CUISINE_LABELS[cuisine]).join(', ')}`);
+  if (food.maxPriceLevel !== null) parts.push(food.maxPriceLevel <= 2 ? 'cheap eats' : 'nothing too expensive');
+  return parts.join('; ');
 }
 
 // ---------------------------------------------------------------------------
@@ -426,7 +482,7 @@ function failed(result: Extract<Fetched<unknown>, { ok: false }>): Outcome {
 
 // ---------------------------------------------------------------------------
 
-const EXAMPLES = ['Where can I park at Tallawong at 8am tomorrow?', 'Cheapest E10 near Castle Hill', 'Fastest way to Martin Place', 'Any traffic near Glenhaven?'];
+const EXAMPLES = ['From Kellyville to Parramatta', 'Where can I park at Tallawong at 8am tomorrow?', 'Cheapest E10 near Castle Hill', 'Any traffic near Glenhaven?'];
 
 function suggestionsFor(intent: AssistantIntent, place: string | null): string[] {
   const at = place ?? 'Tallawong';
@@ -435,8 +491,10 @@ function suggestionsFor(intent: AssistantIntent, place: string | null): string[]
       return [`Parking at ${at} at 8am tomorrow`, `Cheapest fuel near ${at}`, `Traffic near ${at}`];
     case 'cheapest_fuel':
       return [`Cheapest diesel near ${at}`, `Parking at ${at}`, `Traffic near ${at}`];
-    case 'plan_commute':
-      return ['Cheapest way to the city', 'Fastest way to Martin Place by 9am', 'Least walking to Martin Place'];
+    case 'plan_trip':
+      return [`Cheapest way to ${place ?? 'the city'}`, `Fastest way to ${place ?? 'Martin Place'} by 9am`, 'From Castle Hill to Chatswood'];
+    case 'set_food_preferences':
+      return ['Fastest way to Chatswood', 'From Rouse Hill to Martin Place', 'From Kellyville to Parramatta'];
     case 'traffic':
       return [`Parking at ${at}`, 'Fastest way to Martin Place', `Cheapest fuel near ${at}`];
     default:
@@ -444,14 +502,19 @@ function suggestionsFor(intent: AssistantIntent, place: string | null): string[]
   }
 }
 
-function summaryOf(run: AssistantRun, where: Where | null, time: string | null): string {
+function summaryOf(run: AssistantRun, where: Where | null, origin: Where | null, time: string | null): string {
   const q = run.query;
   const parts: string[] = [INTENT_WORD[q.intent]];
   if (q.intent === 'cheapest_fuel') parts.push(FUEL_SPOKEN[q.fuelType ?? run.defaults.fuelType], `${q.litres ?? run.defaults.litres} L`);
-  if (q.intent === 'plan_commute') parts.push((PRIORITY_WORD[q.priority ?? 'fastest']).toLowerCase());
+  if (q.intent === 'plan_trip' && q.priority) parts.push(PRIORITY_WORD[q.priority].toLowerCase());
   if (q.intent === 'find_parking' && q.parkAndRideOnly) parts.push('Park&Ride only');
-  if (where && q.intent !== 'plan_commute') parts.push(where.source === 'your_location' ? 'near you' : `near ${where.label}${where.source === 'demo_home' ? ' (demo home)' : ''}`);
-  if (time) parts.push(time);
+  const label = (place: Where) => (place.source === 'your_location' ? 'your location' : `${place.label}${place.source === 'demo_home' ? ' (demo home)' : ''}`);
+  if (q.intent === 'plan_trip') {
+    if (origin) parts.push(`from ${label(origin)}`);
+    if (where) parts.push(`to ${where.label}`);
+  } else if (where) parts.push(where.source === 'your_location' ? 'near you' : `near ${label(where)}`);
+  if (time) parts.push(q.intent === 'plan_trip' ? `${q.timeKind === 'depart' ? 'leave' : 'arrive by'} ${time}` : time);
+  if (q.food) parts.push(describeFood(q.food));
   return parts.join(' · ');
 }
 
@@ -463,36 +526,57 @@ export async function runAssistant(run: AssistantRun): Promise<AssistantAnswer> 
   const q = run.query;
   const named = q.place ? resolvePlace(q.place) : null;
   const notices = [...(run.notices ?? [])];
+  const demoHome = (why: string): Where => {
+    notices.push(why);
+    return { label: placeLabel(DEMO_HOME), name: DEMO_HOME.name, location: DEMO_HOME.location, source: 'demo_home' };
+  };
   let where: Where | null = null;
+  let origin: Where | null = null;
+  const trip = q.intent === 'plan_trip';
   if (named) where = { label: placeLabel(named), name: named.name, location: named.location, source: 'named' };
-  else if (q.place) where = null;
+  else if (q.place || trip) where = null;
   else if (run.near) where = { label: 'you', name: 'your location', location: run.near, source: 'your_location' };
   else if (run.dataMode !== 'live' && (q.intent === 'find_parking' || q.intent === 'cheapest_fuel')) {
-    where = { label: placeLabel(DEMO_HOME), name: DEMO_HOME.name, location: DEMO_HOME.location, source: 'demo_home' };
-    notices.push(`No place was named and your location isn't shared, so I used ${placeLabel(DEMO_HOME)}, the demo home.`);
+    where = demoHome(`No place was named and your location isn't shared, so I used ${placeLabel(DEMO_HOME)}, the demo home.`);
   }
-  const timeText = q.time && (q.intent === 'find_parking' || q.intent === 'plan_commute') ? describeTime(resolveLocalTime(q.time, run.now).at, run.now) : null;
+  const namedOrigin = trip && q.origin ? resolvePlace(q.origin) : null;
+  if (trip && !q.place && !where && run.dataMode !== 'live') {
+    const city = resolvePlace('Martin Place')!;
+    where = { label: placeLabel(city), name: city.name, location: city.location, source: 'demo_home' };
+    notices.push('No destination was named, so I used Martin Place, where the demo commute goes.');
+  }
+  if (trip && namedOrigin) origin = { label: placeLabel(namedOrigin), name: namedOrigin.name, location: namedOrigin.location, source: 'named' };
+  else if (trip && !q.origin && run.near) origin = { label: 'you', name: 'Your location', location: run.near, source: 'your_location' };
+  else if (trip && !q.origin && run.dataMode !== 'live') origin = demoHome(`No start was named and your location isn't shared, so I started from ${placeLabel(DEMO_HOME)}, the demo home.`);
+  const timeText = q.time && (q.intent === 'find_parking' || trip) ? describeTime(resolveLocalTime(q.time, run.now).at, run.now) : null;
+  const food = mergeFood(run.food, q.food);
 
   let result: Outcome;
   if (q.intent === 'unknown') {
-    result = { status: 'NOT_UNDERSTOOD', answer: "Sorry, I didn't catch what you need. I can find parking, the cheapest fuel, compare your commute, or check traffic.", best: null, options: [] };
-  } else if (q.place && !named && q.intent !== 'plan_commute') {
-    result = { status: 'UNKNOWN_PLACE', answer: `I don't know where "${q.place}" is yet. I know the Sydney Metro North West stations, nearby suburbs and a few city centres.`, best: null, options: [] };
+    result = { status: 'NOT_UNDERSTOOD', answer: "Sorry, I didn't catch what you need. I can plan a trip, find parking or the cheapest fuel, check traffic, or note what you like to eat.", best: null, options: [] };
+  } else if (q.intent === 'set_food_preferences') {
+    result = {
+      status: 'ANSWERED', best: null, options: [],
+      answer: `Got it: ${describeFood(q.food!)}. I'll use this when I suggest food on your trips. It's kept on this device only.`,
+    };
+  } else if (q.place && !named) {
+    result = { status: 'UNKNOWN_PLACE', answer: `I don't know where "${q.place}" is yet. I know Sydney's Metro North West stations, some train stations, nearby suburbs and a few city centres.`, best: null, options: [] };
+  } else if (trip && q.origin && !namedOrigin) {
+    result = { status: 'UNKNOWN_PLACE', answer: `I don't know where "${q.origin}" is yet. Name a station or suburb to start from, or share your location.`, best: null, options: [] };
   } else if (q.intent === 'find_parking') {
     result = where ? await answerParking(run, where) : needsPlace('parking');
   } else if (q.intent === 'cheapest_fuel') {
     result = where ? await answerFuel(run, where) : needsPlace('fuel');
-  } else if (q.intent === 'plan_commute') {
-    if (q.place && !named) {
-      result = { status: 'NOT_AVAILABLE', answer: `I can only compare the demo commute from Rouse Hill to Martin Place, and I don't know where "${q.place}" is.`, best: null, options: [] };
-    } else {
-      result = await answerCommute(run, named);
-    }
+  } else if (trip) {
+    if (!where) result = { status: 'NEEDS_PLACE', answer: 'Where are you going? Name a station or suburb, for example "fastest way to Chatswood".', best: null, options: [] };
+    else if (!origin) result = { status: 'NEEDS_PLACE', answer: `Where are you starting from? Say "from Kellyville to ${where.name}", or share your location.`, best: null, options: [] };
+    else if (haversineMetres(origin.location, where.location) < 300) result = { status: 'NO_RESULTS', answer: `You're already at ${where.label}.`, best: null, options: [] };
+    else result = await answerTrip(run, origin, where, food);
   } else {
     result = await answerTraffic(run, where && where.source !== 'demo_home' ? where : null);
   }
 
-  const synthetic = result.options.some((option) => option.synthetic);
+  const synthetic = result.options.some((option) => option.synthetic) || result.trip?.synthetic === true;
   const speech = `${toSpeech(result.answer)}${synthetic ? ' This is demonstration data, not live.' : ''}`;
   return {
     query: run.text,
@@ -500,12 +584,14 @@ export async function runAssistant(run: AssistantRun): Promise<AssistantAnswer> 
     status: result.status,
     understood: {
       intent: q.intent,
-      summary: summaryOf(run, where, timeText),
-      place: where && q.intent !== 'plan_commute' ? { name: where.name, location: where.location } : null,
-      placeSource: q.intent === 'plan_commute' ? null : (where?.source ?? null),
+      summary: summaryOf(run, where, origin, timeText),
+      place: where ? { name: where.name, location: where.location } : null,
+      placeSource: where?.source ?? null,
+      origin: origin ? { name: origin.name, location: origin.location } : null,
+      originSource: origin?.source ?? null,
       fuelType: q.intent === 'cheapest_fuel' ? (q.fuelType ?? run.defaults.fuelType) : null,
       litres: q.intent === 'cheapest_fuel' ? (q.litres ?? run.defaults.litres) : null,
-      priority: q.intent === 'plan_commute' ? (q.priority ?? 'fastest') : null,
+      priority: trip ? q.priority : null,
       time: timeText,
     },
     answer: result.answer,
@@ -514,6 +600,8 @@ export async function runAssistant(run: AssistantRun): Promise<AssistantAnswer> 
     options: result.options,
     suggestions: result.suggestions ?? suggestionsFor(q.intent, named?.name ?? null),
     notices: [...new Set([...notices, ...(result.notices ?? [])])],
+    trip: result.trip ?? null,
+    preferences: q.food,
   };
 }
 

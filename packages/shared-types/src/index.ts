@@ -344,6 +344,57 @@ export interface JourneyLeg {
 }
 
 // ---------------------------------------------------------------------------
+// Food on the way
+// ---------------------------------------------------------------------------
+
+export const DIETS = ['vegetarian', 'vegan', 'halal', 'kosher', 'gluten_free'] as const;
+export type Diet = (typeof DIETS)[number];
+export const DIET_LABELS: Record<Diet, string> = { vegetarian: 'Vegetarian', vegan: 'Vegan', halal: 'Halal', kosher: 'Kosher', gluten_free: 'Gluten free' };
+
+export const CUISINES = [
+  'australian', 'cafe', 'bakery', 'thai', 'indian', 'chinese', 'japanese', 'korean', 'vietnamese',
+  'italian', 'pizza', 'burgers', 'mexican', 'lebanese', 'greek', 'seafood', 'healthy',
+] as const;
+export type Cuisine = (typeof CUISINES)[number];
+export const CUISINE_LABELS: Record<Cuisine, string> = {
+  australian: 'Australian', cafe: 'Cafe', bakery: 'Bakery', thai: 'Thai', indian: 'Indian', chinese: 'Chinese', japanese: 'Japanese',
+  korean: 'Korean', vietnamese: 'Vietnamese', italian: 'Italian', pizza: 'Pizza', burgers: 'Burgers', mexican: 'Mexican',
+  lebanese: 'Lebanese', greek: 'Greek', seafood: 'Seafood', healthy: 'Healthy',
+};
+
+/** Opening hours in the place's local time. Days: 0 Sunday to 6 Saturday. A close earlier than open runs past midnight. */
+export interface OpeningPeriod {
+  days: number[];
+  open: string;
+  close: string;
+}
+
+export type PriceLevel = 1 | 2 | 3 | 4;
+
+export interface FoodPlace {
+  id: string;
+  providerId: string;
+  name: string;
+  location: LngLat;
+  cuisines: Cuisine[];
+  /** True only when the provider says so; a missing diet is unknown, not "no". */
+  diets: Partial<Record<Diet, boolean>>;
+  priceLevel: PriceLevel | null;
+  openingHours: OpeningPeriod[] | null;
+  takeaway: boolean | null;
+  source: SourceInfo;
+}
+
+/** A traveller's eating preferences. Kept on their device and sent only with a trip request. */
+export interface FoodPreferences {
+  /** Hard requirements: a place must say it caters for every one. */
+  diets: Diet[];
+  likes: Cuisine[];
+  avoid: Cuisine[];
+  maxPriceLevel: PriceLevel | null;
+}
+
+// ---------------------------------------------------------------------------
 // Providers
 // ---------------------------------------------------------------------------
 
@@ -366,6 +417,8 @@ export const CAPABILITIES = [
   'imagery.tasking',
   /** Understanding a traveller's typed or spoken request. Reads words only, never data. */
   'ai.language',
+  /** Places to eat: cuisines, dietary options, price level and opening hours. */
+  'places.food',
 ] as const;
 export type Capability = (typeof CAPABILITIES)[number];
 

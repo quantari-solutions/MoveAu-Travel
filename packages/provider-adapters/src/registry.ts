@@ -99,7 +99,7 @@ const GROUP_OF: Record<Capability, CoverageGroup | null> = {
   'transport.static': 'transport', 'transport.vehicle_positions': 'transport', 'transport.trip_updates': 'transport', 'transport.alerts': 'transport', 'transport.trip_planner': 'transport',
   'parking.facilities': 'parking', 'parking.occupancy': 'parking', 'parking.street_sensors': 'parking',
   'traffic.incidents': 'traffic', 'traffic.flow': 'traffic', 'traffic.routing': 'traffic', 'fuel.prices': 'fuel',
-  'maps.tiles': null, 'maps.geocoding': null, 'imagery.basemap': null, 'imagery.tasking': null, 'ai.language': null,
+  'maps.tiles': null, 'maps.geocoding': null, 'imagery.basemap': null, 'imagery.tasking': null, 'ai.language': null, 'places.food': null,
 };
 
 const RANK: Record<CoverageCell['status'], number> = { NONE: 0, PLANNED: 1, BUILT_NOT_ENABLED: 2, DEMO: 3, CONFIGURED: 4, LIVE: 5 };

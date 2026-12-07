@@ -2,11 +2,12 @@ import type { FastifyInstance } from 'fastify';
 import { parseRequest, runAssistant, type ApiCaller, type AssistantQuery } from '@moveau/assistant';
 import { budgetStatus, decidePaidRequest } from '@moveau/cost-engine';
 import { aiAssistantStatus, AI_ASSISTANT_DESCRIPTOR } from '@moveau/provider-adapters';
-import { FUEL_TYPES, type FuelType, type LngLat } from '@moveau/shared-types';
+import { FUEL_TYPES, type FoodPreferences, type FuelType, type LngLat } from '@moveau/shared-types';
 import type { Understander } from '../assistant-claude';
 import { modelSku } from '../assistant-models';
 import { ApiError, envelope, latSchema, lngSchema, type AppContext } from '../http';
 import { monthStart, monthToDate } from '../spend';
+import { tripBodySchema } from './trips';
 
 export interface AssistantRouteOptions {
   /** Reads other MoveAU endpoints, as the app does. */
@@ -45,6 +46,8 @@ interface Body {
   text: string;
   near?: LngLat;
   defaults?: { fuelType?: FuelType; litres?: number; consumption?: number };
+  food?: Partial<FoodPreferences>;
+  suggestFood?: boolean;
 }
 
 export function assistantRoutes(app: FastifyInstance, context: AppContext, options: AssistantRouteOptions): void {
@@ -72,6 +75,8 @@ export function assistantRoutes(app: FastifyInstance, context: AppContext, optio
                 consumption: { type: 'number', minimum: 2, maximum: 40 },
               },
             },
+            food: { ...tripBodySchema.properties.food, description: 'The traveller’s saved eating preferences, for food suggestions on trips. Never sent to Claude and never stored.' },
+            suggestFood: { type: 'boolean' },
           },
         },
       },
@@ -119,6 +124,8 @@ export function assistantRoutes(app: FastifyInstance, context: AppContext, optio
         dataMode: context.config.DATA_MODE,
         near: request.body.near ?? null,
         defaults: { fuelType: defaults.fuelType ?? 'U91', litres: defaults.litres ?? 50, consumption: defaults.consumption ?? 8 },
+        food: request.body.food ? { diets: request.body.food.diets ?? [], likes: request.body.food.likes ?? [], avoid: request.body.food.avoid ?? [], maxPriceLevel: request.body.food.maxPriceLevel ?? null } : null,
+        suggestFood: request.body.suggestFood ?? true,
         notices,
       });
       return envelope(context, answer);

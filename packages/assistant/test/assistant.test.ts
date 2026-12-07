@@ -22,9 +22,14 @@ describe('understanding requests (built-in parser)', () => {
     ['cheapest petrol near me for 40 litres', { intent: 'cheapest_fuel', place: null, litres: 40, fuelType: null }],
     ['diesel prices in Blacktown', { intent: 'cheapest_fuel', place: 'Blacktown', fuelType: 'DL' }],
     ['premium 98 near norwest', { intent: 'cheapest_fuel', place: 'Norwest', fuelType: 'P98' }],
-    ['Fastest way to Martin Place', { intent: 'plan_commute', place: 'Martin Place', priority: 'fastest' }],
-    ['cheapest way to work', { intent: 'plan_commute', place: null, priority: 'cheapest' }],
-    ['should I drive or take the metro to the city by 9', { intent: 'plan_commute', place: 'Martin Place', time: { hour: 9, minute: 0, dayOffset: 0 } }],
+    ['Fastest way to Martin Place', { intent: 'plan_trip', place: 'Martin Place', origin: null, priority: 'fastest' }],
+    ['cheapest way to work', { intent: 'plan_trip', place: null, priority: 'cheapest' }],
+    ['should I drive or take the metro to the city by 9', { intent: 'plan_trip', place: 'Martin Place', time: { hour: 9, minute: 0, dayOffset: 0 }, timeKind: 'arrive' }],
+    ['Trip from Kellyville to Parramatta leaving at 7:30', { intent: 'plan_trip', origin: 'Kellyville', place: 'Parramatta', timeKind: 'depart', time: { hour: 7, minute: 30, dayOffset: 0 } }],
+    ['how do I get to chatswood from rose hill', { intent: 'plan_trip', origin: 'Rosehill', place: 'Chatswood' }],
+    ['take me to Bondi Beach', { intent: 'plan_trip', place: 'Bondi Beach' }],
+    ["I'm vegan and gluten free", { intent: 'set_food_preferences', place: null, food: { diets: ['vegan', 'gluten_free', 'vegetarian'], likes: [], avoid: [], maxPriceLevel: null } }],
+    ['I love sushi and curry but not seafood, cheap eats please', { intent: 'set_food_preferences', food: { diets: [], likes: ['indian', 'japanese'], avoid: ['seafood'], maxPriceLevel: 2 } }],
     ['Any traffic near Glenhaven?', { intent: 'traffic', place: 'Glenhaven' }],
     ['is there traffic on the way to the city', { intent: 'traffic', place: null }],
     ['Is the M2 closed?', { intent: 'traffic' }],
@@ -154,11 +159,15 @@ describe('answers come only from MoveAU data', () => {
     expect(answer.answer).toContain('from you');
   });
 
-  it('does not plan trips it has no data for', async () => {
+  it('asks where a trip starts in live mode, rather than assuming', async () => {
     const api = fakeApi({});
-    expect((await run('fastest way to Martin Place', api.call)).status).toBe('NOT_AVAILABLE');
-    expect((await run('how do I get to Parramatta', api.call, { dataMode: 'demo' })).answer).toContain('needs the Transport for NSW Trip Planner');
+    const answer = await run('fastest way to Martin Place', api.call);
+    expect(answer.status).toBe('NEEDS_PLACE');
+    expect(answer.answer).toContain('Where are you starting from?');
     expect(api.paths).toEqual([]);
+    // With a shared location it plans from there.
+    await run('fastest way to Martin Place', api.call, { near: { lng: 151.0, lat: -33.73 } });
+    expect(api.paths).toEqual(['/trips/plan']);
   });
 
   it('answers an unknown place honestly', async () => {

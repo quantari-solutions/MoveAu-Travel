@@ -8,6 +8,7 @@ import type {
   LngLat,
   ParkingFacility,
   ParkingOccupancy,
+  ParkingPrices,
   ProviderDescriptor,
   ServiceAlert,
   SourceInfo,
@@ -148,6 +149,28 @@ export function demoParking(now: number): ParkingSnapshot {
     });
     occupancy.push({ facilityId: id, capacity: null, occupied: null, available: null, occupancyPercent: null, approximate: false, state: 'LOCATION_ONLY', source: src });
   }
+  // Commercial car parks with demo counts and prices, near common destinations.
+  const counted: Array<[string, string, LngLat, ParkingFacility['category'], number, ParkingPrices]> = [
+    ['demo-cbd-martin-place', 'Demo car park (Castlereagh St, near Martin Place)', { lat: -33.8687, lng: 151.2099 }, 'underground', 420, { hourlyCents: 1800, dailyMaxCents: 7900, earlyBirdCents: 3900, weekendCents: 2000, overnightCents: null, confirmedFree: false }],
+    ['demo-cbd-domain', 'Demo car park (The Domain)', { lat: -33.8706, lng: 151.2155 }, 'underground', 900, { hourlyCents: 900, dailyMaxCents: 3600, earlyBirdCents: 2900, weekendCents: 1500, overnightCents: null, confirmedFree: false }],
+    ['demo-parramatta-church', 'Demo car park (Church St, Parramatta)', { lat: -33.8148, lng: 151.0034 }, 'multi_storey', 650, { hourlyCents: 500, dailyMaxCents: 2400, earlyBirdCents: 1600, weekendCents: 1000, overnightCents: null, confirmedFree: false }],
+    ['demo-chatswood-victoria', 'Demo car park (Victoria Ave, Chatswood)', { lat: -33.7975, lng: 151.1830 }, 'shopping_centre', 1200, { hourlyCents: 400, dailyMaxCents: 3000, earlyBirdCents: null, weekendCents: null, overnightCents: null, confirmedFree: false }],
+    ['demo-macquarie-park', 'Demo car park (Waterloo Rd, Macquarie Park)', { lat: -33.7790, lng: 151.1238 }, 'multi_storey', 500, { hourlyCents: 600, dailyMaxCents: 2200, earlyBirdCents: 1500, weekendCents: null, overnightCents: null, confirmedFree: false }],
+    ['demo-blacktown-flushcombe', 'Demo council car park (Flushcombe Rd, Blacktown)', { lat: -33.7701, lng: 150.9068 }, 'council', 300, { hourlyCents: null, dailyMaxCents: null, earlyBirdCents: null, weekendCents: null, overnightCents: null, confirmedFree: true }],
+    ['demo-central-railway-sq', 'Demo car park (Railway Square, Central)', { lat: -33.8840, lng: 151.2035 }, 'multi_storey', 380, { hourlyCents: 1100, dailyMaxCents: 4900, earlyBirdCents: 2500, weekendCents: 1800, overnightCents: null, confirmedFree: false }],
+  ];
+  for (const [id, name, location, category, capacity, prices] of counted) {
+    facilities.push({
+      id, providerId: demoDescriptor.id, providerFacilityId: id, name, category, operator: null, address: null, location, linkedStopId: null,
+      totalSpaces: capacity, accessibleSpaces: null, evSpaces: null, maxHeightMetres: category === 'underground' ? 2.1 : null, openingHours: '24 hours',
+      restrictions: null, eligibility: null, bookingUrl: null, prices, source: src,
+    });
+    const counts = deriveCounts({ capacity, occupied: Math.round(capacity * Math.min(0.97, fillFraction(now, id))) });
+    occupancy.push({
+      facilityId: id, capacity: counts.capacity, occupied: counts.occupied, available: counts.available, occupancyPercent: counts.occupancyPercent,
+      approximate: true, state: classifyAvailability({ available: counts.available, observedAt: now - 45_000, now, freshnessMs: 20 * 60_000, authoritative: true }), source: src,
+    });
+  }
   return { facilities, occupancy };
 }
 
@@ -268,11 +291,19 @@ export function demoDepartures(stopId: string, now: number): Departure[] {
 }
 
 export function demoAlerts(now: number): ServiceAlert[] {
-  return [{
-    id: 'demo-alert-1', title: '[Demo] Trackwork this weekend: buses replace Metro between Chatswood and Sydenham',
-    description: 'Demonstration alert. Allow extra travel time.', severity: 'warning', modes: ['metro', 'replacement_bus'], routeIds: ['M1'], stopIds: [],
-    activeFrom: new Date(now).toISOString(), activeUntil: new Date(now + 3 * 86_400_000).toISOString(), source: source(now),
-  }];
+  return [
+    {
+      id: 'demo-alert-1', title: '[Demo] Trackwork this weekend: buses replace Metro between Chatswood and Sydenham',
+      description: 'Demonstration alert. Allow extra travel time.', severity: 'warning', modes: ['metro', 'replacement_bus'], routeIds: ['M1'],
+      stopIds: ['206710', 'demo-crows-nest', 'demo-victoria-cross', 'demo-barangaroo', '200070', 'demo-gadigal', 'demo-central'],
+      activeFrom: new Date(now).toISOString(), activeUntil: new Date(now + 3 * 86_400_000).toISOString(), source: source(now),
+    },
+    {
+      id: 'demo-alert-2', title: '[Demo] Signal repairs at Strathfield: T1 and T9 trains may run up to 15 minutes late',
+      description: 'Demonstration alert. Check the next departure before you leave.', severity: 'warning', modes: ['train'], routeIds: ['T1', 'T9'],
+      stopIds: ['demo-strathfield'], activeFrom: new Date(now - 30 * 60_000).toISOString(), activeUntil: new Date(now + 6 * 3_600_000).toISOString(), source: source(now),
+    },
+  ];
 }
 
 /** The four-way comparison from the master requirements, for the demo commute. */

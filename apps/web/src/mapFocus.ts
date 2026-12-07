@@ -1,5 +1,6 @@
 import { useCallback, useSyncExternalStore } from 'react';
 import type { LngLat } from '@moveau/shared-types';
+import type { TripBriefing } from './api';
 
 /** A place the Live Map should show next: it flies there and opens the details. */
 export interface MapFocus {
@@ -32,4 +33,29 @@ export function useMapFocus(): [MapFocus | null, () => void] {
     notify();
   }, []);
   return [focus, clear];
+}
+
+/** A trip briefing handed from Ask MoveAU to the Trips screen. */
+let pendingTrip: TripBriefing | null = null;
+const tripListeners = new Set<() => void>();
+
+export function openTrip(briefing: TripBriefing): void {
+  pendingTrip = briefing;
+  tripListeners.forEach((listener) => listener());
+  location.hash = 'trips';
+}
+
+export function useTripFocus(): [TripBriefing | null, () => void] {
+  const trip = useSyncExternalStore(
+    (listener) => {
+      tripListeners.add(listener);
+      return () => tripListeners.delete(listener);
+    },
+    () => pendingTrip,
+  );
+  const clear = useCallback(() => {
+    pendingTrip = null;
+    tripListeners.forEach((listener) => listener());
+  }, []);
+  return [trip, clear];
 }

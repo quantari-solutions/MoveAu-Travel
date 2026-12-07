@@ -1149,6 +1149,234 @@
         }
       }
     },
+    "/api/v1/trips/plan": {
+      "post": {
+        "summary": "A trip briefing: every way to travel with its time and cost, delays on the way, fuel on the way, food, and parking at the destination",
+        "tags": [
+          "journeys"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "from",
+                  "to"
+                ],
+                "properties": {
+                  "from": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "location"
+                    ],
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 80
+                      },
+                      "location": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "lng",
+                          "lat"
+                        ],
+                        "properties": {
+                          "lng": {
+                            "type": "number",
+                            "minimum": 112,
+                            "maximum": 154.5
+                          },
+                          "lat": {
+                            "type": "number",
+                            "minimum": -44.5,
+                            "maximum": -9
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "to": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "location"
+                    ],
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 80
+                      },
+                      "location": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "lng",
+                          "lat"
+                        ],
+                        "properties": {
+                          "lng": {
+                            "type": "number",
+                            "minimum": 112,
+                            "maximum": 154.5
+                          },
+                          "lat": {
+                            "type": "number",
+                            "minimum": -44.5,
+                            "maximum": -9
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "description": "When to leave, or when to arrive by. Defaults to now."
+                  },
+                  "timeKind": {
+                    "type": "string",
+                    "enum": [
+                      "depart",
+                      "arrive"
+                    ],
+                    "default": "depart"
+                  },
+                  "vehicle": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "fuelType": {
+                        "type": "string",
+                        "enum": [
+                          "U91",
+                          "E10",
+                          "P95",
+                          "P98",
+                          "E85",
+                          "DL",
+                          "PDL",
+                          "LPG"
+                        ]
+                      },
+                      "litres": {
+                        "type": "number",
+                        "minimum": 1,
+                        "maximum": 200
+                      },
+                      "consumption": {
+                        "type": "number",
+                        "minimum": 2,
+                        "maximum": 30
+                      }
+                    }
+                  },
+                  "food": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "description": "Eating preferences, used for this request only and never stored.",
+                    "properties": {
+                      "diets": {
+                        "type": "array",
+                        "maxItems": 5,
+                        "uniqueItems": true,
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "vegetarian",
+                            "vegan",
+                            "halal",
+                            "kosher",
+                            "gluten_free"
+                          ]
+                        }
+                      },
+                      "likes": {
+                        "type": "array",
+                        "maxItems": 17,
+                        "uniqueItems": true,
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "australian",
+                            "cafe",
+                            "bakery",
+                            "thai",
+                            "indian",
+                            "chinese",
+                            "japanese",
+                            "korean",
+                            "vietnamese",
+                            "italian",
+                            "pizza",
+                            "burgers",
+                            "mexican",
+                            "lebanese",
+                            "greek",
+                            "seafood",
+                            "healthy"
+                          ]
+                        }
+                      },
+                      "avoid": {
+                        "type": "array",
+                        "maxItems": 17,
+                        "uniqueItems": true,
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "australian",
+                            "cafe",
+                            "bakery",
+                            "thai",
+                            "indian",
+                            "chinese",
+                            "japanese",
+                            "korean",
+                            "vietnamese",
+                            "italian",
+                            "pizza",
+                            "burgers",
+                            "mexican",
+                            "lebanese",
+                            "greek",
+                            "seafood",
+                            "healthy"
+                          ]
+                        }
+                      },
+                      "maxPriceLevel": {
+                        "type": [
+                          "integer",
+                          "null"
+                        ],
+                        "minimum": 1,
+                        "maximum": 4
+                      }
+                    }
+                  },
+                  "suggestFood": {
+                    "type": "boolean",
+                    "default": true
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
     "/api/v1/providers": {
       "get": {
         "summary": "Every built and planned provider, its status and what it covers",
@@ -1286,6 +1514,93 @@
                         "maximum": 40
                       }
                     }
+                  },
+                  "food": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "description": "The traveller’s saved eating preferences, for food suggestions on trips. Never sent to Claude and never stored.",
+                    "properties": {
+                      "diets": {
+                        "type": "array",
+                        "maxItems": 5,
+                        "uniqueItems": true,
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "vegetarian",
+                            "vegan",
+                            "halal",
+                            "kosher",
+                            "gluten_free"
+                          ]
+                        }
+                      },
+                      "likes": {
+                        "type": "array",
+                        "maxItems": 17,
+                        "uniqueItems": true,
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "australian",
+                            "cafe",
+                            "bakery",
+                            "thai",
+                            "indian",
+                            "chinese",
+                            "japanese",
+                            "korean",
+                            "vietnamese",
+                            "italian",
+                            "pizza",
+                            "burgers",
+                            "mexican",
+                            "lebanese",
+                            "greek",
+                            "seafood",
+                            "healthy"
+                          ]
+                        }
+                      },
+                      "avoid": {
+                        "type": "array",
+                        "maxItems": 17,
+                        "uniqueItems": true,
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "australian",
+                            "cafe",
+                            "bakery",
+                            "thai",
+                            "indian",
+                            "chinese",
+                            "japanese",
+                            "korean",
+                            "vietnamese",
+                            "italian",
+                            "pizza",
+                            "burgers",
+                            "mexican",
+                            "lebanese",
+                            "greek",
+                            "seafood",
+                            "healthy"
+                          ]
+                        }
+                      },
+                      "maxPriceLevel": {
+                        "type": [
+                          "integer",
+                          "null"
+                        ],
+                        "minimum": 1,
+                        "maximum": 4
+                      }
+                    }
+                  },
+                  "suggestFood": {
+                    "type": "boolean"
                   }
                 }
               }

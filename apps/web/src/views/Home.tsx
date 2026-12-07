@@ -1,5 +1,5 @@
 import { api } from '../api';
-import { Card, DemoTag, ErrorNote, Loading, Pin } from '../components';
+import { Card, DemoTag, ErrorNote, Icon, Loading, Pin, ScreenTitle } from '../components';
 import { age, distance, duration, greeting, journeyLabel, money } from '../format';
 import type { Settings } from '../settings';
 import { useApi } from '../settings';
@@ -23,22 +23,29 @@ export function Home({ settings, go }: { settings: Settings; go: (tab: string) =
 
   return (
     <div className="page">
-      <section className="card hero grid-bg">
-        <p className="section-label">{greeting(now)}</p>
-        <h1 className="page-title" style={{ marginTop: 6 }}>
+      <ScreenTitle title={greeting(now)} sub="Your commute, and what's happening around you." />
+
+      <button type="button" className="where-to" onClick={() => go('trips')}>
+        <span className="cell-icon accent"><Icon name="pin" /></span>
+        <span className="where-to-text">
+          <strong>Where to?</strong>
+          <span className="faint">Every way to go, with delays, fuel, food and parking</span>
+        </span>
+        <span className="chev" aria-hidden="true"><Icon name="chevron" /></span>
+      </button>
+
+      <Card title={<h2 className="group-title">Your commute <DemoTag /></h2>} action={<button type="button" className="group-action" onClick={() => go('trips')}>Compare</button>}>
+        <p className="commute-route">
           Rouse Hill <span className="accent">→</span> Martin Place
-        </h1>
-        <p className="muted" style={{ marginTop: 4 }}>
-          Your weekday commute, compared across driving, Park&Ride, Metro, train and bus. <DemoTag />
         </p>
         {commute.error && !commute.data ? (
-          <p className="notice" style={{ marginTop: 12 }}>Journey comparison needs the TfNSW Trip Planner (Phase 2). {commute.error}</p>
+          <p className="notice">Journey comparison needs the TfNSW Trip Planner. {commute.error}</p>
         ) : !commute.data ? (
           <Loading what="journeys" />
         ) : (
-          <div className="kpis" style={{ marginTop: 14 }}>
+          <div className="kpis">
             {highlights.map(({ journey, label }) => (
-              <button key={label} type="button" className="kpi" style={{ textAlign: 'left' }} onClick={() => go('trips')}>
+              <button key={label} type="button" className="kpi" onClick={() => go('trips')}>
                 <div className="kpi-label">{journeyLabel(label)}</div>
                 <div className="kpi-value">{duration(journey.totalMinutes)}</div>
                 <div className="faint">
@@ -48,18 +55,10 @@ export function Home({ settings, go }: { settings: Settings; go: (tab: string) =
             ))}
           </div>
         )}
-        <div className="legs" style={{ marginTop: 14 }}>
-          <button type="button" className="btn-primary" onClick={() => go('trips')}>
-            Compare all options
-          </button>
-          <button type="button" className="btn-outline" onClick={() => go('map')}>
-            Open live map
-          </button>
-        </div>
-      </section>
+      </Card>
 
       <div className="grid-2">
-        <Card title="Park&Ride near Tallawong" action={<button type="button" className="faint" onClick={() => go('map')}>Map →</button>}>
+        <Card title="Park&Ride near Tallawong" action={<button type="button" className="group-action" onClick={() => go('map')}>Map</button>}>
           {parkRide.error && !parkRide.data ? <ErrorNote message={parkRide.error} /> : null}
           {!parkRide.data ? (
             <Loading what="car parks" />

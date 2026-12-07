@@ -1,9 +1,9 @@
 import { useState } from 'react';
-import { FUEL_TYPES, FUEL_TYPE_LABELS, type FuelType } from '@moveau/shared-types';
-import { api } from '../api';
-import { Card, ErrorNote, Loading } from '../components';
+import { CUISINES, CUISINE_LABELS, DIETS, DIET_LABELS, FUEL_TYPES, FUEL_TYPE_LABELS, type Cuisine, type Diet, type FuelType, type PriceLevel } from '@moveau/shared-types';
+import { api, apiUrl } from '../api';
+import { Card, ErrorNote, Icon, Loading, ScreenTitle } from '../components';
 import { age } from '../format';
-import type { Settings, SpeakChoice, ThemeChoice } from '../settings';
+import { NO_FOOD_PREFERENCES, type Settings, type SpeakChoice, type ThemeChoice } from '../settings';
 import { useApi } from '../settings';
 
 const STATUS_TONE: Record<string, string> = { CONNECTED: 'good', LIVE: 'good', DEMO: '', CONFIGURED: '', ERROR: 'bad', MISSING_CREDENTIALS: 'bad', DISABLED: 'neutral', NOT_IMPLEMENTED: 'neutral', BUILT_NOT_ENABLED: 'neutral', PLANNED: 'neutral', NONE: 'neutral' };
@@ -75,7 +75,7 @@ function Costs() {
   const typical = projections.data?.data.filter((projection) => projection.profile === 'typical') ?? [];
   return (
     <>
-      <Card title="Projected monthly API cost (typical use)" action={<a className="faint" href="/api/v1/costs/projections.csv">CSV ↓</a>}>
+      <Card title="Projected monthly API cost (typical use)" action={<a className="faint" href={apiUrl('/costs/projections.csv')}>CSV ↓</a>}>
         {!projections.data ? (
           projections.error ? <ErrorNote message={projections.error} /> : <Loading what="projections" />
         ) : (
@@ -173,18 +173,96 @@ function Admin() {
   );
 }
 
+/** What the traveller eats, for food suggestions on trips. Kept on this device. */
+function FoodCard({ settings, update }: { settings: Settings; update: (patch: Partial<Settings>) => void }) {
+  const food = settings.food;
+  const setFood = (patch: Partial<Settings['food']>) => update({ food: { ...food, ...patch } });
+  const toggleDiet = (diet: Diet) => setFood({ diets: food.diets.includes(diet) ? food.diets.filter((item) => item !== diet) : [...food.diets, diet] });
+  // Each cuisine cycles: no preference, then like, then avoid.
+  const cycle = (cuisine: Cuisine) => {
+    if (food.likes.includes(cuisine)) setFood({ likes: food.likes.filter((item) => item !== cuisine), avoid: [...food.avoid, cuisine] });
+    else if (food.avoid.includes(cuisine)) setFood({ avoid: food.avoid.filter((item) => item !== cuisine) });
+    else setFood({ likes: [...food.likes, cuisine] });
+  };
+  const stateOf = (cuisine: Cuisine) => (food.likes.includes(cuisine) ? 'like' : food.avoid.includes(cuisine) ? 'avoid' : 'none');
+  const budgets: Array<[PriceLevel | null, string]> = [[null, 'Any'], [1, '$'], [2, '$$'], [3, '$$$']];
+  return (
+    <Card title="Food on your trips">
+      <div className="list">
+        <label className="switch-row">
+          <span>
+            <strong>Suggest something to eat</strong>
+            <span className="faint">On the way when you drive, near where you're going when you take public transport.</span>
+          </span>
+          <input type="checkbox" role="switch" className="switch" checked={settings.suggestFood} onChange={(event) => update({ suggestFood: event.target.checked })} />
+        </label>
+        <div>
+          <p className="field-label">Diet</p>
+          <div className="chips">
+            {DIETS.map((diet) => (
+              <button key={diet} type="button" className="chip" aria-pressed={food.diets.includes(diet)} onClick={() => toggleDiet(diet)}>
+                {DIET_LABELS[diet]}
+              </button>
+            ))}
+          </div>
+          <p className="faint">Only places that say they cater for every diet you pick are suggested. A place that doesn't say is left out.</p>
+        </div>
+        <div>
+          <p className="field-label">Cuisines</p>
+          <p className="faint">Tap once if you like it, twice to avoid it, again to clear.</p>
+          <div className="chips">
+            {CUISINES.map((cuisine) => {
+              const state = stateOf(cuisine);
+              return (
+                <button
+                  key={cuisine}
+                  type="button"
+                  className={`chip cuisine ${state}`}
+                  aria-label={`${CUISINE_LABELS[cuisine]}: ${state === 'like' ? 'liked' : state === 'avoid' ? 'avoided' : 'no preference'}`}
+                  onClick={() => cycle(cuisine)}
+                >
+                  {state === 'like' ? <Icon name="saved" /> : state === 'avoid' ? <Icon name="close" /> : null}
+                  {CUISINE_LABELS[cuisine]}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+        <div>
+          <p className="field-label">Budget</p>
+          <div className="segmented" role="group" aria-label="Budget">
+            {budgets.map(([level, label]) => (
+              <button key={label} type="button" aria-pressed={food.maxPriceLevel === level} onClick={() => setFood({ maxPriceLevel: level })}>
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <p className="faint">
+          Kept on this device. It goes with a trip request only to pick suggestions, and MoveAU does not store it. You can also tell Ask MoveAU, for example “I'm vegetarian and I love Thai”.
+        </p>
+        {food.diets.length || food.likes.length || food.avoid.length || food.maxPriceLevel !== null ? (
+          <div>
+            <button type="button" className="btn-outline" onClick={() => update({ food: NO_FOOD_PREFERENCES })}>
+              Clear food preferences
+            </button>
+          </div>
+        ) : null}
+      </div>
+    </Card>
+  );
+}
+
 export function Profile({ settings, update }: { settings: Settings; update: (patch: Partial<Settings>) => void }) {
   const [tab, setTab] = useState<'preferences' | 'operations'>('preferences');
   return (
     <div className="page">
-      <div>
-        <p className="section-label">Profile</p>
-        <h1 className="page-title">Settings and operations</h1>
-      </div>
-      <div className="segmented" role="group" aria-label="Section">
-        <button type="button" aria-pressed={tab === 'preferences'} onClick={() => setTab('preferences')}>Preferences</button>
-        <button type="button" aria-pressed={tab === 'operations'} onClick={() => setTab('operations')}>Providers and costs</button>
-      </div>
+      <ScreenTitle title="Profile">
+        <div className="segmented" role="group" aria-label="Section">
+          <button type="button" aria-pressed={tab === 'preferences'} onClick={() => setTab('preferences')}>Preferences</button>
+          <button type="button" aria-pressed={tab === 'operations'} onClick={() => setTab('operations')}>Providers and costs</button>
+        </div>
+      </ScreenTitle>
       {tab === 'preferences' ? (
         <>
           <Card title="Display">
@@ -206,9 +284,10 @@ export function Profile({ settings, update }: { settings: Settings; update: (pat
               ))}
             </div>
             <p className="faint" style={{ marginTop: 10 }}>
-              Speech uses your browser. Some browsers, such as Chrome and Edge, send what you say to their own speech service to turn it into text. Your location is used only when you tap “Use my location”, and only for that visit.
+              Speech uses your phone's or browser's own speech recognition. Apple, Google and some browsers, such as Chrome and Edge, may send what you say to their servers to turn it into text. Your location is used only when you tap “Use my location” or pick “My location”, and only for that visit.
             </p>
           </Card>
+          <FoodCard settings={settings} update={update} />
           <Card title="Your car">
             <div className="form-grid">
               <label className="field">
@@ -230,7 +309,7 @@ export function Profile({ settings, update }: { settings: Settings; update: (pat
             </div>
           </Card>
           <Card title="Privacy">
-            <p className="muted">Preferences and saved places stay on this device. MoveAU does not track your location history. The map loads no third-party tiles unless an operator configures a map provider.</p>
+            <p className="muted">Preferences, food choices and saved places stay on this device. MoveAU does not track your location history. The map loads no third-party tiles unless an operator configures a map provider.</p>
           </Card>
           <Card title="About">
             <div className="brand" style={{ gap: 14 }}>

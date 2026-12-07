@@ -89,8 +89,10 @@ a {
   color: inherit;
   text-decoration: none;
 }
+@media (hover: hover) {
 a:hover .brand-name {
   filter: brightness(1.1);
+}
 }
 :focus-visible {
   outline: 2px solid var(--primary);
@@ -104,8 +106,11 @@ button {
   background: none;
 }
 input,
-select {
+select,
+textarea {
   font: inherit;
+  /* 16px stops iOS zooming into a field when it is focused. */
+  font-size: 16px;
   color: var(--text);
   background: var(--bg-alt);
   border: 1px solid var(--border-accent);
@@ -195,6 +200,7 @@ select:focus {
   background: color-mix(in srgb, var(--error) 10%, transparent);
 }
 .btn-primary {
+  min-height: 44px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -206,11 +212,14 @@ select:focus {
   font-weight: 700;
   transition: transform 0.15s ease, box-shadow 0.15s ease;
 }
+@media (hover: hover) {
 .btn-primary:hover {
   transform: translateY(-1px);
   box-shadow: 0 8px 24px rgba(212, 160, 23, 0.3);
 }
+}
 .btn-outline {
+  min-height: 40px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -221,8 +230,10 @@ select:focus {
   color: var(--accent-text);
   font-weight: 600;
 }
+@media (hover: hover) {
 .btn-outline:hover {
   background: var(--secondary-tint);
+}
 }
 .muted {
   color: var(--text-muted);
@@ -238,63 +249,31 @@ select:focus {
   font-variant-numeric: tabular-nums;
 }
 
-/* ── Shell ──────────────────────────────────────────────────────── */
-.app {
-  display: grid;
-  grid-template-rows: auto auto 1fr auto;
-  height: 100%;
-  max-width: 1280px;
-  margin: 0 auto;
-}
-.header {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  /* Clears the status bar or a host app's top bar (viewport-fit=cover). */
-  padding: max(10px, env(safe-area-inset-top)) max(18px, env(safe-area-inset-right)) 10px max(18px, env(safe-area-inset-left));
-  position: sticky;
-  top: 0;
-  z-index: 20;
-  border-width: 0 0 1px 0;
-}
-.brand {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-.brand img {
-  height: 38px;
-  width: auto;
-  filter: drop-shadow(0 0 10px rgba(240, 196, 76, 0.35));
-}
-.brand-name {
-  font-size: 21px;
-  font-weight: 800;
-  letter-spacing: -0.03em;
-  line-height: 1;
-}
-.brand-by {
-  font-size: 11px;
-  color: var(--text-faint);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  margin-top: 3px;
-}
-.header-actions {
-  margin-left: auto;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
 /* ── Ask MoveAU ─────────────────────────────────────────────────── */
 .ask {
   position: relative;
-  flex: 1 1 420px;
-  max-width: 640px;
+  flex: 1 1 auto;
+  max-width: 680px;
   min-width: 0;
   margin: 0 auto;
+}
+.ask-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.ask-bar .ask-form {
+  flex: 1;
+  min-width: 0;
+}
+.ask-cancel {
+  display: none;
+  flex: none;
+  min-height: 44px;
+  padding: 0 2px;
+  color: var(--accent-text);
+  font-weight: 600;
+  font-size: 16px;
 }
 .ask-form {
   display: flex;
@@ -478,117 +457,60 @@ select:focus {
   font-weight: 500;
   text-align: left;
 }
+@media (hover: hover) {
 .ask-suggestions .chip:hover {
   border-color: var(--primary-dark);
   color: var(--text);
+}
 }
 .link {
   color: var(--accent-text);
   text-decoration: underline;
   padding: 0;
 }
-@media (max-width: 760px) {
-  .header {
-    flex-wrap: wrap;
-    row-gap: 8px;
-  }
-  .ask {
-    order: 3;
-    flex-basis: 100%;
-    max-width: none;
-  }
-  .ask-panel {
-    max-height: calc(100dvh - 190px);
-  }
-}
 .icon-btn {
-  width: 36px;
-  height: 36px;
+  flex: none;
+  width: 40px;
+  height: 40px;
   border-radius: 9999px;
   border: 1px solid var(--border-accent);
   display: grid;
   place-items: center;
   color: var(--accent-text);
 }
-.demo-banner {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  padding: 8px 18px;
-  font-size: 13px;
-  color: var(--text-muted);
-  background: repeating-linear-gradient(135deg, var(--secondary-tint) 0 10px, transparent 10px 20px);
-  border-bottom: 1px solid var(--border-accent);
-}
-.demo-banner strong {
-  color: var(--accent-text);
-  letter-spacing: 0.06em;
-}
-.main {
-  overflow: auto;
-  min-height: 0;
-  position: relative;
-}
-.page {
-  padding: 20px 18px 28px;
-  display: grid;
-  /* minmax(0, 1fr) stops a long unbroken line widening the page past the screen. */
-  grid-template-columns: minmax(0, 1fr);
-  gap: 18px;
-}
-.page > *,
-.grid-2 > * {
-  min-width: 0;
-}
-.page-title {
-  font-size: 26px;
-  font-weight: 800;
-}
-.bottom-nav {
-  display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  border-width: 1px 0 0 0;
-  padding-bottom: env(safe-area-inset-bottom);
-  z-index: 20;
-}
-.nav-item {
-  display: grid;
-  justify-items: center;
-  gap: 3px;
-  padding: 9px 4px 10px;
-  font-size: 12px;
-  color: var(--text-faint);
-  border-top: 2px solid transparent;
-}
-.nav-item[aria-current='page'] {
-  color: var(--accent-text);
-  border-top-color: var(--primary);
-}
-.nav-item svg {
-  width: 22px;
-  height: 22px;
-}
-
 /* ── Cards and lists ────────────────────────────────────────────── */
 .card {
   background: var(--card);
   border: 1px solid var(--border);
-  border-radius: 16px;
-  padding: 16px;
-  box-shadow: var(--shadow);
+  border-radius: 14px;
+  padding: 14px;
 }
 /* The details panel sits over busy map content, so it is opaque rather than glass. */
 .sheet.glass {
   background: var(--card);
   border-color: var(--border-accent);
 }
+.grabber {
+  display: none;
+}
+/* On a phone the details slide up from the bottom, like a native bottom sheet. */
 @media (max-width: 640px) {
   .sheet {
-    left: 8px;
-    right: 8px;
-    bottom: 8px;
+    left: 0;
+    right: 0;
+    bottom: 0;
     width: auto;
-    max-height: 62%;
+    max-height: 70%;
+    border-radius: 18px 18px 0 0;
+    animation: sheet-in 0.2s ease-out;
+  }
+  .grabber {
+    display: block;
+    width: 38px;
+    height: 5px;
+    border-radius: 9999px;
+    background: var(--border-accent);
+    margin: -6px auto 10px;
   }
 }
 .card-title {
@@ -640,8 +562,10 @@ select:focus {
   text-align: left;
   width: 100%;
 }
+@media (hover: hover) {
 button.row:hover {
   border-color: var(--border-accent);
+}
 }
 .row-main {
   min-width: 0;
@@ -723,16 +647,27 @@ label.field {
   color: var(--text-muted);
 }
 .segmented {
-  display: inline-flex;
+  display: flex;
+  width: 100%;
+  max-width: 560px;
   padding: 3px;
   border-radius: 9999px;
   border: 1px solid var(--border-accent);
+  background: var(--bg-alt);
   gap: 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.segmented::-webkit-scrollbar {
+  display: none;
 }
 .segmented button {
+  flex: 1 0 auto;
+  min-height: 34px;
   padding: 6px 12px;
   border-radius: 9999px;
   font-size: 13px;
+  white-space: nowrap;
   color: var(--text-muted);
 }
 .segmented button[aria-pressed='true'] {
@@ -880,8 +815,10 @@ label.field {
   cursor: pointer;
   transition: transform 0.12s ease;
 }
+@media (hover: hover) {
 .marker-btn:hover {
   transform: scale(1.08);
+}
 }
 .fuel-pin {
   display: inline-flex;
@@ -1005,5 +942,750 @@ details summary {
 @media (min-width: 900px) {
   .page {
     padding: 28px 28px 36px;
+  }
+}
+
+/* ── App shell ──────────────────────────────────────────────────────
+   Built to feel like a phone app on iOS and Android: a fixed top bar and
+   tab bar, one scrolling screen between them, no page bounce, no sticky
+   hover states, no text selection on controls, and safe areas respected. */
+html,
+body {
+  overscroll-behavior: none;
+}
+body {
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+a,
+button,
+input,
+select,
+label {
+  touch-action: manipulation;
+}
+img {
+  -webkit-user-drag: none;
+}
+.topbar,
+.tabbar,
+.segmented,
+.chip,
+.tag,
+.btn-primary,
+.btn-outline,
+.icon-btn,
+.cell-icon,
+.mode-head,
+.where-to,
+.kpi,
+.group-title,
+.section-label,
+.trip-field-label {
+  -webkit-user-select: none;
+  user-select: none;
+}
+.topbar a,
+.tabbar a {
+  -webkit-touch-callout: none;
+}
+
+.app {
+  display: grid;
+  grid-template-areas: 'top' 'strip' 'main' 'tabs';
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
+  height: 100%;
+  height: 100dvh;
+}
+.topbar {
+  grid-area: top;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  /* Clears the status bar and the notch (viewport-fit=cover). */
+  padding: max(8px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 8px max(12px, env(safe-area-inset-left));
+  background: var(--glass);
+  backdrop-filter: blur(14px) saturate(1.2);
+  -webkit-backdrop-filter: blur(14px) saturate(1.2);
+  border-bottom: 1px solid var(--border);
+  z-index: 30;
+}
+.topbar-logo {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 40px;
+}
+.topbar-logo img {
+  height: 30px;
+  width: auto;
+  filter: drop-shadow(0 0 8px rgba(240, 196, 76, 0.35));
+}
+.demo-pill {
+  flex: none;
+}
+.demo-strip {
+  grid-area: strip;
+  padding: 3px max(12px, env(safe-area-inset-right)) 4px max(12px, env(safe-area-inset-left));
+  font-size: 12px;
+  line-height: 1.4;
+  text-align: center;
+  color: var(--text-muted);
+  background: repeating-linear-gradient(135deg, var(--secondary-tint) 0 10px, transparent 10px 20px);
+  border-bottom: 1px solid var(--border-accent);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.main {
+  grid-area: main;
+  position: relative;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+.page {
+  display: grid;
+  /* minmax(0, 1fr) stops a long unbroken line widening the page past the screen. */
+  grid-template-columns: minmax(0, 1fr);
+  gap: 22px;
+  max-width: 980px;
+  margin: 0 auto;
+  padding: 14px max(16px, env(safe-area-inset-right)) 32px max(16px, env(safe-area-inset-left));
+}
+.page > *,
+.grid-2 > * {
+  min-width: 0;
+}
+.page-title {
+  font-size: 26px;
+  font-weight: 800;
+}
+.tabbar {
+  grid-area: tabs;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  background: var(--glass);
+  backdrop-filter: blur(14px) saturate(1.2);
+  -webkit-backdrop-filter: blur(14px) saturate(1.2);
+  border-top: 1px solid var(--border);
+  z-index: 30;
+}
+.rail-brand {
+  display: none;
+}
+.brand-name {
+  display: block;
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1;
+}
+.brand-by {
+  display: block;
+  font-size: 10px;
+  color: var(--text-faint);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  margin-top: 4px;
+}
+.tab {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 2px;
+  min-height: 52px;
+  padding: 6px 2px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-faint);
+}
+.tab svg {
+  width: 24px;
+  height: 24px;
+}
+.tab[aria-current='page'] {
+  color: var(--accent-text);
+}
+.tab[aria-current='page'] svg {
+  stroke-width: 2.2;
+}
+
+/* Tablets and desktops: the tabs become a side rail with the brand on top. */
+@media (min-width: 900px) {
+  .app {
+    grid-template-areas: 'tabs top' 'tabs strip' 'tabs main';
+    grid-template-columns: 232px minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr);
+  }
+  .tabbar {
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-rows: max-content;
+    align-content: start;
+    gap: 4px;
+    padding: max(16px, env(safe-area-inset-top)) 12px 16px max(12px, env(safe-area-inset-left));
+    border-top: 0;
+    border-right: 1px solid var(--border);
+  }
+  .rail-brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 2px 8px 18px;
+  }
+  .rail-brand img {
+    height: 38px;
+    width: auto;
+    filter: drop-shadow(0 0 10px rgba(240, 196, 76, 0.35));
+  }
+  .tab {
+    grid-auto-flow: column;
+    justify-content: start;
+    align-items: center;
+    gap: 12px;
+    min-height: 44px;
+    padding: 0 12px;
+    border-radius: 12px;
+    font-size: 15px;
+  }
+  .tab[aria-current='page'] {
+    background: var(--secondary-tint);
+  }
+  .topbar {
+    padding-left: 20px;
+    padding-right: 20px;
+  }
+  .topbar-logo {
+    display: none;
+  }
+  .page {
+    padding: 24px 28px 40px;
+  }
+}
+
+/* Ask MoveAU on a phone: a full-screen search screen with Cancel, like the apps people know. */
+@media (max-width: 899px) {
+  .ask.open {
+    position: fixed;
+    inset: 0;
+    z-index: 60;
+    max-width: none;
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    background: var(--bg);
+    padding: max(8px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 0 max(12px, env(safe-area-inset-left));
+    animation: sheet-in 0.18s ease-out;
+  }
+  .ask.open .ask-cancel {
+    display: block;
+  }
+  .ask.open .ask-close {
+    display: none;
+  }
+  .ask.open .ask-panel {
+    position: static;
+    flex: 1;
+    min-height: 0;
+    max-height: none;
+    margin-top: 8px;
+    padding: 8px 0 calc(28px + env(safe-area-inset-bottom));
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    background: transparent;
+    overscroll-behavior: contain;
+  }
+}
+@keyframes sheet-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.ask-input {
+  font-size: 16px;
+}
+
+/* Pressing gives feedback straight away, as native controls do. */
+.btn-primary:active,
+.btn-outline:active,
+.chip:active,
+.icon-btn:active,
+.cell-action:active,
+.segmented button:active,
+.kpi:active,
+.tab:active {
+  transform: scale(0.96);
+  opacity: 0.85;
+}
+button.cell:active,
+.where-to:active,
+button.row:active {
+  background: var(--secondary-tint);
+}
+.btn-primary.block {
+  width: 100%;
+  min-height: 50px;
+  font-size: 16px;
+}
+.btn-primary:disabled {
+  opacity: 0.6;
+}
+.spinner {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  border-radius: 9999px;
+  border: 2px solid var(--border-accent);
+  border-top-color: var(--primary);
+  animation: spin 0.8s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ── Screens, groups and inset lists ─────────────────────────────── */
+.screen-head {
+  display: grid;
+  gap: 6px;
+}
+.large-title {
+  font-size: 32px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+}
+.screen-head .segmented {
+  margin-top: 10px;
+}
+.group {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 0 4px;
+}
+.group-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+.group-action {
+  min-height: 36px;
+  padding: 0 4px;
+  color: var(--accent-text);
+  font-size: 15px;
+  font-weight: 600;
+}
+.group-sub {
+  padding: 0 4px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.group-foot {
+  padding: 0 4px;
+  font-size: 12px;
+  color: var(--text-faint);
+}
+.group-empty {
+  padding: 14px 16px;
+  font-size: 14px;
+  color: var(--text-muted);
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+}
+/* Rows inside a card read as one inset list, split by hairlines. */
+.card .list > .row {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  border-bottom: 1px solid var(--border);
+  padding: 10px 2px;
+}
+.card .list > .row:last-of-type {
+  border-bottom: 0;
+}
+.cells {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  overflow: hidden;
+}
+.cells.inset {
+  background: var(--bg-alt);
+}
+.cells > li + li {
+  border-top: 1px solid var(--border);
+}
+.cell {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 56px;
+  padding: 12px 14px;
+  text-align: left;
+}
+.cell-icon {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  background: var(--bg-alt);
+  color: var(--text-muted);
+}
+.cell-icon svg {
+  width: 20px;
+  height: 20px;
+}
+.cell-icon.accent {
+  background: var(--secondary-tint);
+  color: var(--accent-text);
+}
+.cell-icon.good {
+  background: color-mix(in srgb, var(--success) 14%, transparent);
+  color: var(--success);
+}
+.cell-icon.warn {
+  background: color-mix(in srgb, var(--warning) 16%, transparent);
+  color: var(--accent-text);
+}
+.cell-icon.bad {
+  background: color-mix(in srgb, var(--error) 14%, transparent);
+  color: var(--error);
+}
+.cell-main {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+.cell-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+.cell-kicker {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--accent-text);
+}
+.cell-sub {
+  font-size: 13px;
+  color: var(--text-faint);
+}
+.cell-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+.cell-action {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border-radius: 9999px;
+  border: 1px solid var(--border-accent);
+  color: var(--accent-text);
+}
+.cell-action svg {
+  width: 18px;
+  height: 18px;
+}
+.chev {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--text-faint);
+  transition: transform 0.15s ease;
+}
+.tag.warn {
+  color: var(--accent-text);
+  border-color: var(--primary-dark);
+  background: color-mix(in srgb, var(--warning) 14%, transparent);
+}
+
+/* ── Trip briefing ───────────────────────────────────────────────── */
+.trip {
+  display: grid;
+  gap: 22px;
+}
+.trip-head {
+  display: grid;
+  gap: 4px;
+}
+.trip-head h2 {
+  font-size: 22px;
+  font-weight: 800;
+}
+.mode.unavailable {
+  opacity: 0.62;
+}
+.mode.best > .mode-head {
+  background: linear-gradient(120deg, var(--secondary-tint), transparent 75%);
+}
+.mode-time {
+  flex: none;
+  font-size: 19px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.mode.open .chev {
+  transform: rotate(90deg);
+}
+.mode-body {
+  display: grid;
+  gap: 12px;
+  padding: 2px 14px 14px 62px;
+}
+@media (max-width: 480px) {
+  .mode-body {
+    padding-left: 14px;
+  }
+}
+.steps {
+  list-style: none;
+  margin: 0 0 0 5px;
+  padding: 0;
+  border-left: 2px solid var(--border-accent);
+}
+.step {
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 4px 0 4px 14px;
+  font-size: 14px;
+}
+.step::before {
+  content: '';
+  position: absolute;
+  left: -7px;
+  top: 10px;
+  width: 12px;
+  height: 12px;
+  border-radius: 9999px;
+  background: var(--card);
+  border: 2px solid var(--border-accent);
+}
+.step.metro::before,
+.step.train::before,
+.step.bus::before {
+  background: var(--primary);
+  border-color: var(--primary-dark);
+}
+.costs {
+  display: grid;
+}
+.ask-panel .trip {
+  gap: 16px;
+}
+
+/* ── Plan a trip ─────────────────────────────────────────────────── */
+.trip-form {
+  display: grid;
+  gap: 14px;
+}
+.trip-places {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px 10px;
+}
+.trip-places > .trip-field:first-child {
+  grid-column: 1;
+  grid-row: 1;
+}
+.trip-places > .trip-field:last-child {
+  grid-column: 1;
+  grid-row: 2;
+}
+.trip-swap {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+}
+.trip-swap svg {
+  width: 18px;
+  height: 18px;
+}
+.trip-field {
+  display: grid;
+  gap: 4px;
+}
+.trip-field-label {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+.is-stale {
+  opacity: 0.55;
+  transition: opacity 0.2s ease;
+}
+
+/* ── Home ────────────────────────────────────────────────────────── */
+.where-to {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 14px;
+  border-radius: 16px;
+  background: linear-gradient(120deg, var(--secondary-tint), var(--card) 70%);
+  border: 1px solid var(--border-accent);
+  text-align: left;
+}
+.where-to-text {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+.where-to-text strong {
+  font-size: 18px;
+}
+.commute-route {
+  margin-bottom: 12px;
+  font-size: 19px;
+  font-weight: 800;
+}
+.kpi {
+  text-align: left;
+}
+
+/* ── Profile ─────────────────────────────────────────────────────── */
+.field-label {
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0;
+}
+.chips .chip {
+  min-height: 36px;
+  border: 1px solid var(--border-accent);
+  background: var(--bg-alt);
+}
+.chip svg {
+  width: 14px;
+  height: 14px;
+}
+.chip.cuisine.like {
+  color: #050508;
+  background: var(--primary);
+  border-color: var(--primary-dark);
+}
+.chip.cuisine.avoid {
+  color: var(--error);
+  background: color-mix(in srgb, var(--error) 8%, transparent);
+  border-color: color-mix(in srgb, var(--error) 50%, transparent);
+  text-decoration: line-through;
+}
+.switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+.switch-row > span {
+  display: grid;
+  gap: 2px;
+}
+.switch {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  flex: none;
+  width: 51px;
+  height: 31px;
+  padding: 0;
+  border: 0;
+  border-radius: 9999px;
+  background: var(--border-accent);
+  cursor: pointer;
+  transition: background 0.2s ease;
+}
+.switch::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 27px;
+  height: 27px;
+  border-radius: 9999px;
+  background: #fff;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
+  transition: transform 0.2s ease;
+}
+.switch:checked {
+  background: var(--primary-dark);
+}
+.switch:checked::after {
+  transform: translateX(20px);
+}
+
+/* The top bar's blur would trap the full-screen Ask sheet inside it and leave the tab bar on top. */
+@media (max-width: 899px) {
+  .ask-open .topbar {
+    z-index: 70;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+.chips .chip[aria-pressed='true'] {
+  color: #050508;
+  background: var(--primary);
+  border-color: var(--primary-dark);
+}
+/* Mode rows keep their text wide enough on a phone. */
+@media (max-width: 480px) {
+  .mode-head {
+    gap: 10px;
+    padding: 12px;
+  }
+  .mode-head .cell-icon {
+    width: 32px;
+    height: 32px;
+  }
+  .mode-time {
+    font-size: 16px;
   }
 }

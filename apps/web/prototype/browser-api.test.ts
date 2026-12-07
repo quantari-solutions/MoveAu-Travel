@@ -49,11 +49,16 @@ const requests: Array<[string, string, unknown?]> = [
   ['POST', '/assistant/query', { text: 'Fastest way to Martin Place by 9am' }],
   ['POST', '/assistant/query', { text: 'traffic near Glenhaven', near: { lng: 150.9065, lat: -33.6916 } }],
   ['POST', '/assistant/query', { text: 'parking at Bondi' }],
+  ['POST', '/assistant/query', { text: 'From Castle Hill to Chatswood', food: { diets: ['vegetarian'], likes: ['thai'] } }],
+  ['POST', '/assistant/query', { text: "I'm halal and love Lebanese" }],
+  ['POST', '/trips/plan', { from: { name: 'Kellyville', location: { lng: 150.9353, lat: -33.7135 } }, to: { name: 'Parramatta', location: { lng: 151.0049, lat: -33.817 } } }],
+  ['POST', '/trips/plan', { from: { location: { lng: 150.9244, lat: -33.6913 } }, to: { location: { lng: 151.2108, lat: -33.8679 } }, timeKind: 'arrive', at: '2026-12-08T09:00:00+11:00' }],
   // Errors must match too: out-of-range coordinates, unknown ids, bad bodies.
   ['GET', '/parking/nearby?lng=0&lat=0'],
   ['GET', '/parking/facilities/does-not-exist'],
   ['POST', '/fuel/savings', { litres: 'lots' }],
   ['POST', '/assistant/query', { text: '' }],
+  ['POST', '/trips/plan', { from: { location: { lng: 150.9, lat: -33.7 } }, to: { location: { lng: 150.9, lat: -33.7 } } }],
 ];
 
 describe('in-page API used by the prototype', () => {

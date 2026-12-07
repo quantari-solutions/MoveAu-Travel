@@ -19,6 +19,7 @@ import { parkingRoutes } from './routes/parking';
 import { providerRoutes } from './routes/providers';
 import { trafficRoutes } from './routes/traffic';
 import { transportRoutes } from './routes/transport';
+import { tripRoutes } from './routes/trips';
 
 export const API_VERSION = '0.2.0';
 
@@ -115,6 +116,7 @@ export async function buildServer(options: ServerOptions): Promise<FastifyInstan
       trafficRoutes(api, context);
       fuelRoutes(api, context);
       journeyRoutes(api, context);
+      tripRoutes(api, context);
       providerRoutes(api, context);
       costRoutes(api, context);
       assistantRoutes(api, context, {

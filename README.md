@@ -1,26 +1,29 @@
 # MoveAU
 
-MoveAU is an Australian travel app from Quantari Solutions. It puts public transport, Park&Ride and car park availability, live traffic and fuel prices into one map-first app, styled in the Quantari black-and-gold theme.
+MoveAU is an Australian travel app from Quantari Solutions for iPhone, Android and the web. It puts public transport, Park&Ride and car park availability, live traffic and fuel prices into one app, styled in the Quantari black-and-gold theme.
 
 **Status: Phase 1 foundation with a working demo. It is not ready for production.**
 
 - The app runs end to end on demonstration data, and every demo value is labelled.
 - Live adapters are built for Transport for NSW, NSW FuelCheck and City of Melbourne parking sensors. They are tested against recorded or documented responses. None has been switched on with a real key yet.
-- **Ask MoveAU** sits at the top of every screen. Type or tap the microphone and say what you need, for example "Where can I park at Tallawong at 8am tomorrow?". It answers with the best option from MoveAU's own data and can read the answer aloud.
+- **Plan a trip** from one place to another and MoveAU briefs you on it: every way to go with times and costs, track, Metro and road incidents on the way, the cheapest fuel on the way, something to eat that suits your diet, and the closest and cheapest parking near where you're going.
+- **Ask MoveAU** sits at the top of every screen. Type or tap the microphone and say what you need, for example "From Kellyville to Parramatta" or "Where can I park at Tallawong at 8am tomorrow?". It answers with the best option from MoveAU's own data and can read the answer aloud.
+- **iOS and Android apps** are generated with Capacitor from the same code. They have not been built on a phone yet: see the [release guide](docs/mobile/APP-STORE-RELEASE.md).
 - See [implementation status](docs/IMPLEMENTATION-STATUS.md) for details.
 
 ## What works today
 
 | Area | Status |
 | --- | --- |
-| Web app (map, home, trips, saved, profile) | Working on demo data, in dark and light Quantari themes. |
-| Ask MoveAU (type or speak a request, get the best option) | Working on demo data with the free built-in parser. Claude can do the understanding step instead; it is off by default. |
+| App screens (home, map, trips, saved, profile), laid out as a phone app | Working on demo data, in dark and light Quantari themes. |
+| Trip briefing (every way to go, delays, fuel, food, parking) | Working on a simplified demo network and demo places. Live public transport needs the TfNSW Trip Planner; live food needs a places provider. |
+| Ask MoveAU (type or speak a request, get the best option) | Working on demo data with the free built-in parser: trips, parking, fuel, traffic and food preferences. Claude can do the understanding step instead; it is off by default. |
 | API (`/api/v1`, OpenAPI 3.1) | Working. Every response says whether it holds demo data. |
 | Ingestion worker | Working. Polls each provider within its quota and records every request. |
 | Database | PostgreSQL 16 + PostGIS 3.4 schema with 44 tables. Migrations are tested. Without a database, data is held in memory. |
 | Parking, fuel, traffic, journey and cost logic | Built and unit-tested. |
 | Live providers | Built but switched off. They need keys (see the [credentials checklist](docs/api-integrations/CREDENTIALS-CHECKLIST.md)). |
-| Mobile app | Not in this branch. The Codex v0.1 Android APK is on the `android-downloads` branch (see the [mobile plan](docs/mobile/MOBILE-PLAN.md)). |
+| iOS and Android apps | Projects generated in `apps/web/ios` and `apps/web/android` (Capacitor 9), with native speech, location and back-button handling. **Not built or run on a phone yet** (see the [release guide](docs/mobile/APP-STORE-RELEASE.md)). |
 
 ## Run it
 
@@ -53,9 +56,19 @@ npm run build:prototype -w @moveau/web
 
 This writes `apps/web/dist-prototype/`, a static copy of the app that runs the real API code inside the page on demonstration data. Open it from any static host to show the app without running a server. A test sends the same requests to it and to the Fastify server and checks that the answers match. Admin tools are not included.
 
+### Phone apps (iOS and Android)
+
+The phone apps are the same app wrapped by Capacitor. The Capacitor tool needs Node.js 24.
+
+```bash
+VITE_API_BASE=https://api.example.com/api/v1 npm run cap:sync -w @moveau/web
+```
+
+Then open `apps/web/ios` in Xcode on a Mac (`npm run cap:ios -w @moveau/web`) or `apps/web/android` in Android Studio (`npm run cap:android -w @moveau/web`). Without `VITE_API_BASE`, the app is the demo and runs the API inside itself on demonstration data. Signing, store accounts, privacy answers and review risks are in the [App Store and Google Play release guide](docs/mobile/APP-STORE-RELEASE.md).
+
 ### Switch on Claude for Ask MoveAU (optional, paid)
 
-Ask MoveAU works without any AI service: a built-in parser understands requests about parking, fuel, the commute and traffic. Claude understands looser wording and misheard speech better. It only turns the words into a structured request; MoveAU still writes the answer from its own data.
+Ask MoveAU works without any AI service: a built-in parser understands requests about trips, parking, fuel, traffic and food preferences. Claude understands looser wording and misheard speech better. It only turns the words into a structured request; MoveAU still writes the answer from its own data.
 
 1. Create an API key in the Claude Console and put it in `.env` on the server as `ANTHROPIC_API_KEY`.
 2. Set `ENABLE_AI_ASSISTANT=true`, `ENABLE_PAID_APIS=true` and a `MONTHLY_API_BUDGET_AUD` above 0.
@@ -120,7 +133,8 @@ npm run lint
 ## Repository layout
 
 ```
-apps/web                    React + Vite + MapLibre web app (Quantari theme)
+apps/web                    React + Vite + MapLibre app (Quantari theme), for the web and the phone apps
+apps/web/ios, apps/web/android  Capacitor projects for the App Store and Google Play
 services/api                Fastify API, /api/v1, OpenAPI, admin endpoints
 services/ingestion-worker   Quota-aware polling of each provider
 packages/shared-types       Shared types and enums
@@ -130,7 +144,8 @@ packages/transport          GTFS-Realtime decoding, departures
 packages/parking            Availability states, display rules, predictions
 packages/traffic            Incidents, congestion levels and legend
 packages/fuel               Fuel prices and cheapest-after-detour savings
-packages/journey-planner    Journey comparison and ranking
+packages/journey-planner    Journey comparison and ranking, demo network routing, drive/walk/cycle estimates
+packages/trips              Trip briefing: every mode, delays, fuel and food on the way, parking at the end
 packages/cost-engine        Pricing register, quota planning, cost projections
 packages/assistant          Ask MoveAU: understands requests, answers from MoveAU data
 packages/database           Migrations, Postgres and memory stores, seed data
@@ -144,7 +159,8 @@ docs/                       Plans, registers, data dictionary, checklists
 - Live data, parking availability and prices are never made up. Anything unknown is shown as unknown, never as zero or free.
 - Demo data is always labelled as demo, both in the API and on screen.
 - Paid services are off by default. Each one needs `ENABLE_PAID_APIS`, a budget and its own flag.
-- Keys stay on the server. The web app never sees them.
+- Keys stay on the server. The web and phone apps never see them.
+- Food preferences, saved places and settings stay on the device.
 - Each provider sits behind an adapter, so it can be swapped without touching the app.
 
 ## Documents
@@ -159,5 +175,6 @@ docs/                       Plans, registers, data dictionary, checklists
 - [Commercial agreements checklist](docs/legal/COMMERCIAL-AGREEMENTS.md)
 - [Security and privacy (draft)](docs/security/SECURITY-AND-PRIVACY.md)
 - [Mobile plan](docs/mobile/MOBILE-PLAN.md)
+- [App Store and Google Play release guide](docs/mobile/APP-STORE-RELEASE.md)
 
 Contact: Quantari Solutions, 0413 799 594.
