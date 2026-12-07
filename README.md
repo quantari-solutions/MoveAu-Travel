@@ -22,7 +22,7 @@ MoveAU is an Australian travel app from Quantari Solutions for iPhone, Android a
 | Ingestion worker | Working. Polls each provider within its quota and records every request. |
 | Database | PostgreSQL 16 + PostGIS 3.4 schema with 44 tables. Migrations are tested. Without a database, data is held in memory. |
 | Parking, fuel, traffic, journey and cost logic | Built and unit-tested. |
-| Live providers | Built but switched off. They need keys (see the [credentials checklist](docs/api-integrations/CREDENTIALS-CHECKLIST.md)). |
+| Live providers | Built but switched off. They need keys (see the [credentials checklist](docs/api-integrations/CREDENTIALS-CHECKLIST.md), and the [prompt for getting them](docs/api-integrations/GET-API-KEYS-PROMPT.md)). |
 | iOS and Android apps | Projects generated in `apps/web/ios` and `apps/web/android` (Capacitor 9), with native speech, location and back-button handling. **Not built or run on a phone yet** (see the [release guide](docs/mobile/APP-STORE-RELEASE.md)). |
 
 ## Run it

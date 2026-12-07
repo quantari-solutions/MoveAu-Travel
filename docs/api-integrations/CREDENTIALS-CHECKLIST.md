@@ -2,6 +2,8 @@
 
 All keys go in the server's environment (`.env` locally, the host's secret store in production). Never put a key in the web app, the mobile app, a commit or a chat message. `.env` is ignored by Git. `/api/v1/providers` never returns key names or values.
 
+To get them, paste the [API keys prompt](GET-API-KEYS-PROMPT.md) into Claude or another assistant that can browse with you. It walks through every sign-up below without the keys passing through the chat.
+
 ## Needed for Phase 1 live data
 
 | Variable | Provider | How to get it | Cost | Status |

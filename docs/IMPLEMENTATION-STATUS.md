@@ -10,7 +10,7 @@ These were run, and passed, on 7 December 2026:
 
 | Check | Result |
 | --- | --- |
-| `npm test` with `TEST_DATABASE_URL` set (PostGIS 3.4 on PostgreSQL 16) | 337 tests in 18 files passed in GitHub CI, including the database contract and migration tests |
+| `npm test` with `TEST_DATABASE_URL` set (PostGIS 3.4 on PostgreSQL 16) | 349 tests in 19 files passed in GitHub CI, including the database contract and migration tests |
 | `npm run typecheck` (all packages, services and the web app) | No errors |
 | `npm run lint` | No errors or warnings |
 | `npm run build -w @moveau/web` | Builds |
