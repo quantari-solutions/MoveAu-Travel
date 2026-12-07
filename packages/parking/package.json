@@ -1,0 +1,12 @@
+{
+  "name": "@moveau/parking",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@moveau/shared-types": "*"
+  }
+}

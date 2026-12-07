@@ -1,0 +1,40 @@
+{
+  "name": "moveau",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "description": "MoveAU: Australian transport, parking, traffic and fuel in one app. Phase 1 foundation.",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "workspaces": [
+    "packages/*",
+    "services/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json && tsc -p apps/web/tsconfig.json",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "dev:api": "npm run dev -w @moveau/api",
+    "dev:worker": "npm run dev -w @moveau/ingestion-worker",
+    "dev:web": "npm run dev -w @moveau/web",
+    "build": "npm run build -w @moveau/api && npm run build -w @moveau/ingestion-worker && npm run build -w @moveau/web",
+    "db:migrate": "npm run migrate -w @moveau/database",
+    "db:seed": "npm run seed -w @moveau/database",
+    "costs:project": "tsx packages/cost-engine/scripts/write-projections.ts",
+    "openapi": "tsx services/api/scripts/write-openapi.ts"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^26.6.11",
+    "esbuild": "^0.28.2",
+    "eslint": "^10.16.0",
+    "globals": "^17.15.0",
+    "tsx": "^4.23.15",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.74.0",
+    "vitest": "^5.1.2"
+  }
+}

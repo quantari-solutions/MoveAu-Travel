@@ -1,0 +1,160 @@
+import { z } from 'zod';
+
+/**
+ * Environment configuration. Every paid integration is off unless its flag is
+ * set AND `ENABLE_PAID_APIS=true` AND a monthly budget above zero is approved.
+ * Secrets are read here on the server only; nothing in this module is shipped
+ * to the browser or the mobile bundle.
+ */
+
+const bool = (fallback: boolean) =>
+  z
+    .enum(['true', 'false', '1', '0', ''])
+    .optional()
+    .transform((value) => (value === undefined || value === '' ? fallback : value === 'true' || value === '1'));
+
+const optionalSecret = z
+  .string()
+  .optional()
+  .transform((value) => (value && value.trim() !== '' ? value.trim() : null));
+
+const nonNegativeInt = (fallback: number) =>
+  z
+    .string()
+    .optional()
+    .transform((value, ctx) => {
+      if (value === undefined || value.trim() === '') return fallback;
+      const parsed = Number(value);
+      if (!Number.isInteger(parsed) || parsed < 0) {
+        ctx.addIssue({ code: 'custom', message: 'must be a non-negative integer' });
+        return z.NEVER;
+      }
+      return parsed;
+    });
+
+const decimalAud = z
+  .string()
+  .optional()
+  .transform((value, ctx) => {
+    if (value === undefined || value.trim() === '') return 0;
+    if (!/^\d+(\.\d{1,2})?$/.test(value.trim())) {
+      ctx.addIssue({ code: 'custom', message: 'must be an amount in AUD such as 0 or 150.00' });
+      return z.NEVER;
+    }
+    return Number(value);
+  });
+
+export const envSchema = z.object({
+  APP_ENV: z.enum(['development', 'test', 'staging', 'production']).default('development'),
+  APP_NAME: z.string().default('MoveAU'),
+  /** demo: synthetic data only. live: real providers only. mixed: both, every item labelled. */
+  DATA_MODE: z.enum(['demo', 'live', 'mixed']).default('demo'),
+  PORT: nonNegativeInt(8787),
+  HOST: z.string().default('127.0.0.1'),
+  CORS_ORIGINS: z.string().default('http://localhost:5173,http://127.0.0.1:5173'),
+  DATABASE_URL: optionalSecret,
+  REDIS_URL: optionalSecret,
+  ADMIN_API_TOKEN: optionalSecret,
+  RUN_WORKER_IN_API: bool(true),
+
+  SUPABASE_URL: optionalSecret,
+  SUPABASE_ANON_KEY: optionalSecret,
+  SUPABASE_SERVICE_ROLE_KEY: optionalSecret,
+
+  TFNSW_API_KEY: optionalSecret,
+  ENABLE_TFNSW_CARPARK: bool(false),
+  ENABLE_TFNSW_HAZARDS: bool(false),
+  ENABLE_TFNSW_VEHICLE_POSITIONS: bool(false),
+  /** App-side daily cap. Keep it below the plan quota so retries have room. */
+  TFNSW_DAILY_REQUEST_LIMIT: nonNegativeInt(48_000),
+
+  NSW_FUELCHECK_API_KEY: optionalSecret,
+  NSW_FUELCHECK_API_SECRET: optionalSecret,
+  ENABLE_NSW_FUELCHECK: bool(false),
+  NSW_FUELCHECK_MONTHLY_REQUEST_LIMIT: nonNegativeInt(2_400),
+
+  ENABLE_MELBOURNE_PARKING_SENSORS: bool(false),
+
+  TOMTOM_API_KEY: optionalSecret,
+  ENABLE_TOMTOM_TRAFFIC: bool(false),
+  HERE_API_KEY: optionalSecret,
+  GOOGLE_MAPS_API_KEY: optionalSecret,
+  MAPTILER_API_KEY: optionalSecret,
+
+  VIC_TRANSPORT_API_KEY: optionalSecret,
+  QLD_TRANSPORT_API_KEY: optionalSecret,
+  WA_TRANSPORT_API_KEY: optionalSecret,
+  SA_TRANSPORT_API_KEY: optionalSecret,
+  ACT_TRANSPORT_API_KEY: optionalSecret,
+  TAS_TRANSPORT_API_KEY: optionalSecret,
+  NT_TRANSPORT_API_KEY: optionalSecret,
+  VIC_FUEL_API_KEY: optionalSecret,
+  QLD_FUEL_API_KEY: optionalSecret,
+  SA_FUEL_API_KEY: optionalSecret,
+  WA_FUEL_API_KEY: optionalSecret,
+  NT_FUEL_API_KEY: optionalSecret,
+
+  PARKOPEDIA_API_KEY: optionalSecret,
+  WILSON_PARKING_API_KEY: optionalSecret,
+  SECURE_PARKING_API_KEY: optionalSecret,
+  CARE_PARK_API_KEY: optionalSecret,
+  PLANET_API_KEY: optionalSecret,
+  SATELLITE_PROVIDER_API_KEY: optionalSecret,
+
+  ENABLE_PRIVATE_PARKING: bool(false),
+  ENABLE_SATELLITE_TASKING: bool(false),
+  ENABLE_PAID_APIS: bool(false),
+  MONTHLY_API_BUDGET_AUD: decimalAud,
+});
+
+export type AppConfig = z.infer<typeof envSchema>;
+
+export class ConfigError extends Error {
+  constructor(public readonly issues: string[]) {
+    super(`Invalid configuration:\n- ${issues.join('\n- ')}`);
+    this.name = 'ConfigError';
+  }
+}
+
+export function loadConfig(env: Record<string, string | undefined> = process.env): AppConfig {
+  const result = envSchema.safeParse(env);
+  if (!result.success) {
+    throw new ConfigError(result.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`));
+  }
+  const config = result.data;
+  const problems: string[] = [];
+  if (config.APP_ENV === 'production' && config.DATA_MODE === 'demo') {
+    problems.push('DATA_MODE=demo is not allowed in production. Synthetic data must never reach production unlabelled.');
+  }
+  if (config.APP_ENV === 'production' && !config.ADMIN_API_TOKEN) {
+    problems.push('ADMIN_API_TOKEN is required in production.');
+  }
+  if (config.ADMIN_API_TOKEN && config.ADMIN_API_TOKEN.length < 24) {
+    problems.push('ADMIN_API_TOKEN must be at least 24 characters.');
+  }
+  if (problems.length) throw new ConfigError(problems);
+  return config;
+}
+
+/**
+ * Paid integrations need three things: their own flag, the global
+ * ENABLE_PAID_APIS switch, and an approved budget above zero.
+ */
+export function paidApiAllowed(config: AppConfig, providerFlag: boolean): { allowed: boolean; reason: string } {
+  if (!providerFlag) return { allowed: false, reason: 'Provider flag is off.' };
+  if (!config.ENABLE_PAID_APIS) return { allowed: false, reason: 'ENABLE_PAID_APIS is false.' };
+  if (config.MONTHLY_API_BUDGET_AUD <= 0) return { allowed: false, reason: 'MONTHLY_API_BUDGET_AUD is 0. A budget must be approved first.' };
+  return { allowed: true, reason: 'Paid API enabled with an approved budget.' };
+}
+
+/** Names of secrets that are set, for the admin portal. Values are never returned. */
+export function credentialPresence(config: AppConfig, names: readonly string[]): Record<string, boolean> {
+  const record = config as unknown as Record<string, unknown>;
+  return Object.fromEntries(names.map((name) => [name, typeof record[name] === 'string' && record[name] !== '']));
+}
+
+export function corsOrigins(config: AppConfig): string[] {
+  return config.CORS_ORIGINS.split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean);
+}

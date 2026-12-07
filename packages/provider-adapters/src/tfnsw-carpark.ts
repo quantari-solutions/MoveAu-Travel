@@ -1,0 +1,176 @@
+import type { ParkingFacility, ParkingOccupancy, ProviderDescriptor, SourceInfo } from '@moveau/shared-types';
+import { classifyAvailability, deriveCounts } from '@moveau/parking';
+import { RequestBudget } from '@moveau/cost-engine';
+import { wallTime } from '@moveau/transport';
+import { arr, australianLngLat, intOf, numOf, obj, requestJson, text, ProviderHttpError } from './http';
+import { statusFromConfig, type AdapterContext, type FetchResult, type ParkingSnapshot, type ProviderAdapter } from './types';
+
+/**
+ * Transport for NSW Car Park API (Park&Ride occupancy).
+ * Field mapping follows "Car Park API", TfNSW, November 2026 (sections 2-4):
+ *   spots (string)          -> capacity (standard bays only)
+ *   occupancy.total (string)-> occupied ("use this for an accurate estimate")
+ *   MessageDate             -> observation time, Sydney local, no offset
+ *   location.latitude/longitude (strings) -> car park entry point
+ *   tsn                     -> linked transit stop
+ * "time" is deliberately ignored, as the document instructs.
+ */
+
+export const TFNSW_API_BASE = 'https://api.transport.nsw.gov.au';
+/** Path from the TfNSW API catalogue; confirm in the API explorer on first live run. */
+export const CARPARK_PATH = '/v1/carpark';
+
+/** Metro North West, Hills and a spread of Sydney Park&Ride sites (Car Park API section 4). */
+export const DEFAULT_FACILITY_IDS = ['26', '27', '28', '29', '30', '31', '32', '33', '24', '36', '486', '488'];
+
+export const tfnswCarparkDescriptor: ProviderDescriptor = {
+  id: 'tfnsw-carpark',
+  name: 'Transport for NSW Car Park API',
+  kind: 'government',
+  jurisdictions: ['NSW'],
+  capabilities: ['parking.facilities', 'parking.occupancy'],
+  credentialEnvVars: ['TFNSW_API_KEY'],
+  enableFlag: 'ENABLE_TFNSW_CARPARK',
+  paid: false,
+  docsUrl: 'https://opendata.transport.nsw.gov.au/dataset/car-park-api',
+  pricingUrl: 'https://opendata.transport.nsw.gov.au/developers/api-basics',
+  licence: 'TfNSW Open Data terms (confirm in the developer portal)',
+  attribution: 'Data: Transport for NSW',
+  refreshSeconds: 15,
+  quota: { limit: 60_000, period: 'day', sharedAcrossEndpoints: true, source: 'https://opendata.transport.nsw.gov.au/developers/api-basics', verifiedOn: '2026-12-07' },
+  verification: 'CONTRACT_TESTED',
+  notes: 'Mapping tested against the sample feed in the November 2026 Car Park API document. Not yet called live: no TFNSW_API_KEY in this environment. Counts are estimates (TfNSW terms), so the UI shows "~".',
+};
+
+function parseSydneyLocal(value: unknown): number | null {
+  if (typeof value !== 'string') return null;
+  const match = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?/.exec(value.trim());
+  if (!match) return null;
+  try {
+    return wallTime(match[1]!, Number(match[2]), Number(match[3]), 'Australia/Sydney') + Number(match[4] ?? 0) * 1000;
+  } catch {
+    return null; // the repeated hour when clocks go back: refuse to guess
+  }
+}
+
+export interface CarparkNormalised {
+  facility: ParkingFacility;
+  occupancy: ParkingOccupancy;
+  issues: string[];
+}
+
+export function normaliseCarpark(document: unknown, fetchedAt: number, freshnessMs = 20 * 60_000): CarparkNormalised {
+  const root = obj(document);
+  if (!root) throw new Error('Car park response is not an object.');
+  const facilityId = text(root.facility_id, 20);
+  const name = text(root.facility_name, 120);
+  const location = obj(root.location);
+  const point = australianLngLat(numOf(location?.longitude), numOf(location?.latitude));
+  if (!facilityId || !name || !point) throw new Error('Car park response is missing facility_id, facility_name or a valid location.');
+
+  const occupancyNode = obj(root.occupancy);
+  const counts = deriveCounts({ capacity: intOf(root.spots), occupied: intOf(occupancyNode?.total) });
+  const observedAt = parseSydneyLocal(root.MessageDate);
+  const source: SourceInfo = {
+    providerId: tfnswCarparkDescriptor.id,
+    providerName: tfnswCarparkDescriptor.name,
+    synthetic: false,
+    observedAt: observedAt === null ? null : new Date(observedAt).toISOString(),
+    ingestedAt: new Date(fetchedAt).toISOString(),
+    attribution: tfnswCarparkDescriptor.attribution,
+    licence: tfnswCarparkDescriptor.licence,
+  };
+  const id = `tfnsw-carpark:${facilityId}`;
+  const facility: ParkingFacility = {
+    id,
+    providerId: tfnswCarparkDescriptor.id,
+    providerFacilityId: facilityId,
+    name: name.replace(/^Park&Ride\s*[-–]\s*/i, 'Park&Ride – '),
+    category: 'park_and_ride',
+    operator: 'Transport for NSW',
+    address: [text(location?.address, 120), text(location?.suburb, 60)].filter(Boolean).join(', ') || null,
+    location: point,
+    linkedStopId: text(root.tsn, 20),
+    totalSpaces: counts.capacity,
+    accessibleSpaces: null, // excluded from "spots" per the document
+    evSpaces: null,
+    maxHeightMetres: null,
+    openingHours: null,
+    restrictions: 'Standard bays only. Accessible, EV and motorcycle bays are not counted.',
+    eligibility: 'Transport Park&Ride: free parking conditions apply when you tap on with Opal. Check the site signs.',
+    bookingUrl: null,
+    prices: { hourlyCents: null, dailyMaxCents: null, earlyBirdCents: null, weekendCents: null, overnightCents: null, confirmedFree: false },
+    source,
+  };
+  const state = classifyAvailability({ available: counts.available, observedAt, now: fetchedAt, freshnessMs, authoritative: true });
+  return {
+    facility,
+    occupancy: {
+      facilityId: id,
+      capacity: counts.capacity,
+      occupied: counts.occupied,
+      available: counts.available,
+      occupancyPercent: counts.occupancyPercent,
+      approximate: true,
+      state,
+      source,
+    },
+    issues: counts.issues,
+  };
+}
+
+/** The facility list call returns id -> name (object) or an array; both are accepted. */
+export function parseFacilityList(document: unknown): Array<{ id: string; name: string }> {
+  const root = obj(document);
+  const entries = root
+    ? Object.entries(root).map(([id, name]) => ({ id, name: text(name, 120) }))
+    : arr(document).map((item) => ({ id: text(obj(item)?.facility_id, 20) ?? '', name: text(obj(item)?.facility_name, 120) }));
+  return entries.filter((entry): entry is { id: string; name: string } => /^\d+$/.test(entry.id) && entry.name !== null && !/historical only/i.test(entry.name));
+}
+
+export function createTfnswCarparkAdapter(options: { facilityIds?: string[]; dailyLimit?: number } = {}): ProviderAdapter {
+  const facilityIds = options.facilityIds ?? DEFAULT_FACILITY_IDS;
+  let budget: RequestBudget | null = null;
+  let backoffUntil = 0;
+
+  return {
+    descriptor: tfnswCarparkDescriptor,
+    configuredStatus: (config) => statusFromConfig(config, config.ENABLE_TFNSW_CARPARK, [config.TFNSW_API_KEY], 'TfNSW Car Park API'),
+    async fetchParking(context: AdapterContext): Promise<FetchResult<ParkingSnapshot>> {
+      const now = context.now();
+      const { status, reason } = this.configuredStatus(context.config);
+      if (status !== 'CONNECTED') return { ok: false, error: reason, fetchedAt: now, retryAfterMs: null };
+      if (now < backoffUntil) return { ok: false, error: 'Backing off after a provider error.', fetchedAt: now, retryAfterMs: backoffUntil - now };
+      budget ??= new RequestBudget(options.dailyLimit ?? context.config.TFNSW_DAILY_REQUEST_LIMIT, 24 * 3600_000, now);
+
+      const facilities: ParkingFacility[] = [];
+      const occupancy: ParkingOccupancy[] = [];
+      const notes: string[] = [];
+      let rejected = 0;
+      for (const facilityId of facilityIds) {
+        if (!budget.tryConsume(context.now())) {
+          notes.push('Local TfNSW daily request cap reached; remaining car parks skipped.');
+          break;
+        }
+        try {
+          const document = await requestJson(context.fetch, `${TFNSW_API_BASE}${CARPARK_PATH}?facility=${encodeURIComponent(facilityId)}`, {
+            headers: { Authorization: `apikey ${context.config.TFNSW_API_KEY}` },
+            maxBytes: 512 * 1024,
+          });
+          const result = normaliseCarpark(document, context.now());
+          facilities.push(result.facility);
+          occupancy.push(result.occupancy);
+          if (result.issues.length) notes.push(`Facility ${facilityId}: ${result.issues.join(', ')}`);
+        } catch (error) {
+          if (error instanceof ProviderHttpError && error.retryAfterMs) {
+            backoffUntil = context.now() + error.retryAfterMs;
+            return { ok: false, error: error.message, fetchedAt: now, retryAfterMs: error.retryAfterMs };
+          }
+          rejected++;
+        }
+      }
+      if (!facilities.length && rejected) return { ok: false, error: 'No car park responses could be read.', fetchedAt: now, retryAfterMs: 60_000 };
+      return { ok: true, data: { facilities, occupancy }, fetchedAt: now, rejected, notes };
+    },
+  };
+}

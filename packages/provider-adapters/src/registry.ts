@@ -1,0 +1,99 @@
+import type { AppConfig } from '@moveau/configuration';
+import type { Capability, Jurisdiction, ProviderDescriptor, ProviderStatus } from '@moveau/shared-types';
+import { JURISDICTIONS } from '@moveau/shared-types';
+import { createDemoAdapter } from './demo';
+import { createMelbourneParkingAdapter } from './melbourne-parking';
+import { createFuelcheckAdapter } from './nsw-fuelcheck';
+import { createTfnswCarparkAdapter } from './tfnsw-carpark';
+import { createTfnswHazardsAdapter } from './tfnsw-hazards';
+import { createTfnswVehiclesAdapter } from './tfnsw-vehicles';
+import type { ProviderAdapter } from './types';
+
+/**
+ * Researched providers without an adapter yet. Sources are the official portals
+ * identified in the v0.1 provider review (4 Dec 2026). None is connected.
+ */
+function planned(id: string, name: string, kind: ProviderDescriptor['kind'], jurisdictions: Jurisdiction[], capabilities: Capability[], docsUrl: string, notes: string, extra: Partial<ProviderDescriptor> = {}): ProviderDescriptor {
+  return {
+    id, name, kind, jurisdictions, capabilities, credentialEnvVars: [], enableFlag: null, paid: false, docsUrl, pricingUrl: null,
+    licence: null, attribution: null, refreshSeconds: null, quota: null, verification: 'UNVERIFIED', notes, ...extra,
+  };
+}
+
+export const PLANNED_PROVIDERS: ProviderDescriptor[] = [
+  planned('tfnsw-trip-planner', 'TfNSW Trip Planner and Stop Finder', 'government', ['NSW'], ['transport.trip_planner', 'transport.static'], 'https://opendata.transport.nsw.gov.au/developers/documentation', 'Phase 2. Shares the TfNSW key quota.', { credentialEnvVars: ['TFNSW_API_KEY'] }),
+  planned('tfnsw-gtfs-static', 'TfNSW GTFS static timetables', 'government', ['NSW'], ['transport.static'], 'https://opendata.transport.nsw.gov.au/developers/documentation', 'Phase 2. Large ZIP; download daily, not per request.', { credentialEnvVars: ['TFNSW_API_KEY'] }),
+  planned('tfnsw-trip-updates', 'TfNSW GTFS-Realtime trip updates and alerts', 'government', ['NSW'], ['transport.trip_updates', 'transport.alerts'], 'https://opendata.transport.nsw.gov.au/developers/documentation', 'Phase 2. Decoder and schedule join are built and tested; feed paths to confirm.', { credentialEnvVars: ['TFNSW_API_KEY'] }),
+  planned('transport-victoria', 'Transport Victoria open data (GTFS, disruptions)', 'government', ['VIC'], ['transport.static', 'transport.trip_updates', 'traffic.incidents'], 'https://opendata.transport.vic.gov.au/', 'Phase 4. KeyID and licence terms identified.', { credentialEnvVars: ['VIC_TRANSPORT_API_KEY'] }),
+  planned('translink-qld', 'Translink Queensland GTFS and GTFS-RT', 'government', ['QLD'], ['transport.static', 'transport.vehicle_positions', 'transport.trip_updates'], 'https://translink.com.au/about-translink/open-data', 'Phase 4.'),
+  planned('qldtraffic', 'QLDTraffic GeoJSON', 'government', ['QLD'], ['traffic.incidents'], 'https://qldtraffic.qld.gov.au/more/Developers-and-Data/index.html', 'Phase 4.'),
+  planned('transperth', 'Transperth spatial data', 'government', ['WA'], ['transport.static'], 'https://www.transperth.wa.gov.au/About/Spatial-Data-Access', 'Phase 4. PTA terms apply.', { credentialEnvVars: ['WA_TRANSPORT_API_KEY'] }),
+  planned('adelaide-metro', 'Adelaide Metro developer data', 'government', ['SA'], ['transport.static', 'transport.vehicle_positions'], 'https://www.adelaidemetro.com.au/developer-info', 'Phase 4.', { credentialEnvVars: ['SA_TRANSPORT_API_KEY'] }),
+  planned('metro-tasmania', 'Tasmanian GTFS', 'government', ['TAS'], ['transport.static'], 'https://www.transport.tas.gov.au/public_transport/gtfs-data', 'Phase 4. Static only identified.'),
+  planned('transport-canberra', 'Transport Canberra developer data', 'government', ['ACT'], ['transport.static', 'transport.vehicle_positions'], 'https://www.transport.act.gov.au/contact-us/information-for-developers', 'Phase 4.', { credentialEnvVars: ['ACT_TRANSPORT_API_KEY'] }),
+  planned('nt-bus', 'NT bus timetable data', 'government', ['NT'], ['transport.static'], 'https://dli.nt.gov.au/data/bus-timetable-data-and-geographic-information', 'Phase 4. Static ZIPs passed parser validation in v0.1.'),
+  planned('vic-servo-saver', 'Victoria Servo Saver public API', 'government', ['VIC'], ['fuel.prices'], 'https://www.service.vic.gov.au/find-services/transport-and-driving/servo-saver/help-centre/servo-saver-public-api', 'Phase 4.', { credentialEnvVars: ['VIC_FUEL_API_KEY'] }),
+  planned('qld-fuel', 'Queensland fuel price reporting', 'government', ['QLD'], ['fuel.prices'], 'https://www.treasury.qld.gov.au/research-and-publications/fuel-price-data/', 'Phase 4. Confirm subscriber entitlement.', { credentialEnvVars: ['QLD_FUEL_API_KEY'] }),
+  planned('wa-fuelwatch', 'WA FuelWatch', 'government', ['WA'], ['fuel.prices'], 'https://www.fuelwatch.wa.gov.au/about/works', 'Phase 4. Effective-window logic (06:00 AWST) is built and tested.'),
+  planned('sa-fuel', 'SA fuel pricing information scheme', 'government', ['SA'], ['fuel.prices'], 'https://www.sa.gov.au/topics/driving-and-transport/fuel-pricing/fuel-price-reporting', 'Phase 4.', { credentialEnvVars: ['SA_FUEL_API_KEY'] }),
+  planned('myfuel-nt', 'MyFuel NT', 'government', ['NT'], ['fuel.prices'], 'https://consumeraffairs.nt.gov.au/myfuel-nt', 'Phase 4. Confirm a licensed bulk feed.', { credentialEnvVars: ['NT_FUEL_API_KEY'] }),
+  planned('tomtom-traffic', 'TomTom traffic flow, incidents and routing', 'commercial', [...JURISDICTIONS], ['traffic.flow', 'traffic.incidents', 'traffic.routing', 'maps.tiles', 'maps.geocoding'], 'https://docs.tomtom.com/', 'Phase 3. Paid beyond free tiers; off until a budget is approved.', { credentialEnvVars: ['TOMTOM_API_KEY'], enableFlag: 'ENABLE_TOMTOM_TRAFFIC', paid: true, pricingUrl: 'https://docs.tomtom.com/pricing' }),
+  planned('private-parking-operators', 'Private parking operators (Wilson, Secure, Care Park, First, Parkopedia, EasyPark)', 'operator', [...JURISDICTIONS], ['parking.facilities', 'parking.occupancy'], 'Commercial agreement required', 'Phase 5. No public APIs confirmed. Needs written feed and display terms.', { credentialEnvVars: ['PARKOPEDIA_API_KEY', 'WILSON_PARKING_API_KEY', 'SECURE_PARKING_API_KEY', 'CARE_PARK_API_KEY'], enableFlag: 'ENABLE_PRIVATE_PARKING', paid: true }),
+  planned('satellite-imagery', 'Satellite imagery (Planet, Vantor, Airbus, SkyFi)', 'commercial', [...JURISDICTIONS], ['imagery.basemap', 'imagery.tasking'], 'https://www.planet.com/pricing/satellite-tasking/', 'Phase 6. Disabled by default; no order without approval. Cannot see underground parking.', { credentialEnvVars: ['PLANET_API_KEY', 'SATELLITE_PROVIDER_API_KEY'], enableFlag: 'ENABLE_SATELLITE_TASKING', paid: true }),
+];
+
+export function createAdapters(): ProviderAdapter[] {
+  return [createDemoAdapter(), createTfnswCarparkAdapter(), createTfnswHazardsAdapter(), createTfnswVehiclesAdapter(), createFuelcheckAdapter(), createMelbourneParkingAdapter()];
+}
+
+export interface RegistryEntry {
+  descriptor: ProviderDescriptor;
+  status: ProviderStatus;
+  reason: string;
+  implemented: boolean;
+}
+
+export function registryEntries(adapters: ProviderAdapter[], config: AppConfig): RegistryEntry[] {
+  return [
+    ...adapters.map((adapter) => ({ descriptor: adapter.descriptor, ...adapter.configuredStatus(config), implemented: true })),
+    ...PLANNED_PROVIDERS.map((descriptor) => ({ descriptor, status: 'NOT_IMPLEMENTED' as const, reason: descriptor.notes, implemented: false })),
+  ];
+}
+
+export type CoverageCell = { status: 'LIVE' | 'CONFIGURED' | 'DEMO' | 'BUILT_NOT_ENABLED' | 'PLANNED' | 'NONE'; providers: string[] };
+export type CoverageGroup = 'transport' | 'parking' | 'traffic' | 'fuel';
+
+const GROUP_OF: Record<Capability, CoverageGroup | null> = {
+  'transport.static': 'transport', 'transport.vehicle_positions': 'transport', 'transport.trip_updates': 'transport', 'transport.alerts': 'transport', 'transport.trip_planner': 'transport',
+  'parking.facilities': 'parking', 'parking.occupancy': 'parking', 'parking.street_sensors': 'parking',
+  'traffic.incidents': 'traffic', 'traffic.flow': 'traffic', 'traffic.routing': 'traffic', 'fuel.prices': 'fuel',
+  'maps.tiles': null, 'maps.geocoding': null, 'imagery.basemap': null, 'imagery.tasking': null,
+};
+
+const RANK: Record<CoverageCell['status'], number> = { NONE: 0, PLANNED: 1, BUILT_NOT_ENABLED: 2, DEMO: 3, CONFIGURED: 4, LIVE: 5 };
+
+/**
+ * Jurisdiction x feature coverage. LIVE requires a recent successful fetch,
+ * which the caller supplies; configuration alone only reaches CONFIGURED.
+ */
+export function coverageMatrix(entries: RegistryEntry[], liveProviderIds: Set<string> = new Set()): Record<Jurisdiction, Record<CoverageGroup, CoverageCell>> {
+  const empty = (): CoverageCell => ({ status: 'NONE', providers: [] });
+  const matrix = Object.fromEntries(
+    JURISDICTIONS.map((jurisdiction) => [jurisdiction, { transport: empty(), parking: empty(), traffic: empty(), fuel: empty() }]),
+  ) as Record<Jurisdiction, Record<CoverageGroup, CoverageCell>>;
+  for (const entry of entries) {
+    const status: CoverageCell['status'] = liveProviderIds.has(entry.descriptor.id) ? 'LIVE'
+      : entry.status === 'CONNECTED' ? 'CONFIGURED'
+      : entry.status === 'DEMO' ? 'DEMO'
+      : entry.implemented ? 'BUILT_NOT_ENABLED' : 'PLANNED';
+    const groups = new Set(entry.descriptor.capabilities.map((capability) => GROUP_OF[capability]).filter((group): group is CoverageGroup => group !== null));
+    for (const jurisdiction of entry.descriptor.jurisdictions) {
+      for (const group of groups) {
+        const cell = matrix[jurisdiction][group];
+        cell.providers.push(entry.descriptor.id);
+        if (RANK[status] > RANK[cell.status]) cell.status = status;
+      }
+    }
+  }
+  return matrix;
+}

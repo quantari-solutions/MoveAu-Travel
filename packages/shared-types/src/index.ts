@@ -1,0 +1,447 @@
+/**
+ * Shared MoveAU domain vocabulary.
+ *
+ * Rules that every package follows:
+ * - Unknown values are `null`, never zero. A missing price is not free and a
+ *   missing occupancy is not an empty car park.
+ * - Every observation carries its source and timestamps, so the interface can
+ *   show where a number came from and how old it is.
+ * - Synthetic (demo) data is flagged at the source level and the API refuses to
+ *   mix it with live data without saying so.
+ */
+
+export const JURISDICTIONS = ['NSW', 'VIC', 'QLD', 'WA', 'SA', 'TAS', 'ACT', 'NT'] as const;
+export type Jurisdiction = (typeof JURISDICTIONS)[number];
+
+/** IANA time zone used for display in each jurisdiction's capital. */
+export const JURISDICTION_TIME_ZONES: Record<Jurisdiction, string> = {
+  NSW: 'Australia/Sydney',
+  VIC: 'Australia/Melbourne',
+  QLD: 'Australia/Brisbane',
+  WA: 'Australia/Perth',
+  SA: 'Australia/Adelaide',
+  TAS: 'Australia/Hobart',
+  ACT: 'Australia/Sydney',
+  NT: 'Australia/Darwin',
+};
+
+/** WGS84 coordinate. */
+export interface LngLat {
+  lng: number;
+  lat: number;
+}
+
+export interface BoundingBox {
+  west: number;
+  south: number;
+  east: number;
+  north: number;
+}
+
+/**
+ * How trustworthy a value is. These are the classifications from the master
+ * requirements (section 28) plus CANCELLED for transport services.
+ */
+export const DATA_STATES = [
+  'LIVE',
+  'SCHEDULED',
+  'ESTIMATED',
+  'REPORTED',
+  'COMMUNITY_REPORTED',
+  'STALE',
+  'CANCELLED',
+  'UNKNOWN',
+  'UNAVAILABLE',
+] as const;
+export type DataState = (typeof DATA_STATES)[number];
+
+/** Where an observation came from. Timestamps are ISO 8601 strings in UTC. */
+export interface SourceInfo {
+  providerId: string;
+  providerName: string;
+  /** True for demonstration data. The UI must label it. */
+  synthetic: boolean;
+  /** When the provider says the value was true. */
+  observedAt: string | null;
+  /** When the provider says the value takes effect (fuel price windows). */
+  effectiveAt?: string | null;
+  /** When MoveAU received it. */
+  ingestedAt: string;
+  attribution?: string | null;
+  licence?: string | null;
+}
+
+// ---------------------------------------------------------------------------
+// Public transport
+// ---------------------------------------------------------------------------
+
+export const TRANSPORT_MODES = ['train', 'metro', 'bus', 'ferry', 'light_rail', 'coach', 'replacement_bus'] as const;
+export type TransportMode = (typeof TRANSPORT_MODES)[number];
+
+export interface TransportStop {
+  id: string;
+  providerId: string;
+  name: string;
+  location: LngLat;
+  modes: TransportMode[];
+  parentStationId: string | null;
+  platformCode: string | null;
+  wheelchairAccessible: boolean | null;
+}
+
+export interface Departure {
+  tripId: string;
+  routeId: string;
+  routeShortName: string;
+  mode: TransportMode;
+  headsign: string;
+  stopId: string;
+  platform: string | null;
+  scheduledDeparture: string;
+  expectedDeparture: string | null;
+  delaySeconds: number | null;
+  state: DataState;
+  cancelled: boolean;
+  source: SourceInfo;
+}
+
+export type PositionSource = 'GPS' | 'ESTIMATED';
+
+export interface VehiclePosition {
+  vehicleId: string | null;
+  tripId: string | null;
+  routeId: string | null;
+  mode: TransportMode;
+  label: string | null;
+  location: LngLat;
+  bearing: number | null;
+  speedMetresPerSecond: number | null;
+  occupancy: string | null;
+  positionSource: PositionSource;
+  state: DataState;
+  source: SourceInfo;
+}
+
+export interface ServiceAlert {
+  id: string;
+  title: string;
+  description: string | null;
+  severity: 'info' | 'warning' | 'severe';
+  modes: TransportMode[];
+  routeIds: string[];
+  stopIds: string[];
+  activeFrom: string | null;
+  activeUntil: string | null;
+  source: SourceInfo;
+}
+
+// ---------------------------------------------------------------------------
+// Parking
+// ---------------------------------------------------------------------------
+
+export const PARKING_CATEGORIES = [
+  'train_station',
+  'metro_station',
+  'park_and_ride',
+  'council',
+  'street_free',
+  'street_paid',
+  'underground',
+  'multi_storey',
+  'outdoor_private',
+  'shopping_centre',
+  'airport',
+  'hospital',
+  'university',
+  'accessible',
+  'motorcycle',
+  'ev_charging',
+] as const;
+export type ParkingCategory = (typeof PARKING_CATEGORIES)[number];
+
+/** Parking availability states from master requirements section 9. */
+export const PARKING_AVAILABILITY_STATES = [
+  'CONFIRMED_AVAILABLE',
+  'CONFIRMED_OCCUPIED',
+  'ESTIMATED_AVAILABLE',
+  'LOCATION_ONLY',
+  'STALE',
+  'UNAVAILABLE',
+] as const;
+export type ParkingAvailabilityState = (typeof PARKING_AVAILABILITY_STATES)[number];
+
+export interface ParkingPrices {
+  /** All amounts are AUD cents. Null means not known, not free. */
+  hourlyCents: number | null;
+  dailyMaxCents: number | null;
+  earlyBirdCents: number | null;
+  weekendCents: number | null;
+  overnightCents: number | null;
+  /** True only when an authoritative source says parking is free. */
+  confirmedFree: boolean;
+}
+
+export interface ParkingFacility {
+  id: string;
+  providerId: string;
+  providerFacilityId: string;
+  name: string;
+  category: ParkingCategory;
+  operator: string | null;
+  address: string | null;
+  location: LngLat;
+  /** Linked public transport stop, for Park&Ride. */
+  linkedStopId: string | null;
+  totalSpaces: number | null;
+  accessibleSpaces: number | null;
+  evSpaces: number | null;
+  maxHeightMetres: number | null;
+  openingHours: string | null;
+  restrictions: string | null;
+  eligibility: string | null;
+  bookingUrl: string | null;
+  prices: ParkingPrices;
+  source: SourceInfo;
+}
+
+export interface ParkingOccupancy {
+  facilityId: string;
+  capacity: number | null;
+  occupied: number | null;
+  available: number | null;
+  occupancyPercent: number | null;
+  /** Provider marks counts as estimates (TfNSW does). Show "~". */
+  approximate: boolean;
+  state: ParkingAvailabilityState;
+  source: SourceInfo;
+}
+
+// ---------------------------------------------------------------------------
+// Fuel
+// ---------------------------------------------------------------------------
+
+export const FUEL_TYPES = ['U91', 'E10', 'P95', 'P98', 'E85', 'DL', 'PDL', 'LPG'] as const;
+export type FuelType = (typeof FUEL_TYPES)[number];
+
+export const FUEL_TYPE_LABELS: Record<FuelType, string> = {
+  U91: 'Unleaded 91',
+  E10: 'Ethanol 94 (E10)',
+  P95: 'Premium Unleaded 95',
+  P98: 'Premium Unleaded 98',
+  E85: 'Ethanol 105 (E85)',
+  DL: 'Diesel',
+  PDL: 'Premium Diesel',
+  LPG: 'LPG',
+};
+
+export interface FuelStation {
+  id: string;
+  providerId: string;
+  providerStationId: string;
+  brand: string | null;
+  name: string;
+  address: string | null;
+  location: LngLat;
+  jurisdiction: Jurisdiction;
+  openingHours: string | null;
+  source: SourceInfo;
+}
+
+export interface FuelPrice {
+  stationId: string;
+  fuelType: FuelType;
+  /** Australian cents per litre, at most one decimal place (e.g. 189.9). */
+  centsPerLitre: number;
+  /** When the price takes effect. WA FuelWatch prices start at 06:00 the next day. */
+  effectiveFrom: string;
+  effectiveUntil: string | null;
+  reportedAt: string | null;
+  state: DataState;
+  source: SourceInfo;
+}
+
+// ---------------------------------------------------------------------------
+// Traffic
+// ---------------------------------------------------------------------------
+
+export const CONGESTION_LEVELS = ['FREE_FLOW', 'MODERATE', 'SLOW', 'HEAVY', 'SEVERE', 'UNKNOWN'] as const;
+export type CongestionLevel = (typeof CONGESTION_LEVELS)[number];
+
+export const INCIDENT_CATEGORIES = [
+  'crash',
+  'breakdown',
+  'hazard',
+  'roadworks',
+  'closure',
+  'flooding',
+  'fire',
+  'major_event',
+  'weather',
+  'other',
+] as const;
+export type IncidentCategory = (typeof INCIDENT_CATEGORIES)[number];
+
+export interface TrafficIncident {
+  id: string;
+  category: IncidentCategory;
+  severity: 'minor' | 'moderate' | 'major' | 'unknown';
+  title: string;
+  description: string | null;
+  location: LngLat;
+  roads: string[];
+  direction: string | null;
+  isClosure: boolean;
+  startedAt: string | null;
+  lastUpdatedAt: string | null;
+  /** Only when the provider supplies it. Never estimated by MoveAU. */
+  expectedClearanceAt: string | null;
+  ended: boolean;
+  /** Every provider record merged into this incident. */
+  sourceRecordIds: string[];
+  sources: SourceInfo[];
+}
+
+export interface TrafficSegment {
+  id: string;
+  roadName: string | null;
+  geometry: LngLat[];
+  currentSpeedKmh: number | null;
+  freeFlowSpeedKmh: number | null;
+  level: CongestionLevel;
+  source: SourceInfo;
+}
+
+// ---------------------------------------------------------------------------
+// Money and journeys
+// ---------------------------------------------------------------------------
+
+export const PRICE_CERTAINTIES = ['CONFIRMED', 'ESTIMATED', 'PROMOTIONAL', 'UNKNOWN'] as const;
+export type PriceCertainty = (typeof PRICE_CERTAINTIES)[number];
+
+export const COST_ITEM_KINDS = ['fuel', 'parking', 'toll', 'fare', 'booking_fee', 'other_mandatory', 'vehicle_running'] as const;
+export type CostItemKind = (typeof COST_ITEM_KINDS)[number];
+
+export interface CostItem {
+  kind: CostItemKind;
+  label: string;
+  /** AUD cents. Null when unknown. */
+  amountCents: number | null;
+  certainty: PriceCertainty;
+  /** Optional items (vehicle running costs) never make a total unknown. */
+  optional: boolean;
+  explanation: string;
+}
+
+export const LEG_MODES = ['walk', 'drive', 'cycle', 'train', 'metro', 'bus', 'ferry', 'light_rail', 'wait', 'park'] as const;
+export type LegMode = (typeof LEG_MODES)[number];
+
+export interface JourneyLeg {
+  mode: LegMode;
+  label: string;
+  durationMinutes: number;
+  distanceKm: number | null;
+  state: DataState;
+}
+
+// ---------------------------------------------------------------------------
+// Providers
+// ---------------------------------------------------------------------------
+
+export const CAPABILITIES = [
+  'transport.static',
+  'transport.vehicle_positions',
+  'transport.trip_updates',
+  'transport.alerts',
+  'transport.trip_planner',
+  'parking.facilities',
+  'parking.occupancy',
+  'parking.street_sensors',
+  'traffic.incidents',
+  'traffic.flow',
+  'traffic.routing',
+  'fuel.prices',
+  'maps.tiles',
+  'maps.geocoding',
+  'imagery.basemap',
+  'imagery.tasking',
+] as const;
+export type Capability = (typeof CAPABILITIES)[number];
+
+export type ProviderKind = 'government' | 'council' | 'commercial' | 'operator' | 'demo';
+
+/**
+ * CONNECTED: enabled, credentials present, last fetch succeeded.
+ * DISABLED: switched off in configuration (the default for anything paid).
+ * MISSING_CREDENTIALS: enabled but a required secret is absent.
+ * NOT_IMPLEMENTED: researched and registered, no adapter yet.
+ * ERROR: last fetch failed.
+ * DEMO: synthetic data.
+ */
+export type ProviderStatus = 'CONNECTED' | 'DISABLED' | 'MISSING_CREDENTIALS' | 'NOT_IMPLEMENTED' | 'ERROR' | 'DEMO';
+
+/**
+ * VERIFIED_LIVE: tested against the real provider.
+ * CONTRACT_TESTED: tested against payloads shaped from official documentation.
+ * UNVERIFIED: no test against the provider or its documented shape yet.
+ */
+export type VerificationLevel = 'VERIFIED_LIVE' | 'CONTRACT_TESTED' | 'UNVERIFIED';
+
+export interface ProviderDescriptor {
+  id: string;
+  name: string;
+  kind: ProviderKind;
+  jurisdictions: Jurisdiction[];
+  capabilities: Capability[];
+  /** Environment variable names this adapter needs. Never the values. */
+  credentialEnvVars: string[];
+  /** Environment flag that switches the adapter on. */
+  enableFlag: string | null;
+  paid: boolean;
+  docsUrl: string | null;
+  pricingUrl: string | null;
+  licence: string | null;
+  attribution: string | null;
+  /** Provider-documented refresh cadence, seconds. Null when not published. */
+  refreshSeconds: number | null;
+  quota: ProviderQuota | null;
+  verification: VerificationLevel;
+  notes: string;
+}
+
+export interface ProviderQuota {
+  /** Requests allowed per period. */
+  limit: number;
+  period: 'second' | 'day' | 'month';
+  /** True when the quota is shared by every endpoint on one key. */
+  sharedAcrossEndpoints: boolean;
+  source: string;
+  verifiedOn: string;
+}
+
+export interface ProviderHealth {
+  providerId: string;
+  status: ProviderStatus;
+  lastSuccessAt: string | null;
+  lastErrorAt: string | null;
+  lastError: string | null;
+  requestsToday: number;
+}
+
+// ---------------------------------------------------------------------------
+// API envelope
+// ---------------------------------------------------------------------------
+
+export type DataMode = 'demo' | 'live' | 'mixed';
+
+export interface ResponseMeta {
+  mode: DataMode;
+  /** True when any item in `data` is synthetic. */
+  containsSyntheticData: boolean;
+  generatedAt: string;
+  notices: string[];
+}
+
+export interface ApiResponse<T> {
+  data: T;
+  meta: ResponseMeta;
+}
