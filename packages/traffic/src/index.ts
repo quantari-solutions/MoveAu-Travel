@@ -20,7 +20,7 @@ export function congestionLevel(currentSpeedKmh: number | null, freeFlowSpeedKmh
  */
 export const CONGESTION_STYLE: Record<CongestionLevel, { colour: string; dash: number[]; symbol: string; label: string }> = {
   FREE_FLOW: { colour: '#2ecf8a', dash: [], symbol: '●', label: 'Flowing normally' },
-  MODERATE: { colour: '#e8d44d', dash: [6, 2], symbol: '◐', label: 'Moderate congestion' },
+  MODERATE: { colour: '#e8d44d', dash: [6, 2], symbol: '◆', label: 'Moderate congestion' },
   SLOW: { colour: '#f08a24', dash: [4, 2], symbol: '▲', label: 'Slow traffic' },
   HEAVY: { colour: '#e05252', dash: [2, 2], symbol: '■', label: 'Heavy congestion' },
   SEVERE: { colour: '#8b0f1a', dash: [1, 2], symbol: '✖', label: 'Severe congestion' },

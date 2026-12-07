@@ -1,0 +1,103 @@
+import { useCallback, useEffect, useState } from 'react';
+import type { FuelType } from '@moveau/shared-types';
+
+export type ThemeChoice = 'dark' | 'light' | 'system';
+
+export interface Settings {
+  theme: ThemeChoice;
+  fuelType: FuelType;
+  consumption: number;
+  litres: number;
+}
+
+const DEFAULTS: Settings = { theme: 'dark', fuelType: 'U91', consumption: 8, litres: 50 };
+const KEY = 'moveau.settings.v1';
+const SAVED_KEY = 'moveau.saved.v1';
+
+function read<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? { ...fallback, ...JSON.parse(raw) } : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+/** Preferences live on this device only. Nothing is sent to the server. */
+export function useSettings(): [Settings, (patch: Partial<Settings>) => void] {
+  const [settings, setSettings] = useState<Settings>(() => read(KEY, DEFAULTS));
+  const update = useCallback((patch: Partial<Settings>) => {
+    setSettings((current) => {
+      const next = { ...current, ...patch };
+      localStorage.setItem(KEY, JSON.stringify(next));
+      return next;
+    });
+  }, []);
+  useEffect(() => {
+    const apply = () => {
+      const dark = settings.theme === 'dark' || (settings.theme === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
+      document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+      document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#050508' : '#f7f5ef');
+    };
+    apply();
+    if (settings.theme !== 'system') return;
+    const media = matchMedia('(prefers-color-scheme: dark)');
+    media.addEventListener('change', apply);
+    return () => media.removeEventListener('change', apply);
+  }, [settings.theme]);
+  return [settings, update];
+}
+
+export interface SavedItem {
+  id: string;
+  kind: 'car_park' | 'fuel_station';
+  name: string;
+  savedAt: string;
+}
+
+export function useSaved(): [SavedItem[], (item: Omit<SavedItem, 'savedAt'>) => void, (id: string) => boolean] {
+  const [saved, setSaved] = useState<SavedItem[]>(() => {
+    try {
+      return JSON.parse(localStorage.getItem(SAVED_KEY) ?? '[]') as SavedItem[];
+    } catch {
+      return [];
+    }
+  });
+  useEffect(() => {
+    const sync = (event: StorageEvent) => {
+      if (event.key === SAVED_KEY) setSaved(JSON.parse(event.newValue ?? '[]') as SavedItem[]);
+    };
+    addEventListener('storage', sync);
+    return () => removeEventListener('storage', sync);
+  }, []);
+  const toggle = useCallback((item: Omit<SavedItem, 'savedAt'>) => {
+    setSaved((current) => {
+      const next = current.some((entry) => entry.id === item.id) ? current.filter((entry) => entry.id !== item.id) : [...current, { ...item, savedAt: new Date().toISOString() }];
+      localStorage.setItem(SAVED_KEY, JSON.stringify(next));
+      return next;
+    });
+  }, []);
+  const isSaved = useCallback((id: string) => saved.some((entry) => entry.id === id), [saved]);
+  return [saved, toggle, isSaved];
+}
+
+/** Loads an API call, refreshing on an interval. Errors are shown, not hidden. */
+export function useApi<T>(load: () => Promise<T>, deps: unknown[], refreshMs?: number): { data: T | null; error: string | null; loading: boolean; reload: () => void } {
+  const [state, setState] = useState<{ data: T | null; error: string | null; loading: boolean }>({ data: null, error: null, loading: true });
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    let cancelled = false;
+    load()
+      .then((data) => !cancelled && setState({ data, error: null, loading: false }))
+      .catch((error: Error) => !cancelled && setState((current) => ({ data: current.data, error: error.message, loading: false })));
+    return () => {
+      cancelled = true;
+    };
+  }, [...deps, tick]);
+  useEffect(() => {
+    if (!refreshMs) return;
+    const timer = setInterval(() => setTick((value) => value + 1), refreshMs);
+    return () => clearInterval(timer);
+  }, [refreshMs]);
+  return { ...state, reload: () => setTick((value) => value + 1) };
+}

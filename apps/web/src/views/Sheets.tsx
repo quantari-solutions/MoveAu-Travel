@@ -1,0 +1,197 @@
+import { useState } from 'react';
+import { api, type FuelItem, type ParkingItem, type Prediction, type TrafficIncident } from '../api';
+import { DemoTag, ErrorNote, Loading, Pin, StateTag } from '../components';
+import { age, centsPerLitre, clock, money, parkingStateText } from '../format';
+import { useApi } from '../settings';
+
+function Close({ onClose }: { onClose: () => void }) {
+  return (
+    <button type="button" className="icon-btn" onClick={onClose} aria-label="Close details">
+      ×
+    </button>
+  );
+}
+
+function SaveButton({ saved, onToggle }: { saved: boolean; onToggle: () => void }) {
+  return (
+    <button type="button" className={saved ? 'btn-primary' : 'btn-outline'} onClick={onToggle} aria-pressed={saved}>
+      {saved ? '★ Saved' : '☆ Save'}
+    </button>
+  );
+}
+
+/** Next quarter hour, at least 30 minutes ahead, as a local datetime-input value. */
+function defaultArrival(now: number): string {
+  const at = new Date(Math.ceil((now + 30 * 60_000) / 900_000) * 900_000);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}T${pad(at.getHours())}:${pad(at.getMinutes())}`;
+}
+
+function Sparkline({ readings, capacity }: { readings: Array<{ observedAt: string; available: number }>; capacity: number | null }) {
+  if (readings.length < 2) return <p className="faint">Not enough readings for a chart yet.</p>;
+  const width = 320;
+  const height = 64;
+  const max = Math.max(capacity ?? 0, ...readings.map((r) => r.available), 1);
+  const t0 = Date.parse(readings[0]!.observedAt);
+  const t1 = Date.parse(readings.at(-1)!.observedAt);
+  const points = readings.map((r) => `${(((Date.parse(r.observedAt) - t0) / Math.max(1, t1 - t0)) * width).toFixed(1)},${(height - (r.available / max) * height).toFixed(1)}`).join(' ');
+  return (
+    <svg viewBox={`0 0 ${width} ${height}`} width="100%" height={height} role="img" aria-label={`Free spaces over the last 24 hours, from ${readings[0]!.available} to ${readings.at(-1)!.available}`}>
+      <polyline points={points} fill="none" stroke="#f0c44c" strokeWidth="2" vectorEffect="non-scaling-stroke" />
+      <line x1="0" x2={width} y1={height - 0.5} y2={height - 0.5} stroke="currentColor" strokeOpacity="0.2" />
+    </svg>
+  );
+}
+
+export function FacilitySheet({ id, onClose, saved, onToggleSave }: { id: string; onClose: () => void; saved: boolean; onToggleSave: (item: ParkingItem) => void }) {
+  const facility = useApi(() => api.facility(id), [id], 30_000);
+  const history = useApi(() => api.history(id, 24), [id]);
+  const [arrival, setArrival] = useState(() => defaultArrival(Date.now()));
+  const [prediction, setPrediction] = useState<{ result: Prediction; at: string } | null>(null);
+  const [predictError, setPredictError] = useState<string | null>(null);
+
+  if (facility.error && !facility.data) return <ErrorNote message={facility.error} />;
+  if (!facility.data) return <Loading what="car park" />;
+  const item = facility.data.data;
+  const { facility: f, occupancy: o } = item;
+  const prices = f.prices;
+  const priceText = prices.confirmedFree
+    ? 'Free (confirmed by source)'
+    : [prices.hourlyCents !== null ? `${money(prices.hourlyCents)}/h` : null, prices.earlyBirdCents !== null ? `early bird ${money(prices.earlyBirdCents)}` : null, prices.dailyMaxCents !== null ? `daily max ${money(prices.dailyMaxCents)}` : null]
+        .filter(Boolean)
+        .join(' · ') || 'Price unknown';
+
+  const predict = async () => {
+    setPredictError(null);
+    try {
+      const iso = new Date(arrival).toISOString();
+      const response = await api.prediction(id, iso);
+      setPrediction({ result: response.data.prediction, at: iso });
+    } catch (error) {
+      setPredictError((error as Error).message);
+    }
+  };
+
+  return (
+    <div className="list">
+      <div className="card-title" style={{ marginBottom: 0 }}>
+        <div>
+          <p className="section-label">{f.category.replaceAll('_', ' ')}</p>
+          <h2 style={{ fontSize: 19 }}>{f.name}</h2>
+        </div>
+        <Close onClose={onClose} />
+      </div>
+      <div className="legs">
+        <Pin indicator={item.indicator} />
+        {o ? <span className={`tag ${o.state === 'STALE' ? 'bad' : o.state.startsWith('CONFIRMED') ? 'good' : 'neutral'}`}>{parkingStateText(o.state)}</span> : null}
+        {f.source.synthetic ? <DemoTag /> : null}
+      </div>
+      <p className="muted">{item.indicator.description}</p>
+      {o && o.available !== null ? (
+        <div className="kpis">
+          <div className="kpi">
+            <div className="kpi-value">{o.approximate ? '~' : ''}{o.available}</div>
+            <div className="kpi-label">free of {o.capacity ?? '?'}</div>
+          </div>
+          <div className="kpi">
+            <div className="kpi-value">{o.occupancyPercent ?? '?'}%</div>
+            <div className="kpi-label">occupied</div>
+          </div>
+        </div>
+      ) : null}
+      <p className="faint">
+        Updated {age(o?.source.observedAt ?? null, Date.now())} · Source: {f.source.providerName}
+        {o?.approximate ? ' · counts are estimates' : ''}
+      </p>
+      {history.data ? <Sparkline readings={history.data.data.readings} capacity={o?.capacity ?? f.totalSpaces} /> : null}
+      <div className="notice" style={{ fontSize: 13 }}>
+        <strong>Price:</strong> {priceText}
+        {f.eligibility ? <><br /><strong>Eligibility:</strong> {f.eligibility}</> : null}
+        {f.restrictions ? <><br /><strong>Restrictions:</strong> {f.restrictions}</> : null}
+        {f.maxHeightMetres ? <><br /><strong>Max height:</strong> {f.maxHeightMetres} m</> : null}
+      </div>
+      <div className="list">
+        <label className="field">
+          Arriving at
+          <input type="datetime-local" value={arrival} onChange={(event) => setArrival(event.target.value)} />
+        </label>
+        <button type="button" className="btn-outline" onClick={predict}>
+          Estimate spaces on arrival
+        </button>
+        {predictError ? <p className="error">{predictError}</p> : null}
+        {prediction ? (
+          prediction.result.status === 'OK' ? (
+            <div className="notice">
+              About <strong>{prediction.result.expectedAvailable}</strong> spaces at {clock(prediction.at)} (likely range {prediction.result.lowerAvailable}–{prediction.result.upperAvailable}). Chance of at least one space:{' '}
+              {Math.round(prediction.result.probabilityAtLeastOne * 100)}%. Confidence {prediction.result.confidence}.<br />
+              <span className="faint">{prediction.result.method} Estimate, not a live count.</span>
+            </div>
+          ) : (
+            <div className="notice">{prediction.result.message} ({prediction.result.sampleSize} matching readings).</div>
+          )
+        ) : null}
+      </div>
+      <SaveButton saved={saved} onToggle={() => onToggleSave(item)} />
+    </div>
+  );
+}
+
+export function FuelSheet({ item, onClose, saved, onToggleSave }: { item: FuelItem; onClose: () => void; saved: boolean; onToggleSave: () => void }) {
+  const now = Date.now();
+  return (
+    <div className="list">
+      <div className="card-title" style={{ marginBottom: 0 }}>
+        <div>
+          <p className="section-label">Fuel station</p>
+          <h2 style={{ fontSize: 19 }}>{item.station.name}</h2>
+          <p className="faint">{item.station.address}</p>
+        </div>
+        <Close onClose={onClose} />
+      </div>
+      {item.station.source.synthetic ? <div><DemoTag /></div> : null}
+      <table>
+        <thead>
+          <tr><th>Fuel</th><th>Now</th><th>Next</th><th>Status</th></tr>
+        </thead>
+        <tbody>
+          {item.prices.map((price) => (
+            <tr key={price.fuelType}>
+              <td>{price.label}</td>
+              <td className="mono">{centsPerLitre(price.current?.centsPerLitre)}</td>
+              <td className="mono">{price.upcoming ? `${centsPerLitre(price.upcoming.centsPerLitre)} from ${clock(price.upcoming.effectiveFrom)}` : '—'}</td>
+              <td>{price.current ? <StateTag state={price.current.state} /> : null}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="faint">Reported {age(item.prices[0]?.current?.reportedAt ?? null, now)} · Source: {item.station.source.providerName}</p>
+      <SaveButton saved={saved} onToggle={onToggleSave} />
+    </div>
+  );
+}
+
+export function IncidentSheet({ incident, onClose }: { incident: TrafficIncident; onClose: () => void }) {
+  const now = Date.now();
+  return (
+    <div className="list">
+      <div className="card-title" style={{ marginBottom: 0 }}>
+        <div>
+          <p className="section-label">{incident.isClosure ? 'Road closure' : incident.category.replaceAll('_', ' ')}</p>
+          <h2 style={{ fontSize: 18 }}>{incident.title}</h2>
+        </div>
+        <Close onClose={onClose} />
+      </div>
+      <div className="legs">
+        <span className={`tag ${incident.severity === 'major' ? 'bad' : ''}`}>{incident.severity}</span>
+        {incident.sources.some((s) => s.synthetic) ? <DemoTag /> : null}
+      </div>
+      {incident.description ? <p className="muted">{incident.description}</p> : null}
+      <p className="faint">Roads: {incident.roads.join(', ') || 'not given'}</p>
+      <p className="faint">
+        Started {age(incident.startedAt, now)} · updated {age(incident.lastUpdatedAt, now)}
+      </p>
+      <p className="notice">Expected clearance: {incident.expectedClearanceAt ? clock(incident.expectedClearanceAt) : 'not provided by the source. MoveAU does not guess.'}</p>
+      <p className="faint">Sources: {[...new Set(incident.sources.map((s) => s.providerName))].join(', ')}</p>
+    </div>
+  );
+}
