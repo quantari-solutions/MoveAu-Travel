@@ -1,0 +1,116 @@
+# Providers: feasibility, coverage and onboarding
+
+The source of truth is the code:
+
+- `packages/provider-adapters/src/registry.ts` lists the providers;
+- `packages/cost-engine/src/register.ts` holds the prices.
+
+The app shows the same information under **Profile → Providers and costs** and at `/api/v1/providers` and `/api/v1/providers/coverage`.
+
+## How to read the status
+
+| Status | Meaning |
+| --- | --- |
+| Live | A real fetch succeeded within the last 30 minutes. Only the worker can set this. |
+| Configured | Key and flag are set, but there has been no successful fetch yet. |
+| Demo | Only synthetic data. |
+| Built, not enabled | Adapter exists, but its flag or key is missing. |
+| Planned | Researched; no adapter yet. |
+
+Verification levels for an adapter:
+
+- **Verified live**: a real response from the provider was parsed correctly.
+- **Contract-tested**: tested against the provider's documented sample or shape.
+- **Unverified**: built from documentation that still needs checking against the real feed.
+
+## Built adapters
+
+| Provider | Data | States | Cost | Quota | Verification | Key |
+| --- | --- | --- | --- | --- | --- | --- |
+| TfNSW Car Park API | Park&Ride occupancy (counts are estimates) | NSW | Free | 60,000 requests/day and 5/second per key, **shared by all TfNSW APIs** | Contract-tested | `TFNSW_API_KEY` |
+| TfNSW Live Traffic hazards | Incidents, roadworks, closures, floods, fires, major events | NSW | Free | Shared TfNSW quota | Contract-tested | `TFNSW_API_KEY` |
+| TfNSW GTFS-Realtime vehicle positions | Bus, train, metro, light rail and ferry positions | NSW | Free | Shared TfNSW quota | Unverified (feed paths) | `TFNSW_API_KEY` |
+| NSW FuelCheck (API.NSW) | Fuel prices by station | NSW, TAS | Free tier | 2,500 calls/month | Unverified (paths and fields) | `NSW_FUELCHECK_API_KEY`, `NSW_FUELCHECK_API_SECRET` |
+| City of Melbourne parking bay sensors | On-street bay occupied or free | VIC (Melbourne CBD) | Free, CC BY 4.0 | No published limit; kept to one query every 5 minutes | Verified live (recorded response) | None |
+
+### How the quotas are respected
+
+- **TfNSW.** One key quota covers every TfNSW API.
+  - The worker plans all TfNSW feeds against one daily budget. The default is 48,000 requests, which leaves 20% spare under the 60,000 quota.
+  - Each poll counts every request it makes. The car park feed makes one request per facility.
+  - If the plan does not fit, polling is stretched or a feed is dropped. The plan is never allowed to exceed the cap.
+  - The plan is at `/api/v1/admin/polling-plan`.
+- **FuelCheck.** With 2,500 calls a month, the worker loads all prices once a day and then asks only for new prices about every 30 minutes (about 1,500 calls a month). It stops at the local monthly cap (`NSW_FUELCHECK_MONTHLY_REQUEST_LIMIT`, default 2,400).
+- **Metering.** Every request is metered per provider, price line and day in the `api_usage` table, and shown at `/api/v1/admin/api-usage`.
+
+## Coverage by state today
+
+Demo data covers Sydney only. "Built" means an adapter exists but is switched off.
+
+| State | Transport | Parking | Traffic | Fuel |
+| --- | --- | --- | --- | --- |
+| NSW | Built (vehicles); timetables planned | Built (TfNSW Park&Ride) | Built (hazards) | Built (FuelCheck) |
+| VIC | Planned | Built (Melbourne CBD sensors) | Planned | Planned (Servo Saver) |
+| QLD | Planned | Planned | Planned (QLDTraffic) | Planned |
+| WA | Planned | Planned | Planned | Planned (FuelWatch) |
+| SA | Planned | Planned | Planned | Planned |
+| TAS | Planned | Planned | Planned | Built (FuelCheck v2 covers TAS) |
+| ACT | Planned | Planned | Planned | None identified |
+| NT | Planned | Planned | Planned | Planned (MyFuel NT) |
+
+## Planned providers
+
+| Provider | Data | Phase | Notes |
+| --- | --- | --- | --- |
+| TfNSW Trip Planner and Stop Finder | Journeys, stop search | 2 | Same key and quota as the other TfNSW APIs. |
+| TfNSW GTFS static | Timetables | 2 | Large ZIP. Download daily, not per request. |
+| TfNSW trip updates and alerts | Delays, cancellations, alerts | 2 | Decoder and timetable join built and tested; feed paths to confirm. |
+| Transport Victoria open data | Timetables, real-time, disruptions | 4 | Key and licence terms identified. |
+| Translink Queensland | GTFS and GTFS-Realtime | 4 | |
+| QLDTraffic | Incidents (GeoJSON) | 4 | |
+| Transperth | Timetables | 4 | PTA terms apply. |
+| Adelaide Metro | Timetables, vehicle positions | 4 | |
+| Tasmania GTFS | Timetables | 4 | Static only. |
+| Transport Canberra | Timetables, vehicle positions | 4 | |
+| NT bus data | Timetables | 4 | Static ZIPs passed parser checks in v0.1. |
+| Victoria Servo Saver | Fuel prices | 4 | Key required. |
+| Queensland fuel reporting | Fuel prices | 4 | Confirm subscriber entitlement. |
+| WA FuelWatch | Fuel prices | 4 | Tomorrow's prices from 06:00 AWST; logic built and tested. |
+| SA fuel pricing scheme | Fuel prices | 4 | |
+| MyFuel NT | Fuel prices | 4 | Confirm a licensed bulk feed. |
+| TomTom | Traffic flow, incidents, routing, tiles, geocoding | 3 | Paid beyond free tiers. Off until a budget is approved. TomTom's Parking API is for automotive customers only. |
+| Private car park operators (Wilson, Secure, Care Park, First, Parkopedia, EasyPark) | Facilities, prices, occupancy | 5 | No public APIs confirmed. Each needs a written agreement. |
+| Satellite imagery (Planet and others) | Imagery | 6 | Off by default; quoted per order. Cannot see underground car parks, so it is not a source of live availability. |
+
+## Onboarding a provider
+
+### Transport for NSW Open Data
+
+1. Register at https://opendata.transport.nsw.gov.au and create an application.
+2. Create an API key. The free Bronze plan gives 60,000 requests a day and 5 a second, shared by every TfNSW API on that key.
+3. Subscribe the application to the Car Park API, Live Traffic hazards and the GTFS-Realtime feeds you need.
+4. On the server, set `TFNSW_API_KEY`, then `ENABLE_TFNSW_CARPARK`, `ENABLE_TFNSW_HAZARDS` or `ENABLE_TFNSW_VEHICLE_POSITIONS` to `true`, and `DATA_MODE=mixed`.
+5. Watch the first runs at `/api/v1/admin/ingestion-runs`. For vehicle positions, confirm the feed paths in `packages/provider-adapters/src/tfnsw-vehicles.ts` against the developer portal.
+6. Show "Data: Transport for NSW" wherever the data appears. The app already does this.
+
+### NSW FuelCheck (API.NSW)
+
+1. Register at https://api.nsw.gov.au and subscribe to the Fuel API (product 22) on the free plan.
+2. Copy the API key and secret. The app exchanges them for an OAuth token on the server; the token lasts about 12 hours.
+3. Download the Postman collection from the product page. Check the paths and field names against `packages/provider-adapters/src/nsw-fuelcheck.ts` and fix any differences.
+4. On the server, set `NSW_FUELCHECK_API_KEY`, `NSW_FUELCHECK_API_SECRET` and `ENABLE_NSW_FUELCHECK=true`.
+5. Check monthly usage at `/api/v1/admin/budget`. The free tier is 2,500 calls a month.
+
+### City of Melbourne parking sensors
+
+1. No key is needed. The data is CC BY 4.0. Show "City of Melbourne, On-street Parking Bay Sensors (CC BY)" wherever it appears.
+2. Set `ENABLE_MELBOURNE_PARKING_SENSORS=true`.
+3. Sensor readings that have not changed for over 72 hours are shown as out of date. Some bays in the 7 Dec 2026 sample had not changed for months.
+
+### Adding a new provider
+
+1. Write an adapter in `packages/provider-adapters/src` that returns the shared types and sets `synthetic: false`, plus attribution and licence on every record.
+2. Add a descriptor with quota, verification level, docs and pricing links.
+3. Add its price lines to the pricing register (`unitPrice: null` when a price is not published, so cost shows as unknown).
+4. Add polling settings in `services/ingestion-worker/src/worker.ts`.
+5. Add contract tests with a recorded or documented response.

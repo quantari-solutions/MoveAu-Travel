@@ -40,7 +40,14 @@ export async function buildServer(options: ServerOptions): Promise<FastifyInstan
     storeNotices: options.storeNotices ?? [],
   };
   const app = Fastify({
-    logger: options.logger ? { level: 'info', redact: ['req.headers.authorization'] } : false,
+    logger: options.logger
+      ? {
+          level: 'info',
+          redact: ['req.headers.authorization'],
+          // Query strings carry the user's coordinates, so logs keep the path only.
+          serializers: { req: (req: { method: string; url: string; id?: string }) => ({ id: req.id, method: req.method, path: req.url.split('?')[0] }) },
+        }
+      : false,
     bodyLimit: 256 * 1024,
     trustProxy: options.config.APP_ENV === 'production',
     ajv: { customOptions: { removeAdditional: false, coerceTypes: 'array', useDefaults: true, allErrors: false } },

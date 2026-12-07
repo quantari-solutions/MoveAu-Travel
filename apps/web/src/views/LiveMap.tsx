@@ -101,7 +101,7 @@ export function LiveMap({ settings, theme, savedToggle, isSaved }: { settings: S
     });
     ensure('vehicles', {
       type: 'FeatureCollection',
-      features: (vehicles.data?.data ?? []).map((vehicle) => ({ type: 'Feature', properties: { estimated: vehicle.positionSource === 'ESTIMATED', label: vehicle.label }, geometry: { type: 'Point', coordinates: [vehicle.location.lng, vehicle.location.lat] } })),
+      features: (vehicles.data?.data ?? []).map((vehicle) => ({ type: 'Feature', properties: { estimated: vehicle.positionSource === 'ESTIMATED' || vehicle.state !== 'LIVE', label: vehicle.label }, geometry: { type: 'Point', coordinates: [vehicle.location.lng, vehicle.location.lat] } })),
     });
     if (!map.getLayer('flow-casing')) {
       map.addLayer({ id: 'flow-casing', type: 'line', source: 'flow', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': theme === 'dark' ? '#000' : '#fff', 'line-width': 9, 'line-opacity': 0.6 } });
@@ -217,7 +217,7 @@ export function LiveMap({ settings, theme, savedToggle, isSaved }: { settings: S
                   </div>
                 ))
               : null}
-            <div className="legend-row"><span style={{ width: 12, height: 12, borderRadius: 99, background: '#f0c44c', border: '2px solid #050508' }} /> vehicle (faded = estimated position)</div>
+            <div className="legend-row"><span style={{ width: 12, height: 12, borderRadius: 99, background: '#f0c44c', border: '2px solid #050508' }} /> vehicle (faded = estimated or out-of-date position)</div>
             <p className="faint" style={{ marginTop: 6, maxWidth: 300 }}>Schematic view: no basemap tiles are loaded, so no third-party map requests. Stations are gold rings.</p>
           </div>
         ) : null}

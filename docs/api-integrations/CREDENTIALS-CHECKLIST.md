@@ -1,0 +1,35 @@
+# Credentials checklist
+
+All keys go in the server's environment (`.env` locally, the host's secret store in production). Never put a key in the web app, the mobile app, a commit or a chat message. `.env` is ignored by Git. `/api/v1/providers` never returns key names or values.
+
+## Needed for Phase 1 live data
+
+| Variable | Provider | How to get it | Cost | Status |
+| --- | --- | --- | --- | --- |
+| `TFNSW_API_KEY` | Transport for NSW Open Data | Register at opendata.transport.nsw.gov.au, create an application, create a key, subscribe to Car Park, Live Traffic hazards and GTFS-Realtime | Free (60,000 requests/day per key) | ☐ Not yet provided |
+| `NSW_FUELCHECK_API_KEY`, `NSW_FUELCHECK_API_SECRET` | NSW FuelCheck via API.NSW | Register at api.nsw.gov.au, subscribe to the Fuel API (product 22) on the free plan | Free (2,500 calls/month) | ☐ Not yet provided |
+| None | City of Melbourne parking sensors | Open data, no registration | Free | ☐ Just set `ENABLE_MELBOURNE_PARKING_SENSORS=true` |
+
+## Needed to run the service
+
+| Variable | Purpose | Notes |
+| --- | --- | --- |
+| `DATABASE_URL` | PostgreSQL 16 with PostGIS | Supabase Pro or any managed Postgres with PostGIS. Without it, data is held in memory. |
+| `ADMIN_API_TOKEN` | Protects `/api/v1/admin/*` | At least 24 random characters. Required in production; admin endpoints return 503 when it is unset. |
+| `CORS_ORIGINS` | Which web origins may call the API | Set to the real web address in production. |
+
+## Later phases
+
+| Variable(s) | Provider | Phase | Before you get it |
+| --- | --- | --- | --- |
+| `TOMTOM_API_KEY` | TomTom traffic, routing, tiles | 3 | Approve a monthly budget, then set `ENABLE_PAID_APIS=true`, `MONTHLY_API_BUDGET_AUD` and `ENABLE_TOMTOM_TRAFFIC=true` |
+| `MAPTILER_API_KEY` or a TomTom map style | Basemap tiles | 3 | Choose a provider; set `VITE_BASEMAP_STYLE_URL` to its style. A browser-visible key must be domain-restricted at the provider. |
+| `VIC_TRANSPORT_API_KEY`, `WA_TRANSPORT_API_KEY`, `SA_TRANSPORT_API_KEY`, `ACT_TRANSPORT_API_KEY` | State transport data | 4 | Adapters not built yet |
+| `VIC_FUEL_API_KEY`, `QLD_FUEL_API_KEY`, `SA_FUEL_API_KEY`, `NT_FUEL_API_KEY` | State fuel data | 4 | Adapters not built yet; confirm entitlement |
+| `PARKOPEDIA_API_KEY`, `WILSON_PARKING_API_KEY`, `SECURE_PARKING_API_KEY`, `CARE_PARK_API_KEY` | Private car parks | 5 | Signed data agreement first (see the [commercial agreements checklist](../legal/COMMERCIAL-AGREEMENTS.md)) |
+| `PLANET_API_KEY`, `SATELLITE_PROVIDER_API_KEY` | Satellite imagery | 6 | Quote and written approval per order |
+| `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` | Accounts | Later | Not used by Phase 1 code. The service role key must never leave the server. |
+
+## Android signing
+
+The existing Android app (Codex v0.1.0, package `dev.moveau.integration`) was signed with a key kept outside the repository, on the original Windows PC (`..\moveau-signing`). Every future Android release **must be signed with that same key**, or phones that installed 0.1.0 cannot upgrade. Back it up somewhere safe. See the [mobile plan](../mobile/MOBILE-PLAN.md).

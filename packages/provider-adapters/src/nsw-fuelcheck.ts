@@ -36,7 +36,7 @@ export const fuelcheckDescriptor: ProviderDescriptor = {
   refreshSeconds: null,
   quota: { limit: 2_500, period: 'month', sharedAcrossEndpoints: true, source: 'https://api.nsw.gov.au/Product/Index/22', verifiedOn: '2026-12-07' },
   verification: 'UNVERIFIED',
-  notes: 'Free tier is 2,500 calls a month, so the worker loads all prices once a day and then polls "new prices" about every 20-25 minutes. Paths and field names must be confirmed against the Postman collection.',
+  notes: 'Free tier is 2,500 calls a month, so the worker loads all prices once a day and then polls "new prices" about every 30 minutes (about 1,500 calls a month). Paths and field names must be confirmed against the Postman collection.',
 };
 
 /** FuelCheck "lastupdated" is "dd/MM/yyyy HH:mm:ss" in NSW local time. */
