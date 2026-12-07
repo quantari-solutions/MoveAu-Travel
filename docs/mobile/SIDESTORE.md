@@ -8,7 +8,7 @@
 https://github.com/quantari-solutions/MoveAu-Travel/releases/download/sideload/source.json
 ```
 
-**Status:** builds have been published since 7 December 2026: 0.2.1 first, then 0.2.2 (the fix for screens scrolling sideways). Each published .ipa was checked against the source (checksum, size, version, build number, bundle ID and permissions). The app has been installed on an iPhone through SideStore and a demo trip tried by voice, which led to the natural-voice and "Did you mean" changes in the next build.
+**Status:** builds have been published since 7 December 2026: 0.2.1 first, 0.2.2 (the fix for screens scrolling sideways), then 0.2.3 (natural voice, live understanding while you speak, and "Did you mean" choices). Each published .ipa was checked against the source (checksum, size, version, build number, bundle ID and permissions). The app has been installed on an iPhone through SideStore and a demo trip tried by voice, which led to the natural-voice and "Did you mean" changes in 0.2.3.
 
 These are **test builds on demonstration data**. Nothing in them is live, so don't use them for travel decisions. They are not the App Store release (see the [release guide](APP-STORE-RELEASE.md)).
 
