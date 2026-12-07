@@ -549,6 +549,8 @@ select:focus {
 }
 .list {
   display: grid;
+  /* minmax(0, 1fr), not the implicit auto column: an auto column grows to fit the widest row and pushes the screen sideways. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
 }
 .row {
@@ -571,11 +573,15 @@ button.row:hover {
   min-width: 0;
   flex: 1;
 }
+/* Up to two lines, then an ellipsis: a phone shows the whole of most titles, and a long one can never widen the screen. */
 .row-title {
   font-weight: 600;
-  white-space: nowrap;
   overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
 }
 .kpis {
   display: grid;
@@ -635,6 +641,22 @@ th {
 .table-wrap {
   overflow-x: auto;
 }
+/* Phone tables fit the screen: tighter cells and wrapping tags instead of a sideways scroll. */
+@media (max-width: 480px) {
+  .table-wrap table {
+    font-size: 13px;
+  }
+  .table-wrap th,
+  .table-wrap td {
+    padding: 7px 4px;
+    overflow-wrap: anywhere;
+  }
+  .table-wrap td .tag {
+    white-space: normal;
+    font-size: 11px;
+    padding: 2px 6px;
+  }
+}
 .form-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
@@ -655,19 +677,19 @@ label.field {
   border: 1px solid var(--border-accent);
   background: var(--bg-alt);
   gap: 2px;
-  overflow-x: auto;
-  scrollbar-width: none;
 }
-.segmented::-webkit-scrollbar {
-  display: none;
-}
+/* Every option stays in view: options share the width and a long label wraps, as in iOS.
+   A segmented control that scrolls sideways hides options behind a swipe nobody finds. */
 .segmented button {
-  flex: 1 0 auto;
+  flex: 1 1 0;
+  min-width: 0;
   min-height: 34px;
-  padding: 6px 12px;
+  padding: 6px 10px;
   border-radius: 9999px;
   font-size: 13px;
-  white-space: nowrap;
+  line-height: 1.2;
+  text-align: center;
+  overflow-wrap: anywhere;
   color: var(--text-muted);
 }
 .segmented button[aria-pressed='true'] {
@@ -1044,7 +1066,9 @@ img {
   grid-area: main;
   position: relative;
   min-height: 0;
-  overflow: auto;
+  /* Screens scroll up and down only. Sideways panning is never wanted on a phone screen, so nothing too wide can make the page drift. */
+  overflow-x: hidden;
+  overflow-y: auto;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
 }
@@ -1272,6 +1296,7 @@ button.row:active {
 }
 .group {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   min-width: 0;
 }
