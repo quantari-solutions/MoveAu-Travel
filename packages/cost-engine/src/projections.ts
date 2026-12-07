@@ -19,12 +19,17 @@ export interface UsageProfile {
   apiEgressMbPerSession: number;
   /** Share of users who create an account (Supabase auth MAU). */
   accountShare: number;
+  /** Ask MoveAU requests per session that go to Claude (only when it is switched on). */
+  assistantQueriesPerSession: number;
 }
 
+/** Planning assumptions for one Ask MoveAU request to Claude, from the prompt MoveAU sends. Replace with measured usage. */
+export const ASSISTANT_TOKENS_PER_QUERY = { input: 1_500, output: 400 } as const;
+
 export const USAGE_PROFILES: UsageProfile[] = [
-  { name: 'light', sessionsPerUserPerMonth: 4, mapTilesPerSession: 25, trafficLayerShare: 0.2, trafficTilesPerTrafficSession: 20, searchesPerSession: 1, geocodesPerSession: 0.2, routesPerSession: 0.3, apiEgressMbPerSession: 0.4, accountShare: 0.2 },
-  { name: 'typical', sessionsPerUserPerMonth: 12, mapTilesPerSession: 40, trafficLayerShare: 0.4, trafficTilesPerTrafficSession: 30, searchesPerSession: 2, geocodesPerSession: 0.5, routesPerSession: 1, apiEgressMbPerSession: 0.8, accountShare: 0.35 },
-  { name: 'heavy', sessionsPerUserPerMonth: 40, mapTilesPerSession: 60, trafficLayerShare: 0.7, trafficTilesPerTrafficSession: 40, searchesPerSession: 3, geocodesPerSession: 1, routesPerSession: 2, apiEgressMbPerSession: 1.5, accountShare: 0.5 },
+  { name: 'light', sessionsPerUserPerMonth: 4, mapTilesPerSession: 25, trafficLayerShare: 0.2, trafficTilesPerTrafficSession: 20, searchesPerSession: 1, geocodesPerSession: 0.2, routesPerSession: 0.3, apiEgressMbPerSession: 0.4, accountShare: 0.2, assistantQueriesPerSession: 0.2 },
+  { name: 'typical', sessionsPerUserPerMonth: 12, mapTilesPerSession: 40, trafficLayerShare: 0.4, trafficTilesPerTrafficSession: 30, searchesPerSession: 2, geocodesPerSession: 0.5, routesPerSession: 1, apiEgressMbPerSession: 0.8, accountShare: 0.35, assistantQueriesPerSession: 0.5 },
+  { name: 'heavy', sessionsPerUserPerMonth: 40, mapTilesPerSession: 60, trafficLayerShare: 0.7, trafficTilesPerTrafficSession: 40, searchesPerSession: 3, geocodesPerSession: 1, routesPerSession: 2, apiEgressMbPerSession: 1.5, accountShare: 0.5, assistantQueriesPerSession: 1 },
 ];
 
 export const MAU_LEVELS = [100, 1_000, 10_000, 50_000, 100_000, 1_000_000] as const;
@@ -61,6 +66,8 @@ export function projectMonthlyCost(monthlyActiveUsers: number, profile: UsagePro
     ['tomtom-routing', Math.round(sessions * profile.routesPerSession)],
     ['supabase-pro', Math.round(monthlyActiveUsers * profile.accountShare)],
     ['supabase-egress', Math.round((sessions * profile.apiEgressMbPerSession) / 1024)],
+    ['anthropic-claude-opus-5-5-input', Math.round(sessions * profile.assistantQueriesPerSession * ASSISTANT_TOKENS_PER_QUERY.input)],
+    ['anthropic-claude-opus-5-5-output', Math.round(sessions * profile.assistantQueriesPerSession * ASSISTANT_TOKENS_PER_QUERY.output)],
   ];
   const lines = usage.map(([sku, units]) => {
     const schedule = findSchedule(sku);
@@ -90,6 +97,7 @@ export function projectMonthlyCost(monthlyActiveUsers: number, profile: UsagePro
       `Traffic layer on in ${Math.round(profile.trafficLayerShare * 100)}% of sessions at ${profile.trafficTilesPerTrafficSession} tiles each.`,
       `${profile.searchesPerSession} searches, ${profile.geocodesPerSession} geocodes and ${profile.routesPerSession} routes per session.`,
       `${Math.round(profile.accountShare * 100)}% of users sign in (Supabase auth MAU).`,
+      `Ask MoveAU with Claude switched on (it is off by default; the built-in parser costs nothing): ${profile.assistantQueriesPerSession} requests per session, about ${ASSISTANT_TOKENS_PER_QUERY.input} input and ${ASSISTANT_TOKENS_PER_QUERY.output} output tokens each on Claude Opus 5.5.`,
       'Government feeds are polled centrally, so their cost does not grow with users.',
       'Excludes hosting compute beyond the Supabase Pro credit, monitoring, push, SMS, domains and tax.',
     ],

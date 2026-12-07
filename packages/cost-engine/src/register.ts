@@ -108,6 +108,27 @@ export const PRICING_REGISTER: PriceSchedule[] = [
     baseFee: '0', perUnits: 1, tiers: [], quotationRequired: true, sourceUrl: 'Commercial agreement required', verifiedOn: null,
     notes: 'No public developer API or price confirmed. Commercial quotation required.',
   })),
+  ...([
+    ['opus-5-5', 'Claude Opus 5.5', '4', '20', 'Default model for Ask MoveAU.'],
+    ['sonnet-5-5', 'Claude Sonnet 5.5', '2', '10', 'Set AI_ASSISTANT_MODEL=claude-sonnet-5-5 to use it.'],
+    ['haiku-5-5', 'Claude Haiku 5.5', '0.10', '0.50', 'Prices for prompts up to 100,000 tokens (Ask MoveAU prompts are about 1,500). Set AI_ASSISTANT_MODEL=claude-haiku-5-5 to use it.'],
+  ] as const).flatMap(([id, name, input, output, note]) => [
+    {
+      sku: `anthropic-claude-${id}-input`, vendor: 'Anthropic', billingUnit: 'input token', currency: 'USD' as const, period: 'month' as const, baseFee: '0', perUnits: 1_000_000,
+      tiers: [{ upTo: null, unitPrice: input }], quotationRequired: false, sourceUrl: 'https://platform.claude.com/docs/en/about-claude/pricing', verifiedOn: '2026-12-07',
+      notes: `${name} base input, US$${input} per million tokens. ${note} US-only inference (inference_geo) costs 1.1x; MoveAU does not set it.`,
+    },
+    {
+      sku: `anthropic-claude-${id}-output`, vendor: 'Anthropic', billingUnit: 'output token (includes thinking)', currency: 'USD' as const, period: 'month' as const, baseFee: '0', perUnits: 1_000_000,
+      tiers: [{ upTo: null, unitPrice: output }], quotationRequired: false, sourceUrl: 'https://platform.claude.com/docs/en/about-claude/pricing', verifiedOn: '2026-12-07',
+      notes: `${name} output, US$${output} per million tokens. Thinking tokens are billed as output.`,
+    },
+  ]),
+  {
+    sku: 'anthropic-assistant-request', vendor: 'Anthropic', billingUnit: 'Ask MoveAU request (count only)', currency: 'USD', period: 'month', baseFee: '0', perUnits: 1,
+    tiers: [{ upTo: null, unitPrice: '0' }], quotationRequired: false, sourceUrl: 'https://platform.claude.com/docs/en/about-claude/pricing', verifiedOn: '2026-12-07',
+    notes: 'Counts Claude requests for the AI_ASSISTANT_MONTHLY_REQUEST_LIMIT cap. The cost is in the token rows, not here.',
+  },
   {
     sku: 'planet-satellite-tasking', vendor: 'Planet', billingUnit: 'scene', currency: 'USD', period: 'once', baseFee: '0', perUnits: 1,
     tiers: [], quotationRequired: true, sourceUrl: 'https://www.planet.com/pricing/satellite-tasking/', verifiedOn: null,

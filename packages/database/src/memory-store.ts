@@ -208,10 +208,11 @@ export class MemoryStore implements DataStore {
     return [...this.healthById.values()].map(copy);
   }
 
-  async recordUsage(providerId: string, sku: string, date: string, ok: boolean): Promise<void> {
+  async recordUsage(providerId: string, sku: string, date: string, ok: boolean, units = 1): Promise<void> {
+    if (!Number.isInteger(units) || units < 0) throw new Error('Usage units must be a non-negative integer.');
     const key = `${providerId}|${sku}|${date}`;
     const row = this.usage.get(key) ?? { providerId, sku, date, requests: 0, failed: 0 };
-    row.requests += 1;
+    row.requests += units;
     if (!ok) row.failed += 1;
     this.usage.set(key, row);
   }

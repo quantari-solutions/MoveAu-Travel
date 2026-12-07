@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import cors from '@fastify/cors';
 import rateLimit from '@fastify/rate-limit';
@@ -7,8 +8,10 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import { corsOrigins, type AppConfig } from '@moveau/configuration';
 import type { DataStore } from '@moveau/database';
 import { createAdapters, type ProviderAdapter } from '@moveau/provider-adapters';
+import { createClaudeUnderstander, type Understander } from './assistant-claude';
 import { ApiError, envelope, type AppContext } from './http';
 import { adminRoutes } from './routes/admin';
+import { assistantRoutes } from './routes/assistant';
 import { costRoutes } from './routes/costs';
 import { fuelRoutes } from './routes/fuel';
 import { journeyRoutes } from './routes/journeys';
@@ -29,6 +32,12 @@ export interface ServerOptions {
   /** Built web app to serve at /, when present. */
   webRoot?: string | null;
   rateLimitPerMinute?: number;
+  /**
+   * Claude for Ask MoveAU. Defaults to one built from the configuration
+   * (null without a key); tests pass their own. It is used only when the
+   * configuration also allows it.
+   */
+  assistantUnderstander?: Understander | null;
 }
 
 export async function buildServer(options: ServerOptions): Promise<FastifyInstance> {
@@ -54,7 +63,13 @@ export async function buildServer(options: ServerOptions): Promise<FastifyInstan
   });
 
   await app.register(cors, { origin: corsOrigins(options.config), methods: ['GET', 'POST'], maxAge: 600 });
-  await app.register(rateLimit, { max: options.rateLimitPerMinute ?? 300, timeWindow: '1 minute' });
+  // Ask MoveAU reads other endpoints through inject(); those internal calls carry a per-process token and skip the per-IP limit.
+  const internalToken = randomUUID();
+  await app.register(rateLimit, {
+    max: options.rateLimitPerMinute ?? 300,
+    timeWindow: '1 minute',
+    allowList: (request) => request.headers['x-moveau-internal'] === internalToken,
+  });
   await app.register(swagger, {
     openapi: {
       openapi: '3.1.0',
@@ -102,6 +117,13 @@ export async function buildServer(options: ServerOptions): Promise<FastifyInstan
       journeyRoutes(api, context);
       providerRoutes(api, context);
       costRoutes(api, context);
+      assistantRoutes(api, context, {
+        understander: options.assistantUnderstander === undefined ? createClaudeUnderstander(options.config) : options.assistantUnderstander,
+        call: async (method, path, body) => {
+          const response = await app.inject({ method, url: `/api/v1${path}`, payload: body as object | undefined, headers: { 'x-moveau-internal': internalToken } });
+          return { status: response.statusCode, body: response.json() };
+        },
+      });
       await api.register(async (admin) => adminRoutes(admin, context));
     },
     { prefix: '/api/v1' },

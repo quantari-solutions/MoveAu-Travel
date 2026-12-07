@@ -540,11 +540,12 @@ export class PostgresStore implements DataStore {
     }));
   }
 
-  async recordUsage(providerId: string, sku: string, date: string, ok: boolean): Promise<void> {
+  async recordUsage(providerId: string, sku: string, date: string, ok: boolean, units = 1): Promise<void> {
+    if (!Number.isInteger(units) || units < 0) throw new Error('Usage units must be a non-negative integer.');
     await this.pool.query(
-      `insert into api_usage (provider_id, sku, usage_date, requests, failed) values ($1, $2, $3, 1, $4)
-       on conflict (provider_id, sku, usage_date) do update set requests = api_usage.requests + 1, failed = api_usage.failed + excluded.failed`,
-      [providerId, sku, date, ok ? 0 : 1],
+      `insert into api_usage (provider_id, sku, usage_date, requests, failed) values ($1, $2, $3, $5, $4)
+       on conflict (provider_id, sku, usage_date) do update set requests = api_usage.requests + excluded.requests, failed = api_usage.failed + excluded.failed`,
+      [providerId, sku, date, ok ? 0 : 1, units],
     );
   }
 

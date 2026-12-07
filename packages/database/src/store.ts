@@ -134,7 +134,11 @@ export interface DataStore {
   saveHealth(health: StoredHealth): Promise<void>;
   health(): Promise<StoredHealth[]>;
 
-  recordUsage(providerId: string, sku: string, date: string, ok: boolean): Promise<void>;
+  /**
+   * Adds to a SKU's metered units for the day: one per request, or the token
+   * count for token-billed SKUs. A failed call counts once in `failed`.
+   */
+  recordUsage(providerId: string, sku: string, date: string, ok: boolean, units?: number): Promise<void>;
   usageSince(date: string): Promise<UsageRow[]>;
 
   recordQualityIssue(issue: QualityIssue): Promise<void>;

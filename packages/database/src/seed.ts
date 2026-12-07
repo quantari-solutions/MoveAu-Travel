@@ -7,6 +7,7 @@ import {
   demoParking,
   demoTrafficSegments,
   demoVehicles,
+  AI_ASSISTANT_DESCRIPTOR,
   PLANNED_PROVIDERS,
 } from '@moveau/provider-adapters';
 import type { DataStore, HistoryRow } from './store';
@@ -31,7 +32,7 @@ export interface SeedSummary {
 
 /** Registers every provider descriptor (implemented and planned). Needed before any data row. */
 export async function syncAllProviders(store: DataStore): Promise<number> {
-  const descriptors = [...createAdapters().map((adapter) => adapter.descriptor), ...PLANNED_PROVIDERS];
+  const descriptors = [...createAdapters().map((adapter) => adapter.descriptor), AI_ASSISTANT_DESCRIPTOR, ...PLANNED_PROVIDERS];
   await store.syncProviders(descriptors);
   return descriptors.length;
 }

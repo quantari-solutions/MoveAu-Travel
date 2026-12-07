@@ -101,6 +101,18 @@ export const envSchema = z.object({
   PLANET_API_KEY: optionalSecret,
   SATELLITE_PROVIDER_API_KEY: optionalSecret,
 
+  /**
+   * Ask MoveAU can use Claude to understand free-text and spoken requests.
+   * Off by default; it also needs ENABLE_PAID_APIS, a budget and the key.
+   * Without it the free built-in parser answers. Claude only reads the
+   * words of the request, never the traveller's location.
+   */
+  ENABLE_AI_ASSISTANT: bool(false),
+  ANTHROPIC_API_KEY: optionalSecret,
+  AI_ASSISTANT_MODEL: z.string().trim().min(1).default('claude-opus-5-5'),
+  /** App-side cap on Claude requests per calendar month (UTC). 0 stops them. */
+  AI_ASSISTANT_MONTHLY_REQUEST_LIMIT: nonNegativeInt(1000),
+
   ENABLE_PRIVATE_PARKING: bool(false),
   ENABLE_SATELLITE_TASKING: bool(false),
   ENABLE_PAID_APIS: bool(false),

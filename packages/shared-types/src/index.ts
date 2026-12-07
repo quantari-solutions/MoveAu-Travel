@@ -364,6 +364,8 @@ export const CAPABILITIES = [
   'maps.geocoding',
   'imagery.basemap',
   'imagery.tasking',
+  /** Understanding a traveller's typed or spoken request. Reads words only, never data. */
+  'ai.language',
 ] as const;
 export type Capability = (typeof CAPABILITIES)[number];
 

@@ -182,6 +182,11 @@ for (const harness of harnesses) {
       await store.recordUsage('tfnsw-carpark', 'tfnsw-open-data', '2026-12-07', false);
       await store.recordUsage('tfnsw-carpark', 'tfnsw-open-data', '2026-12-06', true);
       expect(await store.usageSince('2026-12-07')).toEqual([{ providerId: 'tfnsw-carpark', sku: 'tfnsw-open-data', date: '2026-12-07', requests: 2, failed: 1 }]);
+      // Token-billed SKUs add their token count as units.
+      await store.recordUsage('anthropic-claude', 'anthropic-claude-opus-5-5-input', '2026-12-08', true, 1200);
+      await store.recordUsage('anthropic-claude', 'anthropic-claude-opus-5-5-input', '2026-12-08', true, 800);
+      expect((await store.usageSince('2026-12-08')).find((row) => row.sku === 'anthropic-claude-opus-5-5-input')).toMatchObject({ requests: 2000, failed: 0 });
+      await expect(store.recordUsage('anthropic-claude', 'anthropic-claude-opus-5-5-input', '2026-12-08', true, -1)).rejects.toThrow(/non-negative/);
 
       const issue = { providerId: 'tfnsw-carpark', entity: 'parking_occupancy', entityId: '27', rule: 'OCCUPANCY_EXCEEDS_CAPACITY', detail: 'total 470 > spots 455', quarantined: false, detectedAt: new Date(NOW).toISOString() };
       await store.recordQualityIssue(issue);

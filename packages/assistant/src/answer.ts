@@ -1,0 +1,521 @@
+import type { CostItem, DataState, FuelType, JourneyLeg, LngLat, ParkingFacility, ParkingOccupancy, TrafficIncident, TrafficSegment } from '@moveau/shared-types';
+import type { AssistantIntent, AssistantPriority, AssistantQuery } from './parse';
+import { DEMO_HOME, resolvePlace, type Place } from './places';
+import { describeTime, resolveLocalTime } from './time';
+
+/**
+ * Calls the MoveAU API the way the app does. The assistant reads the same
+ * endpoints as the screens, so it can never say something the app would not show.
+ */
+export type ApiCaller = (method: 'GET' | 'POST', path: string, body?: unknown) => Promise<{ status: number; body: unknown }>;
+
+export interface AssistantDefaults {
+  fuelType: FuelType;
+  litres: number;
+  /** Litres per 100 km. */
+  consumption: number;
+}
+
+export interface AssistantRun {
+  text: string;
+  query: AssistantQuery;
+  engine: 'rules' | 'claude';
+  call: ApiCaller;
+  now: number;
+  dataMode: 'demo' | 'live' | 'mixed';
+  /** The traveller's position, only when they chose to share it. */
+  near: LngLat | null;
+  defaults: AssistantDefaults;
+  notices?: string[];
+}
+
+export type AssistantStatus = 'ANSWERED' | 'NO_RESULTS' | 'NEEDS_PLACE' | 'UNKNOWN_PLACE' | 'NOT_AVAILABLE' | 'NOT_UNDERSTOOD';
+
+export interface AssistantOption {
+  kind: 'parking' | 'fuel' | 'journey' | 'incident';
+  id: string;
+  title: string;
+  detail: string;
+  location: LngLat | null;
+  synthetic: boolean;
+  best: boolean;
+}
+
+export interface AssistantAnswer {
+  query: string;
+  engine: 'rules' | 'claude';
+  status: AssistantStatus;
+  understood: {
+    intent: AssistantIntent;
+    summary: string;
+    place: { name: string; location: LngLat } | null;
+    placeSource: 'named' | 'your_location' | 'demo_home' | null;
+    fuelType: FuelType | null;
+    litres: number | null;
+    priority: AssistantPriority | null;
+    time: string | null;
+  };
+  /** Short and plain, for the screen. */
+  answer: string;
+  /** The same answer written to be read aloud. */
+  speech: string;
+  best: AssistantOption | null;
+  options: AssistantOption[];
+  suggestions: string[];
+  notices: string[];
+}
+
+// ---------------------------------------------------------------------------
+// Response shapes this module reads (a subset of what the API returns).
+// ---------------------------------------------------------------------------
+
+interface ParkingItem {
+  facility: ParkingFacility;
+  occupancy: ParkingOccupancy | null;
+  indicator: { label: string; description: string; almostFull: boolean };
+  distanceMetres: number | null;
+}
+interface RankedStation {
+  stationId: string;
+  name: string;
+  location: LngLat;
+  centsPerLitre: number;
+  detourKm: number;
+  effectiveCostCents: number;
+  savingsVersusNearestCents: number;
+  synthetic?: boolean;
+}
+type Prediction =
+  | { status: 'OK'; expectedAvailable: number; lowerAvailable: number; upperAvailable: number; confidence: 'low' | 'medium' | 'high'; sampleSize: number }
+  | { status: 'INSUFFICIENT_DATA'; message: string };
+interface Journey {
+  id: string;
+  title: string;
+  legs: JourneyLeg[];
+  departAt: number;
+  arriveAt: number;
+  totalMinutes: number;
+  transfers: number;
+  walkingMinutes: number;
+  labels: string[];
+  dataState: DataState;
+  parking: { facilityId: string; availableSpaces: number | null; state: DataState } | null;
+  cost: { items: CostItem[]; totalCents: number | null };
+}
+
+type Fetched<T> = { ok: true; data: T; notices: string[] } | { ok: false; status: number; code: string; message: string };
+
+async function get<T>(run: AssistantRun, path: string): Promise<Fetched<T>> {
+  const response = await run.call('GET', path);
+  const body = response.body as { data?: T; meta?: { notices?: string[] }; error?: { code?: string; message?: string } } | null;
+  if (response.status >= 400 || !body || body.data === undefined) {
+    return { ok: false, status: response.status, code: body?.error?.code ?? 'ERROR', message: body?.error?.message ?? `Request failed (${response.status}).` };
+  }
+  return { ok: true, data: body.data, notices: body.meta?.notices ?? [] };
+}
+
+// ---------------------------------------------------------------------------
+// Wording
+// ---------------------------------------------------------------------------
+
+const FUEL_SPOKEN: Record<FuelType, string> = { U91: 'unleaded 91', E10: 'E10', P95: 'premium 95', P98: 'premium 98', E85: 'E85', DL: 'diesel', PDL: 'premium diesel', LPG: 'LPG' };
+const PRIORITY_WORD: Record<AssistantPriority, string> = { fastest: 'Fastest', cheapest: 'Cheapest', fewest_transfers: 'Fewest changes', least_walking: 'Least walking', best_park_and_ride: 'Best Park&Ride option' };
+const INTENT_WORD: Record<AssistantIntent, string> = { find_parking: 'Parking', cheapest_fuel: 'Fuel', plan_commute: 'Commute', traffic: 'Traffic', unknown: 'Not sure' };
+const SEVERITY_RANK: Record<TrafficIncident['severity'], number> = { major: 0, moderate: 1, minor: 2, unknown: 3 };
+
+export function money(cents: number | null): string {
+  if (cents === null || !Number.isFinite(cents)) return 'unknown';
+  return `$${(Math.abs(cents) / 100).toFixed(2)}`;
+}
+function distanceText(metres: number | null): string {
+  if (metres === null) return 'distance unknown';
+  return metres < 1000 ? `${Math.max(10, Math.round(metres / 10) * 10)} m` : `${(metres / 1000).toFixed(1)} km`;
+}
+function minutesText(minutes: number): string {
+  const rounded = Math.round(minutes);
+  if (rounded < 60) return `${rounded} min`;
+  const rest = rounded % 60;
+  return rest ? `${Math.floor(rounded / 60)} h ${rest} min` : `${rounded / 60} h`;
+}
+function ago(iso: string | null | undefined, now: number): string {
+  if (!iso) return 'at an unknown time';
+  const minutes = Math.round((now - Date.parse(iso)) / 60_000);
+  if (!Number.isFinite(minutes)) return 'at an unknown time';
+  if (minutes < 1) return 'just now';
+  if (minutes < 60) return `${minutes} min ago`;
+  return `${Math.round(minutes / 60)} h ago`;
+}
+function plural(count: number, word: string): string {
+  return `${count} ${word}${count === 1 ? '' : 's'}`;
+}
+
+/** The screen text, rewritten so a speech engine reads it naturally. */
+export function toSpeech(text: string): string {
+  return text
+    .replace(/\[Demo\]\s*/g, '')
+    .replace(/Park&Ride/g, 'Park and Ride')
+    .replace(/&/g, ' and ')
+    .replace(/\s*[–—]\s*/g, ', ')
+    .replace(/~/g, 'about ')
+    .replace(/(\d) c\/L\b/g, '$1 cents a litre')
+    .replace(/(\d) km\b/g, '$1 kilometres')
+    .replace(/(\d) m\b/g, '$1 metres')
+    .replace(/\b1 min\b/g, '1 minute')
+    .replace(/(\d) min\b/g, '$1 minutes')
+    .replace(/\b1 h\b/g, '1 hour')
+    .replace(/(\d) h\b/g, '$1 hours')
+    .replace(/(\d) L\b/g, '$1 litres')
+    .replace(/\bP(\d)\b/g, 'P $1')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function haversineMetres(a: LngLat, b: LngLat): number {
+  const rad = Math.PI / 180;
+  const h = Math.sin(((b.lat - a.lat) * rad) / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(((b.lng - a.lng) * rad) / 2) ** 2;
+  return 2 * 6_371_008.8 * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+interface Where {
+  /** How the place reads in a sentence: "Tallawong Station", "you". */
+  label: string;
+  name: string;
+  location: LngLat;
+  source: 'named' | 'your_location' | 'demo_home';
+}
+
+function placeLabel(place: Place): string {
+  return place.kind === 'station' ? `${place.name} Station` : place.name;
+}
+
+type Outcome = Pick<AssistantAnswer, 'status' | 'answer' | 'best' | 'options'> & { notices?: string[]; suggestions?: string[] };
+
+// ---------------------------------------------------------------------------
+// Parking
+// ---------------------------------------------------------------------------
+
+function parkingDetail(item: ParkingItem, now: number): string {
+  const prices = item.facility.prices;
+  const price = prices.confirmedFree ? 'Free' : prices.dailyMaxCents !== null ? `Up to ${money(prices.dailyMaxCents)} a day` : null;
+  const reported = item.occupancy?.state === 'CONFIRMED_AVAILABLE' || item.occupancy?.state === 'CONFIRMED_OCCUPIED' ? ` (${ago(item.occupancy.source.observedAt, now)})` : '';
+  return [distanceText(item.distanceMetres), `${item.indicator.description.replace(/\.$/, '')}${reported}`, price].filter(Boolean).join(' · ');
+}
+
+function parkingOption(item: ParkingItem, now: number, best: boolean): AssistantOption {
+  return { kind: 'parking', id: item.facility.id, title: item.facility.name, detail: parkingDetail(item, now), location: item.facility.location, synthetic: item.facility.source.synthetic, best };
+}
+
+function hasLiveSpaces(item: ParkingItem): boolean {
+  return item.occupancy?.state === 'CONFIRMED_AVAILABLE' && (item.occupancy.available ?? 0) > 0;
+}
+function stateWords(item: ParkingItem): string {
+  if (item.occupancy?.state === 'CONFIRMED_OCCUPIED' || (item.occupancy?.state === 'CONFIRMED_AVAILABLE' && item.occupancy.available === 0)) return 'reported full';
+  if (item.indicator.almostFull) return 'almost full';
+  return 'without a live count';
+}
+
+async function answerParking(run: AssistantRun, where: Where): Promise<Outcome> {
+  const categories = run.query.parkAndRideOnly ? '&categories=park_and_ride' : '';
+  const notices: string[] = [];
+  let items: ParkingItem[] = [];
+  for (const radius of [3000, 12000]) {
+    const result = await get<ParkingItem[]>(run, `/parking/nearby?lng=${where.location.lng}&lat=${where.location.lat}&radius=${radius}&limit=40${categories}`);
+    if (!result.ok) return failed(result);
+    items = result.data;
+    notices.push(...result.notices);
+    if (items.length) break;
+  }
+  if (!items.length) {
+    return { status: 'NO_RESULTS', answer: `I can't find any ${run.query.parkAndRideOnly ? 'Park&Ride ' : ''}car parks within 12 km of ${where.label}. MoveAU only knows car parks from connected providers.`, best: null, options: [], notices };
+  }
+
+  if (run.query.time) {
+    const { at, rolled } = resolveLocalTime(run.query.time, run.now);
+    const when = describeTime(at, run.now);
+    const candidates = items.filter((item) => item.facility.totalSpaces !== null).slice(0, 6);
+    const predicted = await Promise.all(
+      candidates.map(async (item) => {
+        const result = await get<{ prediction: Prediction }>(run, `/parking/facilities/${encodeURIComponent(item.facility.id)}/prediction?arriveAt=${encodeURIComponent(new Date(at).toISOString())}`);
+        if (result.ok) notices.push(...result.notices);
+        return { item, prediction: result.ok ? result.data.prediction : null };
+      }),
+    );
+    const usable = predicted.filter((entry): entry is { item: ParkingItem; prediction: Extract<Prediction, { status: 'OK' }> } => entry.prediction?.status === 'OK');
+    if (rolled) notices.push(`That time has passed today, so this is for ${when}.`);
+    if (!usable.length) {
+      return {
+        status: 'NO_RESULTS',
+        answer: `I can't estimate spaces for ${when}: there isn't enough recorded history for the car parks near ${where.label} yet. Here is what they report now.`,
+        best: null,
+        options: items.slice(0, 5).map((item) => parkingOption(item, run.now, false)),
+        notices,
+      };
+    }
+    const roomy = usable.filter((entry) => entry.prediction.expectedAvailable >= 10);
+    const byMostSpaces = (a: (typeof usable)[number], b: (typeof usable)[number]) => b.prediction.expectedAvailable - a.prediction.expectedAvailable;
+    // Car parks within 500 m of the closest roomy one count as equally close; take the one expected to have most room.
+    const closeBy = roomy.filter((entry) => (entry.item.distanceMetres ?? 0) <= (roomy[0]?.item.distanceMetres ?? 0) + 500);
+    const chosen = [...closeBy].sort(byMostSpaces)[0] ?? [...usable].sort(byMostSpaces)[0]!;
+    const p = chosen.prediction;
+    const liveNow = hasLiveSpaces(chosen.item) ? ` Right now it reports ${chosen.item.occupancy!.available} free.` : '';
+    const tight = roomy.length ? '' : ' Every car park nearby is expected to be nearly full, so allow time to look elsewhere.';
+    const answer = `For ${when}, your best bet is ${chosen.item.facility.name}, ${distanceText(chosen.item.distanceMetres)} from ${where.label}. Expect about ${p.expectedAvailable} free spaces (likely ${p.lowerAvailable} to ${p.upperAvailable}). This is a ${p.confidence}-confidence estimate from past days, not a live count.${liveNow}${tight}`;
+    const others = usable.filter((entry) => entry !== chosen).map((entry) => ({
+      ...parkingOption(entry.item, run.now, false),
+      detail: `${distanceText(entry.item.distanceMetres)} · about ${entry.prediction.expectedAvailable} expected free at ${when} (estimate)`,
+    }));
+    const best = { ...parkingOption(chosen.item, run.now, true), detail: `${distanceText(chosen.item.distanceMetres)} · about ${p.expectedAvailable} expected free at ${when} (estimate)` };
+    return { status: 'ANSWERED', answer, best, options: [best, ...others].slice(0, 5), notices };
+  }
+
+  const live = items.filter(hasLiveSpaces);
+  const nearest = items[0]!;
+  if (!live.length) {
+    const fullCount = items.filter((item) => stateWords(item) === 'reported full').length;
+    const answer = `None of the car parks near ${where.label} reports free spaces right now.${fullCount ? ` ${plural(fullCount, 'car park')} ${fullCount === 1 ? 'is' : 'are'} reported full.` : ''} The closest is ${nearest.facility.name}, ${distanceText(nearest.distanceMetres)} away, ${stateWords(nearest)}.`;
+    const best = parkingOption(nearest, run.now, true);
+    return { status: 'ANSWERED', answer, best, options: [best, ...items.slice(1, 5).map((item) => parkingOption(item, run.now, false))], notices };
+  }
+  const firstLive = live[0]!;
+  const roomyLive = live.filter((item) => !item.indicator.almostFull && (item.distanceMetres ?? 0) <= (firstLive.distanceMetres ?? 0) + 1500);
+  const mostSpaces = (a: ParkingItem, b: ParkingItem) => (b.occupancy?.available ?? 0) - (a.occupancy?.available ?? 0);
+  const chosen = [...roomyLive.filter((item) => (item.distanceMetres ?? 0) <= (roomyLive[0]?.distanceMetres ?? 0) + 500)].sort(mostSpaces)[0] ?? firstLive;
+  const occupancy = chosen.occupancy!;
+  let answer = `Best option: ${chosen.facility.name}, ${distanceText(chosen.distanceMetres)} from ${where.label}, with ${occupancy.approximate ? 'about ' : ''}${occupancy.available} spaces free (reported ${ago(occupancy.source.observedAt, run.now)}).`;
+  if (chosen !== nearest) answer += ` The closer ${nearest.facility.name} is ${stateWords(nearest)}.`;
+  const best = parkingOption(chosen, run.now, true);
+  const rest = items.filter((item) => item !== chosen).slice(0, 4).map((item) => parkingOption(item, run.now, false));
+  return { status: 'ANSWERED', answer, best, options: [best, ...rest], notices };
+}
+
+// ---------------------------------------------------------------------------
+// Fuel
+// ---------------------------------------------------------------------------
+
+async function answerFuel(run: AssistantRun, where: Where): Promise<Outcome> {
+  const fuelType = run.query.fuelType ?? run.defaults.fuelType;
+  const litres = run.query.litres ?? run.defaults.litres;
+  const notices: string[] = [];
+  if (run.query.fuelType === null) notices.push(`Using your saved fuel type, ${FUEL_SPOKEN[fuelType]}.`);
+  let stations: RankedStation[] = [];
+  let radiusKm = 10;
+  for (const radius of [10_000, 25_000]) {
+    const result = await get<{ stations: RankedStation[] }>(run, `/fuel/cheapest?lng=${where.location.lng}&lat=${where.location.lat}&radius=${radius}&fuelType=${fuelType}&litres=${litres}&consumption=${run.defaults.consumption}&limit=30`);
+    if (!result.ok) return failed(result);
+    stations = result.data.stations;
+    notices.push(...result.notices);
+    radiusKm = radius / 1000;
+    if (stations.length) break;
+  }
+  if (!stations.length) {
+    return { status: 'NO_RESULTS', answer: `No current ${FUEL_SPOKEN[fuelType]} prices are reported within 25 km of ${where.label}.`, best: null, options: [], notices };
+  }
+  const option = (station: RankedStation, best: boolean): AssistantOption => ({
+    kind: 'fuel', id: station.stationId, title: station.name, location: station.location, synthetic: station.synthetic ?? false, best,
+    detail: `${station.centsPerLitre.toFixed(1)} c/L · ${money(station.effectiveCostCents)} for ${litres} L with the detour · ${station.detourKm} km round trip`,
+  });
+  const cheapest = stations[0]!;
+  const nearest = [...stations].sort((a, b) => a.detourKm - b.detourKm)[0]!;
+  let answer = `Cheapest ${FUEL_SPOKEN[fuelType]} within ${radiusKm} km of ${where.label}, counting the detour: ${cheapest.name} at ${cheapest.centsPerLitre.toFixed(1)} c/L. Filling ${litres} L comes to about ${money(cheapest.effectiveCostCents)}, including the fuel used on the ${cheapest.detourKm} km round trip.`;
+  answer += cheapest.stationId === nearest.stationId ? ' It is also the nearest station.' : cheapest.savingsVersusNearestCents > 0 ? ` That is ${money(cheapest.savingsVersusNearestCents)} less than the nearest station, ${nearest.name}.` : '';
+  const best = option(cheapest, true);
+  return { status: 'ANSWERED', answer, best, options: [best, ...stations.slice(1, 5).map((station) => option(station, false))], notices };
+}
+
+// ---------------------------------------------------------------------------
+// Commute
+// ---------------------------------------------------------------------------
+
+const COMMUTE_PLACES = new Set(['Martin Place', 'Rouse Hill']);
+
+function journeyDetail(journey: Journey): string {
+  const changes = journey.transfers === 0 ? 'no changes' : plural(journey.transfers, 'change');
+  return `${minutesText(journey.totalMinutes)} · ${journey.cost.totalCents === null ? 'cost unknown' : money(journey.cost.totalCents)} one way · ${changes} · ${minutesText(journey.walkingMinutes)} walking`;
+}
+
+async function answerCommute(run: AssistantRun, named: Place | null): Promise<Outcome> {
+  if (run.dataMode === 'live') {
+    return { status: 'NOT_AVAILABLE', answer: "Trip planning isn't connected yet. It needs the Transport for NSW Trip Planner, planned for the next phase.", best: null, options: [] };
+  }
+  if (named && !COMMUTE_PLACES.has(named.name)) {
+    return {
+      status: 'NOT_AVAILABLE',
+      answer: `I can only compare the demo commute from Rouse Hill to Martin Place. Planning a trip to ${placeLabel(named)} needs the Transport for NSW Trip Planner, which isn't connected yet.`,
+      best: null, options: [], suggestions: ['Fastest way to Martin Place', 'Cheapest way to the city'],
+    };
+  }
+  const priority = run.query.priority ?? 'fastest';
+  const notices: string[] = [];
+  let arriveBy: number | null = null;
+  if (run.query.time) {
+    const resolved = resolveLocalTime(run.query.time, run.now);
+    arriveBy = resolved.at;
+    if (resolved.rolled) notices.push(`That time has passed today, so this is for ${describeTime(arriveBy, run.now)}.`);
+  }
+  const result = await get<{ journeys: Journey[]; excluded: Array<{ id: string; reason: string }>; synthetic?: boolean }>(
+    run, `/journeys/demo-commute?sortBy=${priority}${arriveBy !== null ? `&arriveBy=${encodeURIComponent(new Date(arriveBy).toISOString())}` : ''}`,
+  );
+  if (!result.ok) return failed(result);
+  notices.push(...result.notices);
+  const synthetic = result.data.synthetic ?? false;
+  const journeys = result.data.journeys;
+  if (!journeys.length) {
+    let earliest = '';
+    if (arriveBy !== null) {
+      const any = await get<{ journeys: Journey[] }>(run, '/journeys/demo-commute?sortBy=fastest');
+      const first = any.ok ? any.data.journeys[0] : undefined;
+      if (first) earliest = ` The earliest arrival is ${describeTime(first.arriveAt, run.now)}, by ${first.title}.`;
+    }
+    return { status: 'NO_RESULTS', answer: `None of the commute options gets you to Martin Place${arriveBy !== null ? ` by ${describeTime(arriveBy, run.now)}` : ''}.${earliest}`, best: null, options: [], notices };
+  }
+  const option = (journey: Journey, best: boolean): AssistantOption => ({ kind: 'journey', id: journey.id, title: journey.title, detail: journeyDetail(journey), location: null, synthetic, best });
+  const chosen = journeys.find((journey) => journey.labels.includes(priority)) ?? journeys[0]!;
+  const cost = chosen.cost.totalCents === null ? 'cost unknown' : `${money(chosen.cost.totalCents)} one way`;
+  let answer = `${PRIORITY_WORD[priority]} from Rouse Hill to Martin Place: ${chosen.title}, ${minutesText(chosen.totalMinutes)}, ${cost}.`;
+  if (arriveBy !== null) answer += ` Leave at ${describeTime(chosen.departAt, run.now)} to arrive by ${describeTime(chosen.arriveAt, run.now)}.`;
+  if (chosen.parking) {
+    answer += chosen.parking.availableSpaces !== null ? ` The Park&Ride reports ${chosen.parking.availableSpaces} spaces free.` : ' Park&Ride availability is unknown right now.';
+  }
+  const contrast: AssistantPriority = priority === 'cheapest' ? 'fastest' : 'cheapest';
+  const other = journeys.find((journey) => journey.labels.includes(contrast));
+  if (other && other.id !== chosen.id) {
+    answer += ` ${PRIORITY_WORD[contrast]} is ${other.title}: ${minutesText(other.totalMinutes)}, ${other.cost.totalCents === null ? 'cost unknown' : money(other.cost.totalCents)}.`;
+  }
+  const best = option(chosen, true);
+  return { status: 'ANSWERED', answer, best, options: [best, ...journeys.filter((journey) => journey !== chosen).slice(0, 4).map((journey) => option(journey, false))], notices };
+}
+
+// ---------------------------------------------------------------------------
+// Traffic
+// ---------------------------------------------------------------------------
+
+async function answerTraffic(run: AssistantRun, where: Where | null): Promise<Outcome> {
+  const [incidents, flow] = await Promise.all([get<TrafficIncident[]>(run, '/traffic/incidents'), get<{ segments: TrafficSegment[] }>(run, '/traffic/flow')]);
+  if (!incidents.ok) return failed(incidents);
+  const notices = [...incidents.notices, 'Only incidents reported by connected providers are listed. A short list does not guarantee clear roads.'];
+  const radius = 10_000;
+  const distance = (point: LngLat) => (where ? haversineMetres(where.location, point) : null);
+  const nearby = incidents.data
+    .map((incident) => ({ incident, metres: distance(incident.location) }))
+    .filter((entry) => entry.metres === null || entry.metres <= radius)
+    .sort((a, b) => Number(b.incident.isClosure) - Number(a.incident.isClosure) || SEVERITY_RANK[a.incident.severity] - SEVERITY_RANK[b.incident.severity] || (a.metres ?? 0) - (b.metres ?? 0));
+  const within = where ? `within 10 km of ${where.label}` : 'in the area MoveAU covers';
+  const slow = flow.ok
+    ? [...new Set(flow.data.segments.filter((segment) => (segment.level === 'HEAVY' || segment.level === 'SEVERE') && (!where || segment.geometry.some((point) => haversineMetres(where.location, point) <= radius))).map((segment) => segment.roadName))]
+    : [];
+  const slowText = slow.length ? ` Heavy traffic is reported on ${slow.join(' and ')}.` : '';
+  if (!nearby.length) {
+    return { status: 'ANSWERED', answer: `No incidents are reported ${within}.${slowText}`, best: null, options: [], notices };
+  }
+  const option = ({ incident, metres }: (typeof nearby)[number], best: boolean): AssistantOption => ({
+    kind: 'incident', id: incident.id, title: incident.title, location: incident.location, synthetic: incident.sources.some((source) => source.synthetic), best,
+    detail: [incident.isClosure ? 'Road closed' : `${incident.severity === 'unknown' ? 'Severity unknown' : `${incident.severity[0]!.toUpperCase()}${incident.severity.slice(1)}`}`, incident.roads[0], metres !== null ? `${distanceText(metres)} away` : null].filter(Boolean).join(' · '),
+  });
+  const top = nearby[0]!;
+  const clearance = top.incident.expectedClearanceAt ? ` Expected to clear ${describeTime(Date.parse(top.incident.expectedClearanceAt), run.now)}.` : '';
+  const answer = `${plural(nearby.length, 'incident')} reported ${within}. Most serious: ${top.incident.title}.${top.incident.description ? ` ${top.incident.description}` : ''}${clearance}${slowText}`;
+  const best = option(top, true);
+  return { status: 'ANSWERED', answer, best, options: [best, ...nearby.slice(1, 5).map((entry) => option(entry, false))], notices };
+}
+
+function failed(result: Extract<Fetched<unknown>, { ok: false }>): Outcome {
+  if (result.code === 'NOT_AVAILABLE') return { status: 'NOT_AVAILABLE', answer: result.message, best: null, options: [] };
+  return { status: 'NO_RESULTS', answer: `I couldn't get that from MoveAU just now (${result.message}). Please try again.`, best: null, options: [] };
+}
+
+// ---------------------------------------------------------------------------
+
+const EXAMPLES = ['Where can I park at Tallawong at 8am tomorrow?', 'Cheapest E10 near Castle Hill', 'Fastest way to Martin Place', 'Any traffic near Glenhaven?'];
+
+function suggestionsFor(intent: AssistantIntent, place: string | null): string[] {
+  const at = place ?? 'Tallawong';
+  switch (intent) {
+    case 'find_parking':
+      return [`Parking at ${at} at 8am tomorrow`, `Cheapest fuel near ${at}`, `Traffic near ${at}`];
+    case 'cheapest_fuel':
+      return [`Cheapest diesel near ${at}`, `Parking at ${at}`, `Traffic near ${at}`];
+    case 'plan_commute':
+      return ['Cheapest way to the city', 'Fastest way to Martin Place by 9am', 'Least walking to Martin Place'];
+    case 'traffic':
+      return [`Parking at ${at}`, 'Fastest way to Martin Place', `Cheapest fuel near ${at}`];
+    default:
+      return EXAMPLES;
+  }
+}
+
+function summaryOf(run: AssistantRun, where: Where | null, time: string | null): string {
+  const q = run.query;
+  const parts: string[] = [INTENT_WORD[q.intent]];
+  if (q.intent === 'cheapest_fuel') parts.push(FUEL_SPOKEN[q.fuelType ?? run.defaults.fuelType], `${q.litres ?? run.defaults.litres} L`);
+  if (q.intent === 'plan_commute') parts.push((PRIORITY_WORD[q.priority ?? 'fastest']).toLowerCase());
+  if (q.intent === 'find_parking' && q.parkAndRideOnly) parts.push('Park&Ride only');
+  if (where && q.intent !== 'plan_commute') parts.push(where.source === 'your_location' ? 'near you' : `near ${where.label}${where.source === 'demo_home' ? ' (demo home)' : ''}`);
+  if (time) parts.push(time);
+  return parts.join(' · ');
+}
+
+/**
+ * Answers one request from MoveAU data. Every number in the answer comes
+ * from an API response; when the data is missing the answer says so.
+ */
+export async function runAssistant(run: AssistantRun): Promise<AssistantAnswer> {
+  const q = run.query;
+  const named = q.place ? resolvePlace(q.place) : null;
+  const notices = [...(run.notices ?? [])];
+  let where: Where | null = null;
+  if (named) where = { label: placeLabel(named), name: named.name, location: named.location, source: 'named' };
+  else if (q.place) where = null;
+  else if (run.near) where = { label: 'you', name: 'your location', location: run.near, source: 'your_location' };
+  else if (run.dataMode !== 'live' && (q.intent === 'find_parking' || q.intent === 'cheapest_fuel')) {
+    where = { label: placeLabel(DEMO_HOME), name: DEMO_HOME.name, location: DEMO_HOME.location, source: 'demo_home' };
+    notices.push(`No place was named and your location isn't shared, so I used ${placeLabel(DEMO_HOME)}, the demo home.`);
+  }
+  const timeText = q.time && (q.intent === 'find_parking' || q.intent === 'plan_commute') ? describeTime(resolveLocalTime(q.time, run.now).at, run.now) : null;
+
+  let result: Outcome;
+  if (q.intent === 'unknown') {
+    result = { status: 'NOT_UNDERSTOOD', answer: "Sorry, I didn't catch what you need. I can find parking, the cheapest fuel, compare your commute, or check traffic.", best: null, options: [] };
+  } else if (q.place && !named && q.intent !== 'plan_commute') {
+    result = { status: 'UNKNOWN_PLACE', answer: `I don't know where "${q.place}" is yet. I know the Sydney Metro North West stations, nearby suburbs and a few city centres.`, best: null, options: [] };
+  } else if (q.intent === 'find_parking') {
+    result = where ? await answerParking(run, where) : needsPlace('parking');
+  } else if (q.intent === 'cheapest_fuel') {
+    result = where ? await answerFuel(run, where) : needsPlace('fuel');
+  } else if (q.intent === 'plan_commute') {
+    if (q.place && !named) {
+      result = { status: 'NOT_AVAILABLE', answer: `I can only compare the demo commute from Rouse Hill to Martin Place, and I don't know where "${q.place}" is.`, best: null, options: [] };
+    } else {
+      result = await answerCommute(run, named);
+    }
+  } else {
+    result = await answerTraffic(run, where && where.source !== 'demo_home' ? where : null);
+  }
+
+  const synthetic = result.options.some((option) => option.synthetic);
+  const speech = `${toSpeech(result.answer)}${synthetic ? ' This is demonstration data, not live.' : ''}`;
+  return {
+    query: run.text,
+    engine: run.engine,
+    status: result.status,
+    understood: {
+      intent: q.intent,
+      summary: summaryOf(run, where, timeText),
+      place: where && q.intent !== 'plan_commute' ? { name: where.name, location: where.location } : null,
+      placeSource: q.intent === 'plan_commute' ? null : (where?.source ?? null),
+      fuelType: q.intent === 'cheapest_fuel' ? (q.fuelType ?? run.defaults.fuelType) : null,
+      litres: q.intent === 'cheapest_fuel' ? (q.litres ?? run.defaults.litres) : null,
+      priority: q.intent === 'plan_commute' ? (q.priority ?? 'fastest') : null,
+      time: timeText,
+    },
+    answer: result.answer,
+    speech,
+    best: result.best,
+    options: result.options,
+    suggestions: result.suggestions ?? suggestionsFor(q.intent, named?.name ?? null),
+    notices: [...new Set([...notices, ...(result.notices ?? [])])],
+  };
+}
+
+function needsPlace(what: string): Outcome {
+  return { status: 'NEEDS_PLACE', answer: `Where should I look for ${what}? Name a station or suburb, for example "${what} near Kellyville", or share your location.`, best: null, options: [] };
+}

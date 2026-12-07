@@ -90,7 +90,7 @@ describe('projections', () => {
     const csv = projectionsCsv(allProjections());
     const lines = csv.trim().split('\n');
     expect(lines[0]).toMatch(/^monthly_active_users,profile,/);
-    expect(lines).toHaveLength(1 + 18 * 7);
+    expect(lines).toHaveLength(1 + 18 * 9);
   });
 });
 

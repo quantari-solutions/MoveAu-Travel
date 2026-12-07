@@ -56,6 +56,27 @@ export function createAdapters(): ProviderAdapter[] {
   ];
 }
 
+/**
+ * Claude, used by Ask MoveAU to understand requests. It is not a data
+ * provider: it never supplies parking, fuel, traffic or timetable values.
+ */
+export const AI_ASSISTANT_DESCRIPTOR: ProviderDescriptor = {
+  id: 'anthropic-claude', name: 'Anthropic Claude (Ask MoveAU understanding)', kind: 'commercial', jurisdictions: [...JURISDICTIONS], capabilities: ['ai.language'],
+  credentialEnvVars: ['ANTHROPIC_API_KEY'], enableFlag: 'ENABLE_AI_ASSISTANT', paid: true,
+  docsUrl: 'https://platform.claude.com/docs/en/build-with-claude/structured-outputs', pricingUrl: 'https://platform.claude.com/docs/en/about-claude/pricing',
+  licence: null, attribution: null, refreshSeconds: null, quota: null, verification: 'UNVERIFIED',
+  notes: 'Turns the words of a request into a structured query. Answers are built from MoveAU data, never written by the model. Off by default; the free built-in parser is used instead.',
+};
+
+export function aiAssistantStatus(config: AppConfig): { status: ProviderStatus; reason: string } {
+  if (!config.ENABLE_AI_ASSISTANT) return { status: 'DISABLED', reason: 'ENABLE_AI_ASSISTANT is false. Ask MoveAU uses the free built-in parser.' };
+  if (!config.ANTHROPIC_API_KEY) return { status: 'MISSING_CREDENTIALS', reason: 'ENABLE_AI_ASSISTANT is on but ANTHROPIC_API_KEY is missing.' };
+  if (!config.ENABLE_PAID_APIS) return { status: 'DISABLED', reason: 'ENABLE_PAID_APIS is false.' };
+  if (config.MONTHLY_API_BUDGET_AUD <= 0) return { status: 'DISABLED', reason: 'MONTHLY_API_BUDGET_AUD is 0. A budget must be approved first.' };
+  if (config.AI_ASSISTANT_MONTHLY_REQUEST_LIMIT === 0) return { status: 'DISABLED', reason: 'AI_ASSISTANT_MONTHLY_REQUEST_LIMIT is 0.' };
+  return { status: 'CONNECTED', reason: `Claude (${config.AI_ASSISTANT_MODEL}) is configured. Connection is confirmed on the first successful request.` };
+}
+
 export interface RegistryEntry {
   descriptor: ProviderDescriptor;
   status: ProviderStatus;
@@ -66,6 +87,7 @@ export interface RegistryEntry {
 export function registryEntries(adapters: ProviderAdapter[], config: AppConfig): RegistryEntry[] {
   return [
     ...adapters.map((adapter) => ({ descriptor: adapter.descriptor, ...adapter.configuredStatus(config), implemented: true })),
+    { descriptor: AI_ASSISTANT_DESCRIPTOR, ...aiAssistantStatus(config), implemented: true },
     ...PLANNED_PROVIDERS.map((descriptor) => ({ descriptor, status: 'NOT_IMPLEMENTED' as const, reason: descriptor.notes, implemented: false })),
   ];
 }
@@ -77,7 +99,7 @@ const GROUP_OF: Record<Capability, CoverageGroup | null> = {
   'transport.static': 'transport', 'transport.vehicle_positions': 'transport', 'transport.trip_updates': 'transport', 'transport.alerts': 'transport', 'transport.trip_planner': 'transport',
   'parking.facilities': 'parking', 'parking.occupancy': 'parking', 'parking.street_sensors': 'parking',
   'traffic.incidents': 'traffic', 'traffic.flow': 'traffic', 'traffic.routing': 'traffic', 'fuel.prices': 'fuel',
-  'maps.tiles': null, 'maps.geocoding': null, 'imagery.basemap': null, 'imagery.tasking': null,
+  'maps.tiles': null, 'maps.geocoding': null, 'imagery.basemap': null, 'imagery.tasking': null, 'ai.language': null,
 };
 
 const RANK: Record<CoverageCell['status'], number> = { NONE: 0, PLANNED: 1, BUILT_NOT_ENABLED: 2, DEMO: 3, CONFIGURED: 4, LIVE: 5 };
