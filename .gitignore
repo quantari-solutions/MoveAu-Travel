@@ -7,6 +7,7 @@ coverage/
 *.log
 .DS_Store
 apps/web/dist/
+apps/web/dist-prototype/
 .vite/
 test-results/
 playwright-report/

@@ -17,6 +17,7 @@ const TABS = [
 ] as const;
 type Tab = (typeof TABS)[number]['id'];
 
+// Plain names (#map) so links survive hosts that only pass a simple hash; older #/map links still work.
 const fromHash = (): Tab => {
   const id = location.hash.replace(/^#\/?/, '');
   return (TABS.find((tab) => tab.id === id)?.id ?? 'home') as Tab;
@@ -41,15 +42,15 @@ export function App() {
   }, []);
 
   const go = (next: string) => {
-    location.hash = `/${next}`;
+    location.hash = next;
   };
   const demo = meta.data ? meta.data.data.dataMode !== 'live' : true;
 
   return (
     <div className="app">
       <header className="header glass">
-        <a className="brand" href="#/home" aria-label="MoveAU home">
-          <img src="/quantari-cube.png" alt="" width={30} height={38} />
+        <a className="brand" href="#home" aria-label="MoveAU home">
+          <img src={`${import.meta.env.BASE_URL}quantari-cube.png`} alt="" width={30} height={38} />
           <div>
             <div className="brand-name gradient-text">MoveAU</div>
             <div className="brand-by">by Quantari Solutions</div>
@@ -79,7 +80,7 @@ export function App() {
       </main>
       <nav className="bottom-nav glass" aria-label="Main">
         {TABS.map((item) => (
-          <a key={item.id} className="nav-item" href={`#/${item.id}`} aria-current={tab === item.id ? 'page' : undefined}>
+          <a key={item.id} className="nav-item" href={`#${item.id}`} aria-current={tab === item.id ? 'page' : undefined}>
             <Icon name={item.id === 'map' ? 'map' : item.id} />
             {item.label}
           </a>

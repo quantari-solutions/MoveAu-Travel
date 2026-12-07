@@ -1,7 +1,7 @@
 import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
-  { ignores: ['**/node_modules/**', '**/dist/**', 'docs/**', 'apps/mobile/**'] },
+  { ignores: ['**/node_modules/**', '**/dist/**', '**/dist-prototype/**', 'docs/**', 'apps/mobile/**'] },
   ...tseslint.configs.recommended,
   {
     rules: {

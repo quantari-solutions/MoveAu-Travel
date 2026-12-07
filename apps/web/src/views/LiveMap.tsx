@@ -39,6 +39,8 @@ export function LiveMap({ settings, theme, savedToggle, isSaved }: { settings: S
   const [ready, setReady] = useState(0);
   const [layers, setLayers] = useState<Record<LayerKey, boolean>>({ parking: true, traffic: true, incidents: true, vehicles: true, fuel: false });
   const [selected, setSelected] = useState<Selection>(null);
+  // The map needs WebGL2. Without it the rest of the app keeps working and this view says why.
+  const [mapUnavailable, setMapUnavailable] = useState(false);
   // The legend starts folded on phones so it does not cover the map.
   const [legendOpen, setLegendOpen] = useState(() => typeof window === 'undefined' || !window.matchMedia('(max-width: 640px)').matches);
 
@@ -53,15 +55,22 @@ export function LiveMap({ settings, theme, savedToggle, isSaved }: { settings: S
   // Create the map once.
   useEffect(() => {
     if (!container.current) return;
-    const map = new MapLibreMap({
-      container: container.current,
-      style: BASEMAP_STYLE_URL ?? schematicStyle(theme),
-      center: [CENTRE.lng, CENTRE.lat],
-      zoom: 11.2,
-      minZoom: 8,
-      maxZoom: 18,
-      attributionControl: false,
-    });
+    let map: MapLibreMap;
+    try {
+      map = new MapLibreMap({
+        container: container.current,
+        style: BASEMAP_STYLE_URL ?? schematicStyle(theme),
+        center: [CENTRE.lng, CENTRE.lat],
+        zoom: 11.2,
+        minZoom: 8,
+        maxZoom: 18,
+        attributionControl: false,
+      });
+    } catch (error) {
+      console.warn('Map unavailable:', error);
+      setMapUnavailable(true);
+      return;
+    }
     map.addControl(new NavigationControl({ showCompass: false }), 'top-right');
     map.addControl(new ScaleControl({ unit: 'metric' }), 'bottom-right');
     map.addControl(new AttributionControl({ compact: true, customAttribution: 'Schematic map · MoveAU by Quantari Solutions' }), 'bottom-right');
@@ -189,6 +198,18 @@ export function LiveMap({ settings, theme, savedToggle, isSaved }: { settings: S
   return (
     <div className="map-page">
       <div ref={container} className="map" role="region" aria-label="Live map of parking, traffic, incidents and vehicles" />
+      {mapUnavailable ? (
+        <div className="map-unavailable">
+          <div className="card" role="alert">
+            <p className="section-label">Live map</p>
+            <h2 style={{ fontSize: 19, margin: '4px 0 8px' }}>This browser cannot draw the map</h2>
+            <p className="muted">The map needs WebGL2, which is switched off or not supported here. Parking near your station, fuel prices and trip comparisons still work on Home and Trips.</p>
+            <a className="btn-outline" href="#home" style={{ display: 'inline-block', marginTop: 12 }}>
+              Go to Home
+            </a>
+          </div>
+        </div>
+      ) : null}
       <div className="map-chips" role="toolbar" aria-label="Map layers">
         {(Object.keys(LAYER_LABELS) as LayerKey[]).map((key) => (
           <button key={key} type="button" className="chip glass" aria-pressed={layers[key]} onClick={() => setLayers((current) => ({ ...current, [key]: !current[key] }))}>

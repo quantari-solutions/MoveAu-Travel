@@ -14,6 +14,15 @@ const DEFAULTS: Settings = { theme: 'dark', fuelType: 'U91', consumption: 8, lit
 const KEY = 'moveau.settings.v1';
 const SAVED_KEY = 'moveau.saved.v1';
 
+/** Storage can be missing or refuse writes (private browsing, sandboxed frames); the app then keeps settings for this visit only. */
+function write(key: string, value: unknown): void {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Not saved between visits; the in-memory state still applies.
+  }
+}
+
 function read<T>(key: string, fallback: T): T {
   try {
     const raw = localStorage.getItem(key);
@@ -29,7 +38,7 @@ export function useSettings(): [Settings, (patch: Partial<Settings>) => void] {
   const update = useCallback((patch: Partial<Settings>) => {
     setSettings((current) => {
       const next = { ...current, ...patch };
-      localStorage.setItem(KEY, JSON.stringify(next));
+      write(KEY, next);
       return next;
     });
   }, []);
@@ -65,7 +74,12 @@ export function useSaved(): [SavedItem[], (item: Omit<SavedItem, 'savedAt'>) => 
   });
   useEffect(() => {
     const sync = (event: StorageEvent) => {
-      if (event.key === SAVED_KEY) setSaved(JSON.parse(event.newValue ?? '[]') as SavedItem[]);
+      if (event.key !== SAVED_KEY) return;
+      try {
+        setSaved(JSON.parse(event.newValue ?? '[]') as SavedItem[]);
+      } catch {
+        setSaved([]);
+      }
     };
     addEventListener('storage', sync);
     return () => removeEventListener('storage', sync);
@@ -73,7 +87,7 @@ export function useSaved(): [SavedItem[], (item: Omit<SavedItem, 'savedAt'>) => 
   const toggle = useCallback((item: Omit<SavedItem, 'savedAt'>) => {
     setSaved((current) => {
       const next = current.some((entry) => entry.id === item.id) ? current.filter((entry) => entry.id !== item.id) : [...current, { ...item, savedAt: new Date().toISOString() }];
-      localStorage.setItem(SAVED_KEY, JSON.stringify(next));
+      write(SAVED_KEY, next);
       return next;
     });
   }, []);

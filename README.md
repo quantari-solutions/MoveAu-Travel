@@ -43,6 +43,14 @@ Open http://127.0.0.1:8787.
 
 To get hot reload while you change the web app, also run `npm run dev:web` and open http://127.0.0.1:5173. It forwards `/api` to port 8787.
 
+### Shareable prototype (no server)
+
+```bash
+npm run build:prototype -w @moveau/web
+```
+
+This writes `apps/web/dist-prototype/`, a static copy of the app that runs the real API code inside the page on demonstration data. Open it from any static host to show the app without running a server. A test sends the same requests to it and to the Fastify server and checks that the answers match. Admin tools are not included.
+
 ### With PostgreSQL and PostGIS
 
 ```bash

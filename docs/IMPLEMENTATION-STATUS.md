@@ -16,6 +16,7 @@ These were run, and passed, on 7 December 2026:
 | `npm run build -w @moveau/web` | Builds |
 | API against PostGIS (`npm run db:migrate`, then the API on that database) | Served every endpoint |
 | Web app in Chromium (Playwright), at 390 px mobile and 1280 px desktop, dark and light | No console errors; screenshots checked by eye |
+| Prototype build (`npm run build:prototype`) from a static host, in Chromium | Every screen works, no outside requests; the in-page API matches the server on 20 requests, errors included |
 
 ## Status by area
 
@@ -62,6 +63,7 @@ These were run, and passed, on 7 December 2026:
   - The chain is `gtfs-realtime-bindings` → `protobufjs-cli` → `glob`.
   - `protobufjs-cli` is a code-generation tool. MoveAU never runs it, so the issue is not reachable at run time.
   - The suggested fix downgrades `gtfs-realtime-bindings` to 0.0.6, which breaks the decoder. Leave it and recheck when a new version ships.
+- **Browsers without WebGL2** cannot draw the map. Live Map then says so and the rest of the app keeps working.
 - **Web bundle size.** The main JavaScript bundle is about 384 kB gzipped, mostly MapLibre. Code-splitting the map would speed up the first load on phones.
 - **In-memory mode** keeps data only while the process runs. Use PostgreSQL for anything beyond a demo.
 

@@ -221,7 +221,7 @@ export function Profile({ settings, update }: { settings: Settings; update: (pat
           </Card>
           <Card title="About">
             <div className="brand" style={{ gap: 14 }}>
-              <img src="/quantari-cube.png" alt="" style={{ height: 56 }} />
+              <img src={`${import.meta.env.BASE_URL}quantari-cube.png`} alt="" style={{ height: 56 }} />
               <div>
                 <p><strong className="gradient-text">MoveAU</strong> by Quantari Solutions</p>
                 <p className="faint">Contact: 0413 799 594</p>
