@@ -1,0 +1,2339 @@
+[
+  {
+    "monthlyActiveUsers": 100,
+    "profile": "light",
+    "sessions": 400,
+    "lines": [
+      {
+        "sku": "tomtom-vector-tiles",
+        "vendor": "TomTom",
+        "units": 10000,
+        "billing": {
+          "sku": "tomtom-vector-tiles",
+          "units": 10000,
+          "currency": "EUR",
+          "amount": "0.00",
+          "status": "FREE_ALLOWANCE",
+          "remainingFreeUnits": 190000,
+          "explanation": "Within the published free allowance."
+        },
+        "aud": null
+      },
+      {
+        "sku": "tomtom-traffic-tiles",
+        "vendor": "TomTom",
+        "units": 1600,
+        "billing": {
+          "sku": "tomtom-traffic-tiles",
+          "units": 1600,
+          "currency": "EUR",
+          "amount": "0.00",
+          "status": "FREE_ALLOWANCE",
+          "remainingFreeUnits": 198400,
+          "explanation": "Within the published free allowance."
+        },
+        "aud": null
+      },
+      {
+        "sku": "tomtom-places-suggest",
+        "vendor": "TomTom",
+        "units": 400,
+        "billing": {
+          "sku": "tomtom-places-suggest",
+          "units": 400,
+          "currency": "EUR",
+          "amount": "0.00",
+          "status": "FREE_ALLOWANCE",
+          "remainingFreeUnits": 9600,
+          "explanation": "Within the published free allowance."
+        },
+        "aud": null
+      },
+      {
+        "sku": "tomtom-geocoding",
+        "vendor": "TomTom",
+        "units": 80,
+        "billing": {
+          "sku": "tomtom-geocoding",
+          "units": 80,
+          "currency": "EUR",
+          "amount": "0.00",
+          "status": "FREE_ALLOWANCE",
+          "remainingFreeUnits": 19920,
+          "explanation": "Within the published free allowance."
+        },
+        "aud": null
+      },
+      {
+        "sku": "tomtom-routing",
+        "vendor": "TomTom",
+        "units": 120,
+        "billing": {
+          "sku": "tomtom-routing",
+          "units": 120,
+          "currency": "EUR",
+          "amount": "0.00",
+          "status": "FREE_ALLOWANCE",
+          "remainingFreeUnits": 19880,
+          "explanation": "Within the published free allowance."
+        },
+        "aud": null
+      },
+      {
+        "sku": "supabase-pro",
+        "vendor": "Supabase",
+        "units": 20,
+        "billing": {
+          "sku": "supabase-pro",
+          "units": 20,
+          "currency": "USD",
+          "amount": "25.00",
+          "status": "BILLED",
+          "remainingFreeUnits": 99980,
+          "explanation": "Billed at published rates (https://supabase.com/pricing)."
+        },
+        "aud": null
+      },
+      {
+        "sku": "supabase-egress",
+        "vendor": "Supabase",
+        "units": 0,
+        "billing": {
+          "sku": "supabase-egress",
+          "units": 0,
+          "currency": "USD",
+          "amount": "0.00",
+          "status": "FREE_ALLOWANCE",
+          "remainingFreeUnits": 250,
+          "explanation": "Within the published free allowance."
+        },
+        "aud": null
+      }
+    ],
+    "knownByCurrency": {
+      "EUR": "0.00",
+      "USD": "25.00"
+    },
+    "knownAud": null,
+    "unknownSkus": [],
+    "assumptions": [
+      "4 sessions per user per month; 25 map tiles per session.",
+      "Traffic layer on in 20% of sessions at 20 tiles each.",
+      "1 searches, 0.2 geocodes and 0.3 routes per session.",
+      "20% of users sign in (Supabase auth MAU).",
+      "Government feeds are polled centrally, so their cost does not grow with users.",
+      "Excludes hosting compute beyond the Supabase Pro credit, monitoring, push, SMS, domains and tax."
+    ]
+  },
+  {
+    "monthlyActiveUsers": 100,
+    "profile": "typical",
+    "sessions": 1200,
+    "lines": [
+      {
+        "sku": "tomtom-vector-tiles",
+        "vendor": "TomTom",
+        "units": 48000,
+        "billing": {
+          "sku": "tomtom-vector-tiles",
+          "units": 48000,
+          "currency": "EUR",
+          "amount": "0.00",
+          "status": "FREE_ALLOWANCE",
+          "remainingFreeUnits": 152000,
+          "explanation": "Within the published free allowance."
+        },
+        "aud": null
+      },
+      {
+        "sku": "tomtom-traffic-tiles",
+        "vendor": "TomTom",
+        "units": 14400,
+        "billing": {
+          "sku": "tomtom-traffic-tiles",
+          "units": 14400,
+          "currency": "EUR",
+          "amount": "0.00",
+          "status": "FREE_ALLOWANCE",
+          "remainingFreeUnits": 185600,
+          "explanation": "Within the published free allowance."
+        },
+        "aud": null
+      },
+      {
+        "sku": "tomtom-places-suggest",
+        "vendor": "TomTom",
+        "units": 2400,
+        "billing": {
+          "sku": "tomtom-places-suggest",
+          "units": 2400,
+          "currency": "EUR",
+          "amount": "0.00",
+          "status": "FREE_ALLOWANCE",
+          "remainingFreeUnits": 7600,
+          "explanation": "Within the published free allowance."
+        },
+        "aud": null
+      },
+      {
+        "sku": "tomtom-geocoding",
+        "vendor": "TomTom",
+        "units": 600,
+        "billing": {
+          "sku": "tomtom-geocoding",
+          "units": 600,
+          "currency": "EUR",
+          "amount": "0.00",
+          "status": "FREE_ALLOWANCE",
+          "remainingFreeUnits": 19400,
+          "explanation": "Within the published free allowance."
+        },
+        "aud": null
+      },
+      {
+        "sku": "tomtom-routing",
+        "vendor": "TomTom",
+        "units": 1200,
+        "billing": {
+          "sku": "tomtom-routing",
+          "units": 1200,
+          "currency": "EUR",
+          "amount": "0.00",
+          "status": "FREE_ALLOWANCE",
+          "remainingFreeUnits": 18800,
+          "explanation": "Within the published free allowance."
+        },
+        "aud": null
+      },
+      {
+        "sku": "supabase-pro",
+        "vendor": "Supabase",
+        "units": 35,
+        "billing": {
+          "sku": "supabase-pro",
+          "units": 35,
+          "currency": "USD",
+          "amount": "25.00",
+          "status": "BILLED",
+          "remainingFreeUnits": 99965,
+          "explanation": "Billed at published rates (https://supabase.com/pricing)."
+        },
+        "aud": null
+      },
+      {
+        "sku": "supabase-egress",
+        "vendor": "Supabase",
+        "units": 1,
+        "billing": {
+          "sku": "supabase-egress",
+          "units": 1,
+          "currency": "USD",
+          "amount": "0.00",
+          "status": "FREE_ALLOWANCE",
+          "remainingFreeUnits": 249,
+          "explanation": "Within the published free allowance."
+        },
+        "aud": null
+      }
+    ],
+    "knownByCurrency": {
+      "EUR": "0.00",
+      "USD": "25.00"
+    },
+    "knownAud": null,
+    "unknownSkus": [],
+    "assumptions": [
+      "12 sessions per user per month; 40 map tiles per session.",
+      "Traffic layer on in 40% of sessions at 30 tiles each.",
+      "2 searches, 0.5 geocodes and 1 routes per session.",
+      "35% of users sign in (Supabase auth MAU).",
+      "Government feeds are polled centrally, so their cost does not grow with users.",
+      "Excludes hosting compute beyond the Supabase Pro credit, monitoring, push, SMS, domains and tax."
+    ]
+  },
+  {
+    "monthlyActiveUsers": 100,
+    "profile": "heavy",
+    "sessions": 4000,
+    "lines": [
+      {
+        "sku": "tomtom-vector-tiles",
+        "vendor": "TomTom",
+        "units": 240000,
+        "billing": {
+          "sku": "tomtom-vector-tiles",
+          "units": 240000,
+          "currency": "EUR",
+          "amount": null,
+          "status": "UNKNOWN_OVERAGE",
+          "remainingFreeUnits": 0,
+          "explanation": "Usage exceeds the published free allowance and the overage rate is not published. Obtain the rate before enabling."
+        },
+        "aud": null
+      },
+      {
+        "sku": "tomtom-traffic-tiles",
+        "vendor": "TomTom",
+        "units": 112000,
+        "billing": {
+          "sku": "tomtom-traffic-tiles",
+          "units": 112000,
+          "currency": "EUR",
+          "amount": "0.00",
+          "status": "FREE_ALLOWANCE",
+          "remainingFreeUnits": 88000,
+          "explanation": "Within the published free allowance."
+        },
+        "aud": null
+      },
+      {
+        "sku": "tomtom-places-suggest",
+        "vendor": "TomTom",
+        "units": 12000,
+        "billing": {
+          "sku": "tomtom-places-suggest",
+          "units": 12000,
+          "currency": "EUR",
+          "amount": null,
+          "status": "UNKNOWN_OVERAGE",
+          "remainingFreeUnits": 0,
+          "explanation": "Usage exceeds the published free allowance and the overage rate is not published. Obtain the rate before enabling."
+        },
+        "aud": null
+      },
+      {
+        "sku": "tomtom-geocoding",
+        "vendor": "TomTom",
+        "units": 4000,
+        "billing": {
+          "sku": "tomtom-geocoding",
+          "units": 4000,
+          "currency": "EUR",
+          "amount": "0.00",
+          "status": "FREE_ALLOWANCE",
+          "remainingFreeUnits": 16000,
+          "explanation": "Within the published free allowance."
+        },
+        "aud": null
+      },
+      {
+        "sku": "tomtom-routing",
+        "vendor": "TomTom",
+        "units": 8000,
+        "billing": {
+          "sku": "tomtom-routing",
+          "units": 8000,
+          "currency": "EUR",
+          "amount": "0.00",
+          "status": "FREE_ALLOWANCE",
+          "remainingFreeUnits": 12000,
+          "explanation": "Within the published free allowance."
+        },
+        "aud": null
+      },
+      {
+        "sku": "supabase-pro",
+        "vendor": "Supabase",
+        "units": 50,
+        "billing": {
+          "sku": "supabase-pro",
+          "units": 50,
+          "currency": "USD",
+          "amount": "25.00",
+          "status": "BILLED",
+          "remainingFreeUnits": 99950,
+          "explanation": "Billed at published rates (https://supabase.com/pricing)."
+        },
+        "aud": null
+      },
+      {
+        "sku": "supabase-egress",
+        "vendor": "Supabase",
+        "units": 6,
+        "billing": {
+          "sku": "supabase-egress",
+          "units": 6,
+          "currency": "USD",
+          "amount": "0.00",
+          "status": "FREE_ALLOWANCE",
+          "remainingFreeUnits": 244,
+          "explanation": "Within the published free allowance."
+        },
+        "aud": null
+      }
+    ],
+    "knownByCurrency": {
+      "EUR": "0.00",
+      "USD": "25.00"
+    },
+    "knownAud": null,
+    "unknownSkus": [
+      "tomtom-vector-tiles",
+      "tomtom-places-suggest"
+    ],
+    "assumptions": [
+      "40 sessions per user per month; 60 map tiles per session.",
+      "Traffic layer on in 70% of sessions at 40 tiles each.",
+      "3 searches, 1 geocodes and 2 routes per session.",
+      "50% of users sign in (Supabase auth MAU).",
+      "Government feeds are polled centrally, so their cost does not grow with users.",
+      "Excludes hosting compute beyond the Supabase Pro credit, monitoring, push, SMS, domains and tax."
+    ]
+  },
+  {
+    "monthlyActiveUsers": 1000,
+    "profile": "light",
+    "sessions": 4000,
+    "lines": [
+      {
+        "sku": "tomtom-vector-tiles",
+        "vendor": "TomTom",
+        "units": 100000,
+        "billing": {
+          "sku": "tomtom-vector-tiles",
+          "units": 100000,
+          "currency": "EUR",
+          "amount": "0.00",
+          "status": "FREE_ALLOWANCE",
+          "remainingFreeUnits": 100000,
+          "explanation": "Within the published free allowance."
+        },
+        "aud": null
+      },
+      {
+        "sku": "tomtom-traffic-tiles",
+        "vendor": "TomTom",
+        "units": 16000,
+        "billing": {
+          "sku": "tomtom-traffic-tiles",
+          "units": 16000,
+          "currency": "EUR",
+          "amount": "0.00",
+          "status": "FREE_ALLOWANCE",
+          "remainingFreeUnits": 184000,
+          "explanation": "Within the published free allowance."
+        },
+        "aud": null
+      },
+      {
+        "sku": "tomtom-places-suggest",
+        "vendor": "TomTom",
+        "units": 4000,
+        "billing": {
+          "sku": "tomtom-places-suggest",
+          "units": 4000,
+          "currency": "EUR",
+          "amount": "0.00",
+          "status": "FREE_ALLOWANCE",
+          "remainingFreeUnits": 6000,
+          "explanation": "Within the published free allowance."
+        },
+        "aud": null
+      },
+      {
+        "sku": "tomtom-geocoding",
+        "vendor": "TomTom",
+        "units": 800,
+        "billing": {
+          "sku": "tomtom-geocoding",
+          "units": 800,
+          "currency": "EUR",
+          "amount": "0.00",
+          "status": "FREE_ALLOWANCE",
+          "remainingFreeUnits": 19200,
+          "explanation": "Within the published free allowance."
+        },
+        "aud": null
+      },
+      {
+        "sku": "tomtom-routing",
+        "vendor": "TomTom",
+        "units": 1200,
+        "billing": {
+          "sku": "tomtom-routing",
+          "units": 1200,
+          "currency": "EUR",
+          "amount": "0.00",
+          "status": "FREE_ALLOWANCE",
+          "remainingFreeUnits": 18800,
+          "explanation": "Within the published free allowance."
+        },
+        "aud": null
+      },
+      {
+        "sku": "supabase-pro",
+        "vendor": "Supabase",
+        "units": 200,
+        "billing": {
+          "sku": "supabase-pro",
+          "units": 200,
+          "currency": "USD",
+          "amount": "25.00",
+          "status": "BILLED",
+          "remainingFreeUnits": 99800,
+          "explanation": "Billed at published rates (https://supabase.com/pricing)."
+        },
+        "aud": null
+      },
+      {
+        "sku": "supabase-egress",
+        "vendor": "Supabase",
+        "units": 2,
+        "billing": {
+          "sku": "supabase-egress",
+          "units": 2,
+          "currency": "USD",
+          "amount": "0.00",
+          "status": "FREE_ALLOWANCE",
+          "remainingFreeUnits": 248,
+          "explanation": "Within the published free allowance."
+        },
+        "aud": null
+      }
+    ],
+    "knownByCurrency": {
+      "EUR": "0.00",
+      "USD": "25.00"
+    },
+    "knownAud": null,
+    "unknownSkus": [],
+    "assumptions": [
+      "4 sessions per user per month; 25 map tiles per session.",
+      "Traffic layer on in 20% of sessions at 20 tiles each.",
+      "1 searches, 0.2 geocodes and 0.3 routes per session.",
+      "20% of users sign in (Supabase auth MAU).",
+      "Government feeds are polled centrally, so their cost does not grow with users.",
+      "Excludes hosting compute beyond the Supabase Pro credit, monitoring, push, SMS, domains and tax."
+    ]
+  },
+  {
+    "monthlyActiveUsers": 1000,
+    "profile": "typical",
+    "sessions": 12000,
+    "lines": [
+      {
+        "sku": "tomtom-vector-tiles",
+        "vendor": "TomTom",
+        "units": 480000,
+        "billing": {
+          "sku": "tomtom-vector-tiles",
+          "units": 480000,
+          "currency": "EUR",
+          "amount": null,
+          "status": "UNKNOWN_OVERAGE",
+          "remainingFreeUnits": 0,
+          "explanation": "Usage exceeds the published free allowance and the overage rate is not published. Obtain the rate before enabling."
+        },
+        "aud": null
+      },
+      {
+        "sku": "tomtom-traffic-tiles",
+        "vendor": "TomTom",
+        "units": 144000,
+        "billing": {
+          "sku": "tomtom-traffic-tiles",
+          "units": 144000,
+          "currency": "EUR",
+          "amount": "0.00",
+          "status": "FREE_ALLOWANCE",
+          "remainingFreeUnits": 56000,
+          "explanation": "Within the published free allowance."
+        },
+        "aud": null
+      },
+      {
+        "sku": "tomtom-places-suggest",
+        "vendor": "TomTom",
+        "units": 24000,
+        "billing": {
+          "sku": "tomtom-places-suggest",
+          "units": 24000,
+          "currency": "EUR",
+          "amount": null,
+          "status": "UNKNOWN_OVERAGE",
+          "remainingFreeUnits": 0,
+          "explanation": "Usage exceeds the published free allowance and the overage rate is not published. Obtain the rate before enabling."
+        },
+        "aud": null
+      },
+      {
+        "sku": "tomtom-geocoding",
+        "vendor": "TomTom",
+        "units": 6000,
+        "billing": {
+          "sku": "tomtom-geocoding",
+          "units": 6000,
+          "currency": "EUR",
+          "amount": "0.00",
+          "status": "FREE_ALLOWANCE",
+          "remainingFreeUnits": 14000,
+          "explanation": "Within the published free allowance."
+        },
+        "aud": null
+      },
+      {
+        "sku": "tomtom-routing",
+        "vendor": "TomTom",
+        "units": 12000,
+        "billing": {
+          "sku": "tomtom-routing",
+          "units": 12000,
+          "currency": "EUR",
+          "amount": "0.00",
+          "status": "FREE_ALLOWANCE",
+          "remainingFreeUnits": 8000,
+          "explanation": "Within the published free allowance."
+        },
+        "aud": null
+      },
+      {
+        "sku": "supabase-pro",
+        "vendor": "Supabase",
+        "units": 350,
+        "billing": {
+          "sku": "supabase-pro",
+          "units": 350,
+          "currency": "USD",
+          "amount": "25.00",
+          "status": "BILLED",
+          "remainingFreeUnits": 99650,
+          "explanation": "Billed at published rates (https://supabase.com/pricing)."
+        },
+        "aud": null
+      },
+      {
+        "sku": "supabase-egress",
+        "vendor": "Supabase",
+        "units": 9,
+        "billing": {
+          "sku": "supabase-egress",
+          "units": 9,
+          "currency": "USD",
+          "amount": "0.00",
+          "status": "FREE_ALLOWANCE",
+          "remainingFreeUnits": 241,
+          "explanation": "Within the published free allowance."
+        },
+        "aud": null
+      }
+    ],
+    "knownByCurrency": {
+      "EUR": "0.00",
+      "USD": "25.00"
+    },
+    "knownAud": null,
+    "unknownSkus": [
+      "tomtom-vector-tiles",
+      "tomtom-places-suggest"
+    ],
+    "assumptions": [
+      "12 sessions per user per month; 40 map tiles per session.",
+      "Traffic layer on in 40% of sessions at 30 tiles each.",
+      "2 searches, 0.5 geocodes and 1 routes per session.",
+      "35% of users sign in (Supabase auth MAU).",
+      "Government feeds are polled centrally, so their cost does not grow with users.",
+      "Excludes hosting compute beyond the Supabase Pro credit, monitoring, push, SMS, domains and tax."
+    ]
+  },
+  {
+    "monthlyActiveUsers": 1000,
+    "profile": "heavy",
+    "sessions": 40000,
+    "lines": [
+      {
+        "sku": "tomtom-vector-tiles",
+        "vendor": "TomTom",
+        "units": 2400000,
+        "billing": {
+          "sku": "tomtom-vector-tiles",
+          "units": 2400000,
+          "currency": "EUR",
+          "amount": null,
+          "status": "UNKNOWN_OVERAGE",
+          "remainingFreeUnits": 0,
+          "explanation": "Usage exceeds the published free allowance and the overage rate is not published. Obtain the rate before enabling."
+        },
+        "aud": null
+      },
+      {
+        "sku": "tomtom-traffic-tiles",
+        "vendor": "TomTom",
+        "units": 1120000,
+        "billing": {
+          "sku": "tomtom-traffic-tiles",
+          "units": 1120000,
+          "currency": "EUR",
+          "amount": null,
+          "status": "UNKNOWN_OVERAGE",
+          "remainingFreeUnits": 0,
+          "explanation": "Usage exceeds the published free allowance and the overage rate is not published. Obtain the rate before enabling."
+        },
+        "aud": null
+      },
+      {
+        "sku": "tomtom-places-suggest",
+        "vendor": "TomTom",
+        "units": 120000,
+        "billing": {
+          "sku": "tomtom-places-suggest",
+          "units": 120000,
+          "currency": "EUR",
+          "amount": null,
+          "status": "UNKNOWN_OVERAGE",
+          "remainingFreeUnits": 0,
+          "explanation": "Usage exceeds the published free allowance and the overage rate is not published. Obtain the rate before enabling."
+        },
+        "aud": null
+      },
+      {
+        "sku": "tomtom-geocoding",
+        "vendor": "TomTom",
+        "units": 40000,
+        "billing": {
+          "sku": "tomtom-geocoding",
+          "units": 40000,
+          "currency": "EUR",
+          "amount": null,
+          "status": "UNKNOWN_OVERAGE",
+          "remainingFreeUnits": 0,
+          "explanation": "Usage exceeds the published free allowance and the overage rate is not published. Obtain the rate before enabling."
+        },
+        "aud": null
+      },
+      {
+        "sku": "tomtom-routing",
+        "vendor": "TomTom",
+        "units": 80000,
+        "billing": {
+          "sku": "tomtom-routing",
+          "units": 80000,
+          "currency": "EUR",
+          "amount": null,
+          "status": "UNKNOWN_OVERAGE",
+          "remainingFreeUnits": 0,
+          "explanation": "Usage exceeds the published free allowance and the overage rate is not published. Obtain the rate before enabling."
+        },
+        "aud": null
+      },
+      {
+        "sku": "supabase-pro",
+        "vendor": "Supabase",
+        "units": 500,
+        "billing": {
+          "sku": "supabase-pro",
+          "units": 500,
+          "currency": "USD",
+          "amount": "25.00",
+          "status": "BILLED",
+          "remainingFreeUnits": 99500,
+          "explanation": "Billed at published rates (https://supabase.com/pricing)."
+        },
+        "aud": null
+      },
+      {
+        "sku": "supabase-egress",
+        "vendor": "Supabase",
+        "units": 59,
+        "billing": {
+          "sku": "supabase-egress",
+          "units": 59,
+          "currency": "USD",
+          "amount": "0.00",
+          "status": "FREE_ALLOWANCE",
+          "remainingFreeUnits": 191,
+          "explanation": "Within the published free allowance."
+        },
+        "aud": null
+      }
+    ],
+    "knownByCurrency": {
+      "USD": "25.00"
+    },
+    "knownAud": null,
+    "unknownSkus": [
+      "tomtom-vector-tiles",
+      "tomtom-traffic-tiles",
+      "tomtom-places-suggest",
+      "tomtom-geocoding",
+      "tomtom-routing"
+    ],
+    "assumptions": [
+      "40 sessions per user per month; 60 map tiles per session.",
+      "Traffic layer on in 70% of sessions at 40 tiles each.",
+      "3 searches, 1 geocodes and 2 routes per session.",
+      "50% of users sign in (Supabase auth MAU).",
+      "Government feeds are polled centrally, so their cost does not grow with users.",
+      "Excludes hosting compute beyond the Supabase Pro credit, monitoring, push, SMS, domains and tax."
+    ]
+  },
+  {
+    "monthlyActiveUsers": 10000,
+    "profile": "light",
+    "sessions": 40000,
+    "lines": [
+      {
+        "sku": "tomtom-vector-tiles",
+        "vendor": "TomTom",
+        "units": 1000000,
+        "billing": {
+          "sku": "tomtom-vector-tiles",
+          "units": 1000000,
+          "currency": "EUR",
+          "amount": null,
+          "status": "UNKNOWN_OVERAGE",
+          "remainingFreeUnits": 0,
+          "explanation": "Usage exceeds the published free allowance and the overage rate is not published. Obtain the rate before enabling."
+        },
+        "aud": null
+      },
+      {
+        "sku": "tomtom-traffic-tiles",
+        "vendor": "TomTom",
+        "units": 160000,
+        "billing": {
+          "sku": "tomtom-traffic-tiles",
+          "units": 160000,
+          "currency": "EUR",
+          "amount": "0.00",
+          "status": "FREE_ALLOWANCE",
+          "remainingFreeUnits": 40000,
+          "explanation": "Within the published free allowance."
+        },
+        "aud": null
+      },
+      {
+        "sku": "tomtom-places-suggest",
+        "vendor": "TomTom",
+        "units": 40000,
+        "billing": {
+          "sku": "tomtom-places-suggest",
+          "units": 40000,
+          "currency": "EUR",
+          "amount": null,
+          "status": "UNKNOWN_OVERAGE",
+          "remainingFreeUnits": 0,
+          "explanation": "Usage exceeds the published free allowance and the overage rate is not published. Obtain the rate before enabling."
+        },
+        "aud": null
+      },
+      {
+        "sku": "tomtom-geocoding",
+        "vendor": "TomTom",
+        "units": 8000,
+        "billing": {
+          "sku": "tomtom-geocoding",
+          "units": 8000,
+          "currency": "EUR",
+          "amount": "0.00",
+          "status": "FREE_ALLOWANCE",
+          "remainingFreeUnits": 12000,
+          "explanation": "Within the published free allowance."
+        },
+        "aud": null
+      },
+      {
+        "sku": "tomtom-routing",
+        "vendor": "TomTom",
+        "units": 12000,
+        "billing": {
+          "sku": "tomtom-routing",
+          "units": 12000,
+          "currency": "EUR",
+          "amount": "0.00",
+          "status": "FREE_ALLOWANCE",
+          "remainingFreeUnits": 8000,
+          "explanation": "Within the published free allowance."
+        },
+        "aud": null
+      },
+      {
+        "sku": "supabase-pro",
+        "vendor": "Supabase",
+        "units": 2000,
+        "billing": {
+          "sku": "supabase-pro",
+          "units": 2000,
+          "currency": "USD",
+          "amount": "25.00",
+          "status": "BILLED",
+          "remainingFreeUnits": 98000,
+          "explanation": "Billed at published rates (https://supabase.com/pricing)."
+        },
+        "aud": null
+      },
+      {
+        "sku": "supabase-egress",
+        "vendor": "Supabase",
+        "units": 16,
+        "billing": {
+          "sku": "supabase-egress",
+          "units": 16,
+          "currency": "USD",
+          "amount": "0.00",
+          "status": "FREE_ALLOWANCE",
+          "remainingFreeUnits": 234,
+          "explanation": "Within the published free allowance."
+        },
+        "aud": null
+      }
+    ],
+    "knownByCurrency": {
+      "EUR": "0.00",
+      "USD": "25.00"
+    },
+    "knownAud": null,
+    "unknownSkus": [
+      "tomtom-vector-tiles",
+      "tomtom-places-suggest"
+    ],
+    "assumptions": [
+      "4 sessions per user per month; 25 map tiles per session.",
+      "Traffic layer on in 20% of sessions at 20 tiles each.",
+      "1 searches, 0.2 geocodes and 0.3 routes per session.",
+      "20% of users sign in (Supabase auth MAU).",
+      "Government feeds are polled centrally, so their cost does not grow with users.",
+      "Excludes hosting compute beyond the Supabase Pro credit, monitoring, push, SMS, domains and tax."
+    ]
+  },
+  {
+    "monthlyActiveUsers": 10000,
+    "profile": "typical",
+    "sessions": 120000,
+    "lines": [
+      {
+        "sku": "tomtom-vector-tiles",
+        "vendor": "TomTom",
+        "units": 4800000,
+        "billing": {
+          "sku": "tomtom-vector-tiles",
+          "units": 4800000,
+          "currency": "EUR",
+          "amount": null,
+          "status": "UNKNOWN_OVERAGE",
+          "remainingFreeUnits": 0,
+          "explanation": "Usage exceeds the published free allowance and the overage rate is not published. Obtain the rate before enabling."
+        },
+        "aud": null
+      },
+      {
+        "sku": "tomtom-traffic-tiles",
+        "vendor": "TomTom",
+        "units": 1440000,
+        "billing": {
+          "sku": "tomtom-traffic-tiles",
+          "units": 1440000,
+          "currency": "EUR",
+          "amount": null,
+          "status": "UNKNOWN_OVERAGE",
+          "remainingFreeUnits": 0,
+          "explanation": "Usage exceeds the published free allowance and the overage rate is not published. Obtain the rate before enabling."
+        },
+        "aud": null
+      },
+      {
+        "sku": "tomtom-places-suggest",
+        "vendor": "TomTom",
+        "units": 240000,
+        "billing": {
+          "sku": "tomtom-places-suggest",
+          "units": 240000,
+          "currency": "EUR",
+          "amount": null,
+          "status": "UNKNOWN_OVERAGE",
+          "remainingFreeUnits": 0,
+          "explanation": "Usage exceeds the published free allowance and the overage rate is not published. Obtain the rate before enabling."
+        },
+        "aud": null
+      },
+      {
+        "sku": "tomtom-geocoding",
+        "vendor": "TomTom",
+        "units": 60000,
+        "billing": {
+          "sku": "tomtom-geocoding",
+          "units": 60000,
+          "currency": "EUR",
+          "amount": null,
+          "status": "UNKNOWN_OVERAGE",
+          "remainingFreeUnits": 0,
+          "explanation": "Usage exceeds the published free allowance and the overage rate is not published. Obtain the rate before enabling."
+        },
+        "aud": null
+      },
+      {
+        "sku": "tomtom-routing",
+        "vendor": "TomTom",
+        "units": 120000,
+        "billing": {
+          "sku": "tomtom-routing",
+          "units": 120000,
+          "currency": "EUR",
+          "amount": null,
+          "status": "UNKNOWN_OVERAGE",
+          "remainingFreeUnits": 0,
+          "explanation": "Usage exceeds the published free allowance and the overage rate is not published. Obtain the rate before enabling."
+        },
+        "aud": null
+      },
+      {
+        "sku": "supabase-pro",
+        "vendor": "Supabase",
+        "units": 3500,
+        "billing": {
+          "sku": "supabase-pro",
+          "units": 3500,
+          "currency": "USD",
+          "amount": "25.00",
+          "status": "BILLED",
+          "remainingFreeUnits": 96500,
+          "explanation": "Billed at published rates (https://supabase.com/pricing)."
+        },
+        "aud": null
+      },
+      {
+        "sku": "supabase-egress",
+        "vendor": "Supabase",
+        "units": 94,
+        "billing": {
+          "sku": "supabase-egress",
+          "units": 94,
+          "currency": "USD",
+          "amount": "0.00",
+          "status": "FREE_ALLOWANCE",
+          "remainingFreeUnits": 156,
+          "explanation": "Within the published free allowance."
+        },
+        "aud": null
+      }
+    ],
+    "knownByCurrency": {
+      "USD": "25.00"
+    },
+    "knownAud": null,
+    "unknownSkus": [
+      "tomtom-vector-tiles",
+      "tomtom-traffic-tiles",
+      "tomtom-places-suggest",
+      "tomtom-geocoding",
+      "tomtom-routing"
+    ],
+    "assumptions": [
+      "12 sessions per user per month; 40 map tiles per session.",
+      "Traffic layer on in 40% of sessions at 30 tiles each.",
+      "2 searches, 0.5 geocodes and 1 routes per session.",
+      "35% of users sign in (Supabase auth MAU).",
+      "Government feeds are polled centrally, so their cost does not grow with users.",
+      "Excludes hosting compute beyond the Supabase Pro credit, monitoring, push, SMS, domains and tax."
+    ]
+  },
+  {
+    "monthlyActiveUsers": 10000,
+    "profile": "heavy",
+    "sessions": 400000,
+    "lines": [
+      {
+        "sku": "tomtom-vector-tiles",
+        "vendor": "TomTom",
+        "units": 24000000,
+        "billing": {
+          "sku": "tomtom-vector-tiles",
+          "units": 24000000,
+          "currency": "EUR",
+          "amount": null,
+          "status": "UNKNOWN_OVERAGE",
+          "remainingFreeUnits": 0,
+          "explanation": "Usage exceeds the published free allowance and the overage rate is not published. Obtain the rate before enabling."
+        },
+        "aud": null
+      },
+      {
+        "sku": "tomtom-traffic-tiles",
+        "vendor": "TomTom",
+        "units": 11200000,
+        "billing": {
+          "sku": "tomtom-traffic-tiles",
+          "units": 11200000,
+          "currency": "EUR",
+          "amount": null,
+          "status": "UNKNOWN_OVERAGE",
+          "remainingFreeUnits": 0,
+          "explanation": "Usage exceeds the published free allowance and the overage rate is not published. Obtain the rate before enabling."
+        },
+        "aud": null
+      },
+      {
+        "sku": "tomtom-places-suggest",
+        "vendor": "TomTom",
+        "units": 1200000,
+        "billing": {
+          "sku": "tomtom-places-suggest",
+          "units": 1200000,
+          "currency": "EUR",
+          "amount": null,
+          "status": "UNKNOWN_OVERAGE",
+          "remainingFreeUnits": 0,
+          "explanation": "Usage exceeds the published free allowance and the overage rate is not published. Obtain the rate before enabling."
+        },
+        "aud": null
+      },
+      {
+        "sku": "tomtom-geocoding",
+        "vendor": "TomTom",
+        "units": 400000,
+        "billing": {
+          "sku": "tomtom-geocoding",
+          "units": 400000,
+          "currency": "EUR",
+          "amount": null,
+          "status": "UNKNOWN_OVERAGE",
+          "remainingFreeUnits": 0,
+          "explanation": "Usage exceeds the published free allowance and the overage rate is not published. Obtain the rate before enabling."
+        },
+        "aud": null
+      },
+      {
+        "sku": "tomtom-routing",
+        "vendor": "TomTom",
+        "units": 800000,
+        "billing": {
+          "sku": "tomtom-routing",
+          "units": 800000,
+          "currency": "EUR",
+          "amount": null,
+          "status": "UNKNOWN_OVERAGE",
+          "remainingFreeUnits": 0,
+          "explanation": "Usage exceeds the published free allowance and the overage rate is not published. Obtain the rate before enabling."
+        },
+        "aud": null
+      },
+      {
+        "sku": "supabase-pro",
+        "vendor": "Supabase",
+        "units": 5000,
+        "billing": {
+          "sku": "supabase-pro",
+          "units": 5000,
+          "currency": "USD",
+          "amount": "25.00",
+          "status": "BILLED",
+          "remainingFreeUnits": 95000,
+          "explanation": "Billed at published rates (https://supabase.com/pricing)."
+        },
+        "aud": null
+      },
+      {
+        "sku": "supabase-egress",
+        "vendor": "Supabase",
+        "units": 586,
+        "billing": {
+          "sku": "supabase-egress",
+          "units": 586,
+          "currency": "USD",
+          "amount": "30.24",
+          "status": "BILLED",
+          "remainingFreeUnits": 0,
+          "explanation": "Billed at published rates (https://supabase.com/pricing)."
+        },
+        "aud": null
+      }
+    ],
+    "knownByCurrency": {
+      "USD": "55.24"
+    },
+    "knownAud": null,
+    "unknownSkus": [
+      "tomtom-vector-tiles",
+      "tomtom-traffic-tiles",
+      "tomtom-places-suggest",
+      "tomtom-geocoding",
+      "tomtom-routing"
+    ],
+    "assumptions": [
+      "40 sessions per user per month; 60 map tiles per session.",
+      "Traffic layer on in 70% of sessions at 40 tiles each.",
+      "3 searches, 1 geocodes and 2 routes per session.",
+      "50% of users sign in (Supabase auth MAU).",
+      "Government feeds are polled centrally, so their cost does not grow with users.",
+      "Excludes hosting compute beyond the Supabase Pro credit, monitoring, push, SMS, domains and tax."
+    ]
+  },
+  {
+    "monthlyActiveUsers": 50000,
+    "profile": "light",
+    "sessions": 200000,
+    "lines": [
+      {
+        "sku": "tomtom-vector-tiles",
+        "vendor": "TomTom",
+        "units": 5000000,
+        "billing": {
+          "sku": "tomtom-vector-tiles",
+          "units": 5000000,
+          "currency": "EUR",
+          "amount": null,
+          "status": "UNKNOWN_OVERAGE",
+          "remainingFreeUnits": 0,
+          "explanation": "Usage exceeds the published free allowance and the overage rate is not published. Obtain the rate before enabling."
+        },
+        "aud": null
+      },
+      {
+        "sku": "tomtom-traffic-tiles",
+        "vendor": "TomTom",
+        "units": 800000,
+        "billing": {
+          "sku": "tomtom-traffic-tiles",
+          "units": 800000,
+          "currency": "EUR",
+          "amount": null,
+          "status": "UNKNOWN_OVERAGE",
+          "remainingFreeUnits": 0,
+          "explanation": "Usage exceeds the published free allowance and the overage rate is not published. Obtain the rate before enabling."
+        },
+        "aud": null
+      },
+      {
+        "sku": "tomtom-places-suggest",
+        "vendor": "TomTom",
+        "units": 200000,
+        "billing": {
+          "sku": "tomtom-places-suggest",
+          "units": 200000,
+          "currency": "EUR",
+          "amount": null,
+          "status": "UNKNOWN_OVERAGE",
+          "remainingFreeUnits": 0,
+          "explanation": "Usage exceeds the published free allowance and the overage rate is not published. Obtain the rate before enabling."
+        },
+        "aud": null
+      },
+      {
+        "sku": "tomtom-geocoding",
+        "vendor": "TomTom",
+        "units": 40000,
+        "billing": {
+          "sku": "tomtom-geocoding",
+          "units": 40000,
+          "currency": "EUR",
+          "amount": null,
+          "status": "UNKNOWN_OVERAGE",
+          "remainingFreeUnits": 0,
+          "explanation": "Usage exceeds the published free allowance and the overage rate is not published. Obtain the rate before enabling."
+        },
+        "aud": null
+      },
+      {
+        "sku": "tomtom-routing",
+        "vendor": "TomTom",
+        "units": 60000,
+        "billing": {
+          "sku": "tomtom-routing",
+          "units": 60000,
+          "currency": "EUR",
+          "amount": null,
+          "status": "UNKNOWN_OVERAGE",
+          "remainingFreeUnits": 0,
+          "explanation": "Usage exceeds the published free allowance and the overage rate is not published. Obtain the rate before enabling."
+        },
+        "aud": null
+      },
+      {
+        "sku": "supabase-pro",
+        "vendor": "Supabase",
+        "units": 10000,
+        "billing": {
+          "sku": "supabase-pro",
+          "units": 10000,
+          "currency": "USD",
+          "amount": "25.00",
+          "status": "BILLED",
+          "remainingFreeUnits": 90000,
+          "explanation": "Billed at published rates (https://supabase.com/pricing)."
+        },
+        "aud": null
+      },
+      {
+        "sku": "supabase-egress",
+        "vendor": "Supabase",
+        "units": 78,
+        "billing": {
+          "sku": "supabase-egress",
+          "units": 78,
+          "currency": "USD",
+          "amount": "0.00",
+          "status": "FREE_ALLOWANCE",
+          "remainingFreeUnits": 172,
+          "explanation": "Within the published free allowance."
+        },
+        "aud": null
+      }
+    ],
+    "knownByCurrency": {
+      "USD": "25.00"
+    },
+    "knownAud": null,
+    "unknownSkus": [
+      "tomtom-vector-tiles",
+      "tomtom-traffic-tiles",
+      "tomtom-places-suggest",
+      "tomtom-geocoding",
+      "tomtom-routing"
+    ],
+    "assumptions": [
+      "4 sessions per user per month; 25 map tiles per session.",
+      "Traffic layer on in 20% of sessions at 20 tiles each.",
+      "1 searches, 0.2 geocodes and 0.3 routes per session.",
+      "20% of users sign in (Supabase auth MAU).",
+      "Government feeds are polled centrally, so their cost does not grow with users.",
+      "Excludes hosting compute beyond the Supabase Pro credit, monitoring, push, SMS, domains and tax."
+    ]
+  },
+  {
+    "monthlyActiveUsers": 50000,
+    "profile": "typical",
+    "sessions": 600000,
+    "lines": [
+      {
+        "sku": "tomtom-vector-tiles",
+        "vendor": "TomTom",
+        "units": 24000000,
+        "billing": {
+          "sku": "tomtom-vector-tiles",
+          "units": 24000000,
+          "currency": "EUR",
+          "amount": null,
+          "status": "UNKNOWN_OVERAGE",
+          "remainingFreeUnits": 0,
+          "explanation": "Usage exceeds the published free allowance and the overage rate is not published. Obtain the rate before enabling."
+        },
+        "aud": null
+      },
+      {
+        "sku": "tomtom-traffic-tiles",
+        "vendor": "TomTom",
+        "units": 7200000,
+        "billing": {
+          "sku": "tomtom-traffic-tiles",
+          "units": 7200000,
+          "currency": "EUR",
+          "amount": null,
+          "status": "UNKNOWN_OVERAGE",
+          "remainingFreeUnits": 0,
+          "explanation": "Usage exceeds the published free allowance and the overage rate is not published. Obtain the rate before enabling."
+        },
+        "aud": null
+      },
+      {
+        "sku": "tomtom-places-suggest",
+        "vendor": "TomTom",
+        "units": 1200000,
+        "billing": {
+          "sku": "tomtom-places-suggest",
+          "units": 1200000,
+          "currency": "EUR",
+          "amount": null,
+          "status": "UNKNOWN_OVERAGE",
+          "remainingFreeUnits": 0,
+          "explanation": "Usage exceeds the published free allowance and the overage rate is not published. Obtain the rate before enabling."
+        },
+        "aud": null
+      },
+      {
+        "sku": "tomtom-geocoding",
+        "vendor": "TomTom",
+        "units": 300000,
+        "billing": {
+          "sku": "tomtom-geocoding",
+          "units": 300000,
+          "currency": "EUR",
+          "amount": null,
+          "status": "UNKNOWN_OVERAGE",
+          "remainingFreeUnits": 0,
+          "explanation": "Usage exceeds the published free allowance and the overage rate is not published. Obtain the rate before enabling."
+        },
+        "aud": null
+      },
+      {
+        "sku": "tomtom-routing",
+        "vendor": "TomTom",
+        "units": 600000,
+        "billing": {
+          "sku": "tomtom-routing",
+          "units": 600000,
+          "currency": "EUR",
+          "amount": null,
+          "status": "UNKNOWN_OVERAGE",
+          "remainingFreeUnits": 0,
+          "explanation": "Usage exceeds the published free allowance and the overage rate is not published. Obtain the rate before enabling."
+        },
+        "aud": null
+      },
+      {
+        "sku": "supabase-pro",
+        "vendor": "Supabase",
+        "units": 17500,
+        "billing": {
+          "sku": "supabase-pro",
+          "units": 17500,
+          "currency": "USD",
+          "amount": "25.00",
+          "status": "BILLED",
+          "remainingFreeUnits": 82500,
+          "explanation": "Billed at published rates (https://supabase.com/pricing)."
+        },
+        "aud": null
+      },
+      {
+        "sku": "supabase-egress",
+        "vendor": "Supabase",
+        "units": 469,
+        "billing": {
+          "sku": "supabase-egress",
+          "units": 469,
+          "currency": "USD",
+          "amount": "19.71",
+          "status": "BILLED",
+          "remainingFreeUnits": 0,
+          "explanation": "Billed at published rates (https://supabase.com/pricing)."
+        },
+        "aud": null
+      }
+    ],
+    "knownByCurrency": {
+      "USD": "44.71"
+    },
+    "knownAud": null,
+    "unknownSkus": [
+      "tomtom-vector-tiles",
+      "tomtom-traffic-tiles",
+      "tomtom-places-suggest",
+      "tomtom-geocoding",
+      "tomtom-routing"
+    ],
+    "assumptions": [
+      "12 sessions per user per month; 40 map tiles per session.",
+      "Traffic layer on in 40% of sessions at 30 tiles each.",
+      "2 searches, 0.5 geocodes and 1 routes per session.",
+      "35% of users sign in (Supabase auth MAU).",
+      "Government feeds are polled centrally, so their cost does not grow with users.",
+      "Excludes hosting compute beyond the Supabase Pro credit, monitoring, push, SMS, domains and tax."
+    ]
+  },
+  {
+    "monthlyActiveUsers": 50000,
+    "profile": "heavy",
+    "sessions": 2000000,
+    "lines": [
+      {
+        "sku": "tomtom-vector-tiles",
+        "vendor": "TomTom",
+        "units": 120000000,
+        "billing": {
+          "sku": "tomtom-vector-tiles",
+          "units": 120000000,
+          "currency": "EUR",
+          "amount": null,
+          "status": "UNKNOWN_OVERAGE",
+          "remainingFreeUnits": 0,
+          "explanation": "Usage exceeds the published free allowance and the overage rate is not published. Obtain the rate before enabling."
+        },
+        "aud": null
+      },
+      {
+        "sku": "tomtom-traffic-tiles",
+        "vendor": "TomTom",
+        "units": 56000000,
+        "billing": {
+          "sku": "tomtom-traffic-tiles",
+          "units": 56000000,
+          "currency": "EUR",
+          "amount": null,
+          "status": "UNKNOWN_OVERAGE",
+          "remainingFreeUnits": 0,
+          "explanation": "Usage exceeds the published free allowance and the overage rate is not published. Obtain the rate before enabling."
+        },
+        "aud": null
+      },
+      {
+        "sku": "tomtom-places-suggest",
+        "vendor": "TomTom",
+        "units": 6000000,
+        "billing": {
+          "sku": "tomtom-places-suggest",
+          "units": 6000000,
+          "currency": "EUR",
+          "amount": null,
+          "status": "UNKNOWN_OVERAGE",
+          "remainingFreeUnits": 0,
+          "explanation": "Usage exceeds the published free allowance and the overage rate is not published. Obtain the rate before enabling."
+        },
+        "aud": null
+      },
+      {
+        "sku": "tomtom-geocoding",
+        "vendor": "TomTom",
+        "units": 2000000,
+        "billing": {
+          "sku": "tomtom-geocoding",
+          "units": 2000000,
+          "currency": "EUR",
+          "amount": null,
+          "status": "UNKNOWN_OVERAGE",
+          "remainingFreeUnits": 0,
+          "explanation": "Usage exceeds the published free allowance and the overage rate is not published. Obtain the rate before enabling."
+        },
+        "aud": null
+      },
+      {
+        "sku": "tomtom-routing",
+        "vendor": "TomTom",
+        "units": 4000000,
+        "billing": {
+          "sku": "tomtom-routing",
+          "units": 4000000,
+          "currency": "EUR",
+          "amount": null,
+          "status": "UNKNOWN_OVERAGE",
+          "remainingFreeUnits": 0,
+          "explanation": "Usage exceeds the published free allowance and the overage rate is not published. Obtain the rate before enabling."
+        },
+        "aud": null
+      },
+      {
+        "sku": "supabase-pro",
+        "vendor": "Supabase",
+        "units": 25000,
+        "billing": {
+          "sku": "supabase-pro",
+          "units": 25000,
+          "currency": "USD",
+          "amount": "25.00",
+          "status": "BILLED",
+          "remainingFreeUnits": 75000,
+          "explanation": "Billed at published rates (https://supabase.com/pricing)."
+        },
+        "aud": null
+      },
+      {
+        "sku": "supabase-egress",
+        "vendor": "Supabase",
+        "units": 2930,
+        "billing": {
+          "sku": "supabase-egress",
+          "units": 2930,
+          "currency": "USD",
+          "amount": "241.20",
+          "status": "BILLED",
+          "remainingFreeUnits": 0,
+          "explanation": "Billed at published rates (https://supabase.com/pricing)."
+        },
+        "aud": null
+      }
+    ],
+    "knownByCurrency": {
+      "USD": "266.20"
+    },
+    "knownAud": null,
+    "unknownSkus": [
+      "tomtom-vector-tiles",
+      "tomtom-traffic-tiles",
+      "tomtom-places-suggest",
+      "tomtom-geocoding",
+      "tomtom-routing"
+    ],
+    "assumptions": [
+      "40 sessions per user per month; 60 map tiles per session.",
+      "Traffic layer on in 70% of sessions at 40 tiles each.",
+      "3 searches, 1 geocodes and 2 routes per session.",
+      "50% of users sign in (Supabase auth MAU).",
+      "Government feeds are polled centrally, so their cost does not grow with users.",
+      "Excludes hosting compute beyond the Supabase Pro credit, monitoring, push, SMS, domains and tax."
+    ]
+  },
+  {
+    "monthlyActiveUsers": 100000,
+    "profile": "light",
+    "sessions": 400000,
+    "lines": [
+      {
+        "sku": "tomtom-vector-tiles",
+        "vendor": "TomTom",
+        "units": 10000000,
+        "billing": {
+          "sku": "tomtom-vector-tiles",
+          "units": 10000000,
+          "currency": "EUR",
+          "amount": null,
+          "status": "UNKNOWN_OVERAGE",
+          "remainingFreeUnits": 0,
+          "explanation": "Usage exceeds the published free allowance and the overage rate is not published. Obtain the rate before enabling."
+        },
+        "aud": null
+      },
+      {
+        "sku": "tomtom-traffic-tiles",
+        "vendor": "TomTom",
+        "units": 1600000,
+        "billing": {
+          "sku": "tomtom-traffic-tiles",
+          "units": 1600000,
+          "currency": "EUR",
+          "amount": null,
+          "status": "UNKNOWN_OVERAGE",
+          "remainingFreeUnits": 0,
+          "explanation": "Usage exceeds the published free allowance and the overage rate is not published. Obtain the rate before enabling."
+        },
+        "aud": null
+      },
+      {
+        "sku": "tomtom-places-suggest",
+        "vendor": "TomTom",
+        "units": 400000,
+        "billing": {
+          "sku": "tomtom-places-suggest",
+          "units": 400000,
+          "currency": "EUR",
+          "amount": null,
+          "status": "UNKNOWN_OVERAGE",
+          "remainingFreeUnits": 0,
+          "explanation": "Usage exceeds the published free allowance and the overage rate is not published. Obtain the rate before enabling."
+        },
+        "aud": null
+      },
+      {
+        "sku": "tomtom-geocoding",
+        "vendor": "TomTom",
+        "units": 80000,
+        "billing": {
+          "sku": "tomtom-geocoding",
+          "units": 80000,
+          "currency": "EUR",
+          "amount": null,
+          "status": "UNKNOWN_OVERAGE",
+          "remainingFreeUnits": 0,
+          "explanation": "Usage exceeds the published free allowance and the overage rate is not published. Obtain the rate before enabling."
+        },
+        "aud": null
+      },
+      {
+        "sku": "tomtom-routing",
+        "vendor": "TomTom",
+        "units": 120000,
+        "billing": {
+          "sku": "tomtom-routing",
+          "units": 120000,
+          "currency": "EUR",
+          "amount": null,
+          "status": "UNKNOWN_OVERAGE",
+          "remainingFreeUnits": 0,
+          "explanation": "Usage exceeds the published free allowance and the overage rate is not published. Obtain the rate before enabling."
+        },
+        "aud": null
+      },
+      {
+        "sku": "supabase-pro",
+        "vendor": "Supabase",
+        "units": 20000,
+        "billing": {
+          "sku": "supabase-pro",
+          "units": 20000,
+          "currency": "USD",
+          "amount": "25.00",
+          "status": "BILLED",
+          "remainingFreeUnits": 80000,
+          "explanation": "Billed at published rates (https://supabase.com/pricing)."
+        },
+        "aud": null
+      },
+      {
+        "sku": "supabase-egress",
+        "vendor": "Supabase",
+        "units": 156,
+        "billing": {
+          "sku": "supabase-egress",
+          "units": 156,
+          "currency": "USD",
+          "amount": "0.00",
+          "status": "FREE_ALLOWANCE",
+          "remainingFreeUnits": 94,
+          "explanation": "Within the published free allowance."
+        },
+        "aud": null
+      }
+    ],
+    "knownByCurrency": {
+      "USD": "25.00"
+    },
+    "knownAud": null,
+    "unknownSkus": [
+      "tomtom-vector-tiles",
+      "tomtom-traffic-tiles",
+      "tomtom-places-suggest",
+      "tomtom-geocoding",
+      "tomtom-routing"
+    ],
+    "assumptions": [
+      "4 sessions per user per month; 25 map tiles per session.",
+      "Traffic layer on in 20% of sessions at 20 tiles each.",
+      "1 searches, 0.2 geocodes and 0.3 routes per session.",
+      "20% of users sign in (Supabase auth MAU).",
+      "Government feeds are polled centrally, so their cost does not grow with users.",
+      "Excludes hosting compute beyond the Supabase Pro credit, monitoring, push, SMS, domains and tax."
+    ]
+  },
+  {
+    "monthlyActiveUsers": 100000,
+    "profile": "typical",
+    "sessions": 1200000,
+    "lines": [
+      {
+        "sku": "tomtom-vector-tiles",
+        "vendor": "TomTom",
+        "units": 48000000,
+        "billing": {
+          "sku": "tomtom-vector-tiles",
+          "units": 48000000,
+          "currency": "EUR",
+          "amount": null,
+          "status": "UNKNOWN_OVERAGE",
+          "remainingFreeUnits": 0,
+          "explanation": "Usage exceeds the published free allowance and the overage rate is not published. Obtain the rate before enabling."
+        },
+        "aud": null
+      },
+      {
+        "sku": "tomtom-traffic-tiles",
+        "vendor": "TomTom",
+        "units": 14400000,
+        "billing": {
+          "sku": "tomtom-traffic-tiles",
+          "units": 14400000,
+          "currency": "EUR",
+          "amount": null,
+          "status": "UNKNOWN_OVERAGE",
+          "remainingFreeUnits": 0,
+          "explanation": "Usage exceeds the published free allowance and the overage rate is not published. Obtain the rate before enabling."
+        },
+        "aud": null
+      },
+      {
+        "sku": "tomtom-places-suggest",
+        "vendor": "TomTom",
+        "units": 2400000,
+        "billing": {
+          "sku": "tomtom-places-suggest",
+          "units": 2400000,
+          "currency": "EUR",
+          "amount": null,
+          "status": "UNKNOWN_OVERAGE",
+          "remainingFreeUnits": 0,
+          "explanation": "Usage exceeds the published free allowance and the overage rate is not published. Obtain the rate before enabling."
+        },
+        "aud": null
+      },
+      {
+        "sku": "tomtom-geocoding",
+        "vendor": "TomTom",
+        "units": 600000,
+        "billing": {
+          "sku": "tomtom-geocoding",
+          "units": 600000,
+          "currency": "EUR",
+          "amount": null,
+          "status": "UNKNOWN_OVERAGE",
+          "remainingFreeUnits": 0,
+          "explanation": "Usage exceeds the published free allowance and the overage rate is not published. Obtain the rate before enabling."
+        },
+        "aud": null
+      },
+      {
+        "sku": "tomtom-routing",
+        "vendor": "TomTom",
+        "units": 1200000,
+        "billing": {
+          "sku": "tomtom-routing",
+          "units": 1200000,
+          "currency": "EUR",
+          "amount": null,
+          "status": "UNKNOWN_OVERAGE",
+          "remainingFreeUnits": 0,
+          "explanation": "Usage exceeds the published free allowance and the overage rate is not published. Obtain the rate before enabling."
+        },
+        "aud": null
+      },
+      {
+        "sku": "supabase-pro",
+        "vendor": "Supabase",
+        "units": 35000,
+        "billing": {
+          "sku": "supabase-pro",
+          "units": 35000,
+          "currency": "USD",
+          "amount": "25.00",
+          "status": "BILLED",
+          "remainingFreeUnits": 65000,
+          "explanation": "Billed at published rates (https://supabase.com/pricing)."
+        },
+        "aud": null
+      },
+      {
+        "sku": "supabase-egress",
+        "vendor": "Supabase",
+        "units": 938,
+        "billing": {
+          "sku": "supabase-egress",
+          "units": 938,
+          "currency": "USD",
+          "amount": "61.92",
+          "status": "BILLED",
+          "remainingFreeUnits": 0,
+          "explanation": "Billed at published rates (https://supabase.com/pricing)."
+        },
+        "aud": null
+      }
+    ],
+    "knownByCurrency": {
+      "USD": "86.92"
+    },
+    "knownAud": null,
+    "unknownSkus": [
+      "tomtom-vector-tiles",
+      "tomtom-traffic-tiles",
+      "tomtom-places-suggest",
+      "tomtom-geocoding",
+      "tomtom-routing"
+    ],
+    "assumptions": [
+      "12 sessions per user per month; 40 map tiles per session.",
+      "Traffic layer on in 40% of sessions at 30 tiles each.",
+      "2 searches, 0.5 geocodes and 1 routes per session.",
+      "35% of users sign in (Supabase auth MAU).",
+      "Government feeds are polled centrally, so their cost does not grow with users.",
+      "Excludes hosting compute beyond the Supabase Pro credit, monitoring, push, SMS, domains and tax."
+    ]
+  },
+  {
+    "monthlyActiveUsers": 100000,
+    "profile": "heavy",
+    "sessions": 4000000,
+    "lines": [
+      {
+        "sku": "tomtom-vector-tiles",
+        "vendor": "TomTom",
+        "units": 240000000,
+        "billing": {
+          "sku": "tomtom-vector-tiles",
+          "units": 240000000,
+          "currency": "EUR",
+          "amount": null,
+          "status": "UNKNOWN_OVERAGE",
+          "remainingFreeUnits": 0,
+          "explanation": "Usage exceeds the published free allowance and the overage rate is not published. Obtain the rate before enabling."
+        },
+        "aud": null
+      },
+      {
+        "sku": "tomtom-traffic-tiles",
+        "vendor": "TomTom",
+        "units": 112000000,
+        "billing": {
+          "sku": "tomtom-traffic-tiles",
+          "units": 112000000,
+          "currency": "EUR",
+          "amount": null,
+          "status": "UNKNOWN_OVERAGE",
+          "remainingFreeUnits": 0,
+          "explanation": "Usage exceeds the published free allowance and the overage rate is not published. Obtain the rate before enabling."
+        },
+        "aud": null
+      },
+      {
+        "sku": "tomtom-places-suggest",
+        "vendor": "TomTom",
+        "units": 12000000,
+        "billing": {
+          "sku": "tomtom-places-suggest",
+          "units": 12000000,
+          "currency": "EUR",
+          "amount": null,
+          "status": "UNKNOWN_OVERAGE",
+          "remainingFreeUnits": 0,
+          "explanation": "Usage exceeds the published free allowance and the overage rate is not published. Obtain the rate before enabling."
+        },
+        "aud": null
+      },
+      {
+        "sku": "tomtom-geocoding",
+        "vendor": "TomTom",
+        "units": 4000000,
+        "billing": {
+          "sku": "tomtom-geocoding",
+          "units": 4000000,
+          "currency": "EUR",
+          "amount": null,
+          "status": "UNKNOWN_OVERAGE",
+          "remainingFreeUnits": 0,
+          "explanation": "Usage exceeds the published free allowance and the overage rate is not published. Obtain the rate before enabling."
+        },
+        "aud": null
+      },
+      {
+        "sku": "tomtom-routing",
+        "vendor": "TomTom",
+        "units": 8000000,
+        "billing": {
+          "sku": "tomtom-routing",
+          "units": 8000000,
+          "currency": "EUR",
+          "amount": null,
+          "status": "UNKNOWN_OVERAGE",
+          "remainingFreeUnits": 0,
+          "explanation": "Usage exceeds the published free allowance and the overage rate is not published. Obtain the rate before enabling."
+        },
+        "aud": null
+      },
+      {
+        "sku": "supabase-pro",
+        "vendor": "Supabase",
+        "units": 50000,
+        "billing": {
+          "sku": "supabase-pro",
+          "units": 50000,
+          "currency": "USD",
+          "amount": "25.00",
+          "status": "BILLED",
+          "remainingFreeUnits": 50000,
+          "explanation": "Billed at published rates (https://supabase.com/pricing)."
+        },
+        "aud": null
+      },
+      {
+        "sku": "supabase-egress",
+        "vendor": "Supabase",
+        "units": 5859,
+        "billing": {
+          "sku": "supabase-egress",
+          "units": 5859,
+          "currency": "USD",
+          "amount": "504.81",
+          "status": "BILLED",
+          "remainingFreeUnits": 0,
+          "explanation": "Billed at published rates (https://supabase.com/pricing)."
+        },
+        "aud": null
+      }
+    ],
+    "knownByCurrency": {
+      "USD": "529.81"
+    },
+    "knownAud": null,
+    "unknownSkus": [
+      "tomtom-vector-tiles",
+      "tomtom-traffic-tiles",
+      "tomtom-places-suggest",
+      "tomtom-geocoding",
+      "tomtom-routing"
+    ],
+    "assumptions": [
+      "40 sessions per user per month; 60 map tiles per session.",
+      "Traffic layer on in 70% of sessions at 40 tiles each.",
+      "3 searches, 1 geocodes and 2 routes per session.",
+      "50% of users sign in (Supabase auth MAU).",
+      "Government feeds are polled centrally, so their cost does not grow with users.",
+      "Excludes hosting compute beyond the Supabase Pro credit, monitoring, push, SMS, domains and tax."
+    ]
+  },
+  {
+    "monthlyActiveUsers": 1000000,
+    "profile": "light",
+    "sessions": 4000000,
+    "lines": [
+      {
+        "sku": "tomtom-vector-tiles",
+        "vendor": "TomTom",
+        "units": 100000000,
+        "billing": {
+          "sku": "tomtom-vector-tiles",
+          "units": 100000000,
+          "currency": "EUR",
+          "amount": null,
+          "status": "UNKNOWN_OVERAGE",
+          "remainingFreeUnits": 0,
+          "explanation": "Usage exceeds the published free allowance and the overage rate is not published. Obtain the rate before enabling."
+        },
+        "aud": null
+      },
+      {
+        "sku": "tomtom-traffic-tiles",
+        "vendor": "TomTom",
+        "units": 16000000,
+        "billing": {
+          "sku": "tomtom-traffic-tiles",
+          "units": 16000000,
+          "currency": "EUR",
+          "amount": null,
+          "status": "UNKNOWN_OVERAGE",
+          "remainingFreeUnits": 0,
+          "explanation": "Usage exceeds the published free allowance and the overage rate is not published. Obtain the rate before enabling."
+        },
+        "aud": null
+      },
+      {
+        "sku": "tomtom-places-suggest",
+        "vendor": "TomTom",
+        "units": 4000000,
+        "billing": {
+          "sku": "tomtom-places-suggest",
+          "units": 4000000,
+          "currency": "EUR",
+          "amount": null,
+          "status": "UNKNOWN_OVERAGE",
+          "remainingFreeUnits": 0,
+          "explanation": "Usage exceeds the published free allowance and the overage rate is not published. Obtain the rate before enabling."
+        },
+        "aud": null
+      },
+      {
+        "sku": "tomtom-geocoding",
+        "vendor": "TomTom",
+        "units": 800000,
+        "billing": {
+          "sku": "tomtom-geocoding",
+          "units": 800000,
+          "currency": "EUR",
+          "amount": null,
+          "status": "UNKNOWN_OVERAGE",
+          "remainingFreeUnits": 0,
+          "explanation": "Usage exceeds the published free allowance and the overage rate is not published. Obtain the rate before enabling."
+        },
+        "aud": null
+      },
+      {
+        "sku": "tomtom-routing",
+        "vendor": "TomTom",
+        "units": 1200000,
+        "billing": {
+          "sku": "tomtom-routing",
+          "units": 1200000,
+          "currency": "EUR",
+          "amount": null,
+          "status": "UNKNOWN_OVERAGE",
+          "remainingFreeUnits": 0,
+          "explanation": "Usage exceeds the published free allowance and the overage rate is not published. Obtain the rate before enabling."
+        },
+        "aud": null
+      },
+      {
+        "sku": "supabase-pro",
+        "vendor": "Supabase",
+        "units": 200000,
+        "billing": {
+          "sku": "supabase-pro",
+          "units": 200000,
+          "currency": "USD",
+          "amount": "350.00",
+          "status": "BILLED",
+          "remainingFreeUnits": 0,
+          "explanation": "Billed at published rates (https://supabase.com/pricing)."
+        },
+        "aud": null
+      },
+      {
+        "sku": "supabase-egress",
+        "vendor": "Supabase",
+        "units": 1563,
+        "billing": {
+          "sku": "supabase-egress",
+          "units": 1563,
+          "currency": "USD",
+          "amount": "118.17",
+          "status": "BILLED",
+          "remainingFreeUnits": 0,
+          "explanation": "Billed at published rates (https://supabase.com/pricing)."
+        },
+        "aud": null
+      }
+    ],
+    "knownByCurrency": {
+      "USD": "468.17"
+    },
+    "knownAud": null,
+    "unknownSkus": [
+      "tomtom-vector-tiles",
+      "tomtom-traffic-tiles",
+      "tomtom-places-suggest",
+      "tomtom-geocoding",
+      "tomtom-routing"
+    ],
+    "assumptions": [
+      "4 sessions per user per month; 25 map tiles per session.",
+      "Traffic layer on in 20% of sessions at 20 tiles each.",
+      "1 searches, 0.2 geocodes and 0.3 routes per session.",
+      "20% of users sign in (Supabase auth MAU).",
+      "Government feeds are polled centrally, so their cost does not grow with users.",
+      "Excludes hosting compute beyond the Supabase Pro credit, monitoring, push, SMS, domains and tax."
+    ]
+  },
+  {
+    "monthlyActiveUsers": 1000000,
+    "profile": "typical",
+    "sessions": 12000000,
+    "lines": [
+      {
+        "sku": "tomtom-vector-tiles",
+        "vendor": "TomTom",
+        "units": 480000000,
+        "billing": {
+          "sku": "tomtom-vector-tiles",
+          "units": 480000000,
+          "currency": "EUR",
+          "amount": null,
+          "status": "UNKNOWN_OVERAGE",
+          "remainingFreeUnits": 0,
+          "explanation": "Usage exceeds the published free allowance and the overage rate is not published. Obtain the rate before enabling."
+        },
+        "aud": null
+      },
+      {
+        "sku": "tomtom-traffic-tiles",
+        "vendor": "TomTom",
+        "units": 144000000,
+        "billing": {
+          "sku": "tomtom-traffic-tiles",
+          "units": 144000000,
+          "currency": "EUR",
+          "amount": null,
+          "status": "UNKNOWN_OVERAGE",
+          "remainingFreeUnits": 0,
+          "explanation": "Usage exceeds the published free allowance and the overage rate is not published. Obtain the rate before enabling."
+        },
+        "aud": null
+      },
+      {
+        "sku": "tomtom-places-suggest",
+        "vendor": "TomTom",
+        "units": 24000000,
+        "billing": {
+          "sku": "tomtom-places-suggest",
+          "units": 24000000,
+          "currency": "EUR",
+          "amount": null,
+          "status": "UNKNOWN_OVERAGE",
+          "remainingFreeUnits": 0,
+          "explanation": "Usage exceeds the published free allowance and the overage rate is not published. Obtain the rate before enabling."
+        },
+        "aud": null
+      },
+      {
+        "sku": "tomtom-geocoding",
+        "vendor": "TomTom",
+        "units": 6000000,
+        "billing": {
+          "sku": "tomtom-geocoding",
+          "units": 6000000,
+          "currency": "EUR",
+          "amount": null,
+          "status": "UNKNOWN_OVERAGE",
+          "remainingFreeUnits": 0,
+          "explanation": "Usage exceeds the published free allowance and the overage rate is not published. Obtain the rate before enabling."
+        },
+        "aud": null
+      },
+      {
+        "sku": "tomtom-routing",
+        "vendor": "TomTom",
+        "units": 12000000,
+        "billing": {
+          "sku": "tomtom-routing",
+          "units": 12000000,
+          "currency": "EUR",
+          "amount": null,
+          "status": "UNKNOWN_OVERAGE",
+          "remainingFreeUnits": 0,
+          "explanation": "Usage exceeds the published free allowance and the overage rate is not published. Obtain the rate before enabling."
+        },
+        "aud": null
+      },
+      {
+        "sku": "supabase-pro",
+        "vendor": "Supabase",
+        "units": 350000,
+        "billing": {
+          "sku": "supabase-pro",
+          "units": 350000,
+          "currency": "USD",
+          "amount": "837.50",
+          "status": "BILLED",
+          "remainingFreeUnits": 0,
+          "explanation": "Billed at published rates (https://supabase.com/pricing)."
+        },
+        "aud": null
+      },
+      {
+        "sku": "supabase-egress",
+        "vendor": "Supabase",
+        "units": 9375,
+        "billing": {
+          "sku": "supabase-egress",
+          "units": 9375,
+          "currency": "USD",
+          "amount": "821.25",
+          "status": "BILLED",
+          "remainingFreeUnits": 0,
+          "explanation": "Billed at published rates (https://supabase.com/pricing)."
+        },
+        "aud": null
+      }
+    ],
+    "knownByCurrency": {
+      "USD": "1658.75"
+    },
+    "knownAud": null,
+    "unknownSkus": [
+      "tomtom-vector-tiles",
+      "tomtom-traffic-tiles",
+      "tomtom-places-suggest",
+      "tomtom-geocoding",
+      "tomtom-routing"
+    ],
+    "assumptions": [
+      "12 sessions per user per month; 40 map tiles per session.",
+      "Traffic layer on in 40% of sessions at 30 tiles each.",
+      "2 searches, 0.5 geocodes and 1 routes per session.",
+      "35% of users sign in (Supabase auth MAU).",
+      "Government feeds are polled centrally, so their cost does not grow with users.",
+      "Excludes hosting compute beyond the Supabase Pro credit, monitoring, push, SMS, domains and tax."
+    ]
+  },
+  {
+    "monthlyActiveUsers": 1000000,
+    "profile": "heavy",
+    "sessions": 40000000,
+    "lines": [
+      {
+        "sku": "tomtom-vector-tiles",
+        "vendor": "TomTom",
+        "units": 2400000000,
+        "billing": {
+          "sku": "tomtom-vector-tiles",
+          "units": 2400000000,
+          "currency": "EUR",
+          "amount": null,
+          "status": "UNKNOWN_OVERAGE",
+          "remainingFreeUnits": 0,
+          "explanation": "Usage exceeds the published free allowance and the overage rate is not published. Obtain the rate before enabling."
+        },
+        "aud": null
+      },
+      {
+        "sku": "tomtom-traffic-tiles",
+        "vendor": "TomTom",
+        "units": 1120000000,
+        "billing": {
+          "sku": "tomtom-traffic-tiles",
+          "units": 1120000000,
+          "currency": "EUR",
+          "amount": null,
+          "status": "UNKNOWN_OVERAGE",
+          "remainingFreeUnits": 0,
+          "explanation": "Usage exceeds the published free allowance and the overage rate is not published. Obtain the rate before enabling."
+        },
+        "aud": null
+      },
+      {
+        "sku": "tomtom-places-suggest",
+        "vendor": "TomTom",
+        "units": 120000000,
+        "billing": {
+          "sku": "tomtom-places-suggest",
+          "units": 120000000,
+          "currency": "EUR",
+          "amount": null,
+          "status": "UNKNOWN_OVERAGE",
+          "remainingFreeUnits": 0,
+          "explanation": "Usage exceeds the published free allowance and the overage rate is not published. Obtain the rate before enabling."
+        },
+        "aud": null
+      },
+      {
+        "sku": "tomtom-geocoding",
+        "vendor": "TomTom",
+        "units": 40000000,
+        "billing": {
+          "sku": "tomtom-geocoding",
+          "units": 40000000,
+          "currency": "EUR",
+          "amount": null,
+          "status": "UNKNOWN_OVERAGE",
+          "remainingFreeUnits": 0,
+          "explanation": "Usage exceeds the published free allowance and the overage rate is not published. Obtain the rate before enabling."
+        },
+        "aud": null
+      },
+      {
+        "sku": "tomtom-routing",
+        "vendor": "TomTom",
+        "units": 80000000,
+        "billing": {
+          "sku": "tomtom-routing",
+          "units": 80000000,
+          "currency": "EUR",
+          "amount": null,
+          "status": "UNKNOWN_OVERAGE",
+          "remainingFreeUnits": 0,
+          "explanation": "Usage exceeds the published free allowance and the overage rate is not published. Obtain the rate before enabling."
+        },
+        "aud": null
+      },
+      {
+        "sku": "supabase-pro",
+        "vendor": "Supabase",
+        "units": 500000,
+        "billing": {
+          "sku": "supabase-pro",
+          "units": 500000,
+          "currency": "USD",
+          "amount": "1325.00",
+          "status": "BILLED",
+          "remainingFreeUnits": 0,
+          "explanation": "Billed at published rates (https://supabase.com/pricing)."
+        },
+        "aud": null
+      },
+      {
+        "sku": "supabase-egress",
+        "vendor": "Supabase",
+        "units": 58594,
+        "billing": {
+          "sku": "supabase-egress",
+          "units": 58594,
+          "currency": "USD",
+          "amount": "5250.96",
+          "status": "BILLED",
+          "remainingFreeUnits": 0,
+          "explanation": "Billed at published rates (https://supabase.com/pricing)."
+        },
+        "aud": null
+      }
+    ],
+    "knownByCurrency": {
+      "USD": "6575.96"
+    },
+    "knownAud": null,
+    "unknownSkus": [
+      "tomtom-vector-tiles",
+      "tomtom-traffic-tiles",
+      "tomtom-places-suggest",
+      "tomtom-geocoding",
+      "tomtom-routing"
+    ],
+    "assumptions": [
+      "40 sessions per user per month; 60 map tiles per session.",
+      "Traffic layer on in 70% of sessions at 40 tiles each.",
+      "3 searches, 1 geocodes and 2 routes per session.",
+      "50% of users sign in (Supabase auth MAU).",
+      "Government feeds are polled centrally, so their cost does not grow with users.",
+      "Excludes hosting compute beyond the Supabase Pro credit, monitoring, push, SMS, domains and tax."
+    ]
+  }
+]

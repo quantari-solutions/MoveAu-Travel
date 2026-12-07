@@ -1,0 +1,29 @@
+# Local stack: PostGIS + API (with embedded worker, serving the web app).
+#   docker compose -f infrastructure/docker/docker-compose.yml up --build
+# Then: docker compose -f infrastructure/docker/docker-compose.yml exec api npm run db:migrate
+services:
+  db:
+    image: postgis/postgis:16-3.4
+    environment:
+      POSTGRES_USER: moveau
+      POSTGRES_PASSWORD: moveau-local-only
+      POSTGRES_DB: moveau
+    ports: ["127.0.0.1:5432:5432"]
+    volumes: [moveau-db:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U moveau"]
+      interval: 5s
+      retries: 10
+  api:
+    build:
+      context: ../..
+      dockerfile: infrastructure/docker/Dockerfile
+    env_file: [../../.env]
+    environment:
+      DATABASE_URL: postgresql://moveau:moveau-local-only@db:5432/moveau
+      HOST: 0.0.0.0
+    ports: ["127.0.0.1:8787:8787"]
+    depends_on:
+      db: { condition: service_healthy }
+volumes:
+  moveau-db:
