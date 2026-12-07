@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from './api';
+import { AskBar } from './AskBar';
 import { Icon } from './components';
 import { useApi, useSaved, useSettings } from './settings';
 import { Home } from './views/Home';
@@ -56,6 +57,7 @@ export function App() {
             <div className="brand-by">by Quantari Solutions</div>
           </div>
         </a>
+        <AskBar settings={settings} go={go} />
         <div className="header-actions">
           {demo ? <span className="tag" title="This deployment serves synthetic demonstration data">DEMO DATA</span> : <span className="tag good">LIVE</span>}
           <button type="button" className="icon-btn" aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`} onClick={() => update({ theme: theme === 'dark' ? 'light' : 'dark' })}>

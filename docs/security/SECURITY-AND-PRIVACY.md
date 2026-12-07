@@ -21,7 +21,8 @@
 - Every request is validated against a JSON schema; unexpected input is rejected.
 - Coordinates must be inside Australia, and map boxes are limited to 2 degrees.
 - Request bodies are capped at 256 kB.
-- Rate limit: 300 requests a minute per client.
+- Rate limit: 300 requests a minute per client, and 30 a minute for Ask MoveAU.
+- Ask MoveAU reads other endpoints through in-process calls. Those carry a random per-process token, so they do not count against the caller's limit; outside callers cannot know the token.
 - CORS is limited to `CORS_ORIGINS`.
 - Response headers:
   - `X-Content-Type-Options: nosniff`
@@ -39,6 +40,8 @@
 - The default map loads no third-party tiles.
 - The browser talks only to the MoveAU server, which talks to providers.
 - Providers therefore never see a user's location or IP address.
+- **Ask MoveAU and Claude.** With Claude switched on, the words of a request go to Anthropic's API from the server. Claude never receives the user's location, IP address or anything else. The request text is not written to logs or the database; only a count of requests and tokens is kept. Check Anthropic's data retention terms for the account before switching it on.
+- **Speech.** Voice input and spoken answers use the browser's own speech features. Some browsers (Chrome and Edge, for example) send the recorded audio to their vendor's speech service to turn it into text. MoveAU receives only the resulting words. The Profile screen says this.
 
 ## Personal information in Phase 1
 
@@ -48,6 +51,9 @@ Phase 1 has no accounts, so MoveAU does not store personal information on its se
 | --- | --- | --- |
 | Saved places, preferences, theme | The user's browser (local storage) | Never sent to the server. Cleared by clearing site data. |
 | Location for "near me" queries | Sent with each request, not stored | Not written to logs or the database. |
+| Ask MoveAU questions | Sent to the MoveAU server; with Claude on, the words alone go on to Anthropic | Not logged or stored by MoveAU. |
+| Location for Ask MoveAU | Asked for only when the user taps "Use my location"; kept in the page's memory for that visit | Never sent to Claude. |
+| Voice | Handled by the browser | May be processed by the browser vendor's speech service. |
 | IP address | Held in memory by the rate limiter for one minute | Hosting providers may log IPs; check the host's settings. |
 
 ## Required before accounts or analytics

@@ -14,7 +14,7 @@ Every stored fact carries its source: provider, observed time, ingested time, wh
 | `provider_capabilities` | What each provider supplies, per state | `provider_id`, `capability`, `jurisdiction`, `realtime` |
 | `provider_health` | Last success and error per provider | `status`, `last_success_at`, `last_error_at`, `last_error` (sanitised; never the provider's raw body) |
 | `ingestion_runs` | One row per worker poll | `provider_id`, `capability`, `ok`, `records_in`, `records_rejected`, `error`, `notes` |
-| `api_usage` | Requests per provider, price line and day | `provider_id`, `sku`, `usage_date`, `requests`, `failed` |
+| `api_usage` | Requests per provider, price line and day | `provider_id`, `sku`, `usage_date`, `requests` (billing units: requests, or tokens for token-priced lines such as `anthropic-claude-opus-5-5-input`), `failed` |
 | `api_pricing` | Price lines from the pricing register | `sku`, `currency`, `tiers` (JSON; a null price means unknown), `source_url`, `verified_on` |
 | `api_cost_ledger` | Estimates and real invoices | `kind` (ESTIMATE or INVOICE), `amount`, `currency`, `amount_aud`, `fx_rate`, `fx_as_of` |
 | `data_quality_issues` | Rejected or suspicious records | `rule`, `detail`, `quarantined`, `resolved_at` |

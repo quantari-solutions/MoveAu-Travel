@@ -34,7 +34,7 @@ export const UnderstandingSchema = z.object({
   time: z.object({ hour: z.number().int(), minute: z.number().int(), dayOffset: z.number().int() }).nullable(),
 });
 
-/** Kept byte-for-byte stable between requests so it can be cached. */
+/** The fixed instructions, the same for every request. */
 export const SYSTEM_PROMPT = `You turn a traveller's request to MoveAU, an Australian travel app, into a structured query. The request was typed, or spoken and then transcribed by speech recognition, so expect misheard or misspelt words (for example "tall a wong" for Tallawong).
 
 Only fill in the fields. Do not answer the request: MoveAU looks up parking, fuel prices, journeys and incidents from its own data.

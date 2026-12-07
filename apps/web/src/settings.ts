@@ -2,15 +2,18 @@ import { useCallback, useEffect, useState } from 'react';
 import type { FuelType } from '@moveau/shared-types';
 
 export type ThemeChoice = 'dark' | 'light' | 'system';
+/** When Ask MoveAU reads its answer aloud: after a spoken question, after every question, or never. */
+export type SpeakChoice = 'voice' | 'always' | 'never';
 
 export interface Settings {
   theme: ThemeChoice;
   fuelType: FuelType;
   consumption: number;
   litres: number;
+  speakAnswers: SpeakChoice;
 }
 
-const DEFAULTS: Settings = { theme: 'dark', fuelType: 'U91', consumption: 8, litres: 50 };
+const DEFAULTS: Settings = { theme: 'dark', fuelType: 'U91', consumption: 8, litres: 50, speakAnswers: 'voice' };
 const KEY = 'moveau.settings.v1';
 const SAVED_KEY = 'moveau.saved.v1';
 

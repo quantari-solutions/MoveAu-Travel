@@ -44,10 +44,16 @@ const requests: Array<[string, string, unknown?]> = [
   ['GET', '/providers/coverage'],
   ['GET', '/costs/register'],
   ['GET', '/costs/projections'],
+  ['POST', '/assistant/query', { text: 'Where can I park at Tallawong at 8am tomorrow?' }],
+  ['POST', '/assistant/query', { text: 'cheapest diesel near Castle Hill', defaults: { fuelType: 'U91', litres: 45, consumption: 7.5 } }],
+  ['POST', '/assistant/query', { text: 'Fastest way to Martin Place by 9am' }],
+  ['POST', '/assistant/query', { text: 'traffic near Glenhaven', near: { lng: 150.9065, lat: -33.6916 } }],
+  ['POST', '/assistant/query', { text: 'parking at Bondi' }],
   // Errors must match too: out-of-range coordinates, unknown ids, bad bodies.
   ['GET', '/parking/nearby?lng=0&lat=0'],
   ['GET', '/parking/facilities/does-not-exist'],
   ['POST', '/fuel/savings', { litres: 'lots' }],
+  ['POST', '/assistant/query', { text: '' }],
 ];
 
 describe('in-page API used by the prototype', () => {

@@ -1,10 +1,12 @@
 import type { FastifyInstance } from 'fastify';
 import { parseRequest, runAssistant, type ApiCaller, type AssistantQuery } from '@moveau/assistant';
+import { budgetStatus, decidePaidRequest } from '@moveau/cost-engine';
 import { aiAssistantStatus, AI_ASSISTANT_DESCRIPTOR } from '@moveau/provider-adapters';
 import { FUEL_TYPES, type FuelType, type LngLat } from '@moveau/shared-types';
 import type { Understander } from '../assistant-claude';
 import { modelSku } from '../assistant-models';
 import { ApiError, envelope, latSchema, lngSchema, type AppContext } from '../http';
+import { monthStart, monthToDate } from '../spend';
 
 export interface AssistantRouteOptions {
   /** Reads other MoveAU endpoints, as the app does. */
@@ -13,17 +15,25 @@ export interface AssistantRouteOptions {
   understander?: Understander | null;
 }
 
-const monthStart = (now: number) => new Date(now).toISOString().slice(0, 8) + '01';
 const utcDate = (now: number) => new Date(now).toISOString().slice(0, 10);
 export const ASSISTANT_REQUEST_SKU = 'anthropic-assistant-request';
 
-/** Whether this request may go to Claude: switched on, paid APIs approved, a known price and under the monthly cap. */
+/**
+ * Whether this request may go to Claude: switched on, paid APIs approved, a
+ * known price, the paid-API budget not paused, and under the monthly request
+ * cap. Claude bills in US dollars and MoveAU does not guess an exchange rate,
+ * so its own spend is bounded by the request cap rather than the AUD budget.
+ */
 export async function claudeGate(context: AppContext, understander: Understander | null | undefined): Promise<{ allowed: boolean; reason: string }> {
   const { config } = context;
   const status = aiAssistantStatus(config);
   if (status.status !== 'CONNECTED') return { allowed: false, reason: status.reason };
   if (!understander) return { allowed: false, reason: 'Claude is not set up on this server.' };
   if (!modelSku(config.AI_ASSISTANT_MODEL)) return { allowed: false, reason: `No price for ${config.AI_ASSISTANT_MODEL} is in the pricing register, so it is not used.` };
+  // Ask MoveAU is not essential: it pauses above 90% of the paid-API budget, as other non-essential paid calls do.
+  const { spentAud } = await monthToDate(context);
+  const decision = decidePaidRequest(budgetStatus(config.MONTHLY_API_BUDGET_AUD, spentAud), { essential: false, hasCache: false });
+  if (!decision.allowed) return { allowed: false, reason: decision.reason };
   const used = (await context.store.usageSince(monthStart(context.now())))
     .filter((row) => row.sku === ASSISTANT_REQUEST_SKU)
     .reduce((sum, row) => sum + row.requests, 0);

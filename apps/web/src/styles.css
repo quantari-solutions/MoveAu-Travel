@@ -287,6 +287,220 @@ select:focus {
   align-items: center;
   gap: 10px;
 }
+
+/* ── Ask MoveAU ─────────────────────────────────────────────────── */
+.ask {
+  position: relative;
+  flex: 1 1 420px;
+  max-width: 640px;
+  min-width: 0;
+  margin: 0 auto;
+}
+.ask-form {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 4px 4px 12px;
+  border-radius: 9999px;
+  background: var(--bg-alt);
+  border: 1px solid var(--border-accent);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.ask-form:focus-within {
+  border-color: var(--primary-dark);
+  box-shadow: 0 0 0 3px var(--secondary-tint);
+}
+.ask-icon {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  color: var(--accent-text);
+}
+.ask-input,
+.ask-input:focus {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  padding: 7px 4px;
+  outline: none;
+}
+.ask-input::-webkit-search-cancel-button {
+  display: none;
+}
+.ask-input::placeholder {
+  color: var(--text-faint);
+}
+.ask-mic,
+.ask-send {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 9999px;
+  display: grid;
+  place-items: center;
+}
+.ask-mic svg,
+.ask-send svg {
+  width: 19px;
+  height: 19px;
+}
+.ask-mic {
+  background: linear-gradient(120deg, #f0c44c, #d4a017);
+  color: #050508;
+}
+.ask-mic.listening {
+  background: var(--error);
+  color: #fff;
+  animation: ask-pulse 1.4s ease-out infinite;
+}
+@keyframes ask-pulse {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--error) 55%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 12px transparent;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ask-mic.listening {
+    animation: none;
+  }
+}
+.ask-send {
+  color: var(--accent-text);
+  border: 1px solid var(--border-accent);
+}
+.ask-send:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.ask-panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  right: 0;
+  z-index: 40;
+  max-height: min(72vh, 640px);
+  overflow: auto;
+  padding: 14px;
+  border-radius: 16px;
+  background: var(--card);
+  border: 1px solid var(--border-accent);
+  box-shadow: var(--shadow);
+}
+.ask-result {
+  display: grid;
+  gap: 12px;
+}
+.ask-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+.ask-understood {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+.ask-understood .tag {
+  white-space: normal;
+}
+.ask-head-actions {
+  display: flex;
+  gap: 6px;
+  flex: none;
+}
+.ask-panel .icon-btn {
+  flex: none;
+}
+.ask-panel .icon-btn svg {
+  width: 17px;
+  height: 17px;
+}
+/* On narrow screens the button drops below the text instead of squeezing it. */
+.ask-best .row-main,
+.ask-option .row-main {
+  flex: 1 1 220px;
+}
+.ask-answer {
+  font-size: 16px;
+  line-height: 1.5;
+}
+.ask-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-muted);
+  font-size: 14px;
+}
+.ask-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 9999px;
+  background: var(--error);
+  flex: none;
+}
+.ask-best {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--primary-dark);
+  background: linear-gradient(120deg, var(--secondary-tint), transparent 70%);
+}
+.ask-option-title {
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ask-option {
+  flex-wrap: wrap;
+}
+.btn-outline.small {
+  padding: 5px 12px;
+  font-size: 13px;
+}
+.ask-suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ask-suggestions .chip {
+  border: 1px solid var(--border-accent);
+  background: var(--bg-alt);
+  font-weight: 500;
+  text-align: left;
+}
+.ask-suggestions .chip:hover {
+  border-color: var(--primary-dark);
+  color: var(--text);
+}
+.link {
+  color: var(--accent-text);
+  text-decoration: underline;
+  padding: 0;
+}
+@media (max-width: 760px) {
+  .header {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+  .ask {
+    order: 3;
+    flex-basis: 100%;
+    max-width: none;
+  }
+  .ask-panel {
+    max-height: calc(100dvh - 190px);
+  }
+}
 .icon-btn {
   width: 36px;
   height: 36px;

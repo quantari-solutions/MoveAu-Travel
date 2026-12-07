@@ -3,7 +3,7 @@ import { FUEL_TYPES, FUEL_TYPE_LABELS, type FuelType } from '@moveau/shared-type
 import { api } from '../api';
 import { Card, ErrorNote, Loading } from '../components';
 import { age } from '../format';
-import type { Settings, ThemeChoice } from '../settings';
+import type { Settings, SpeakChoice, ThemeChoice } from '../settings';
 import { useApi } from '../settings';
 
 const STATUS_TONE: Record<string, string> = { CONNECTED: 'good', LIVE: 'good', DEMO: '', CONFIGURED: '', ERROR: 'bad', MISSING_CREDENTIALS: 'bad', DISABLED: 'neutral', NOT_IMPLEMENTED: 'neutral', BUILT_NOT_ENABLED: 'neutral', PLANNED: 'neutral', NONE: 'neutral' };
@@ -163,7 +163,7 @@ function Admin() {
           {data.usage.lines.length === 0 ? <div className="empty">No metered provider requests this month.</div> : null}
           {data.usage.lines.map((line) => (
             <div key={line.sku} className="row">
-              <div className="row-main"><div className="row-title">{line.sku}</div><div className="faint">{line.units.toLocaleString('en-AU')} requests · {line.billing.status.replaceAll('_', ' ').toLowerCase()}</div></div>
+              <div className="row-main"><div className="row-title">{line.sku}</div><div className="faint">{line.units.toLocaleString('en-AU')} {line.sku.startsWith('anthropic-claude-') ? 'tokens' : 'requests'} · {line.billing.status.replaceAll('_', ' ').toLowerCase()}</div></div>
               <span className="mono">{line.billing.amount === null ? 'unknown' : `${line.billing.currency} ${line.billing.amount}`}</span>
             </div>
           ))}
@@ -195,6 +195,19 @@ export function Profile({ settings, update }: { settings: Settings; update: (pat
                 </button>
               ))}
             </div>
+          </Card>
+          <Card title="Ask MoveAU">
+            <p className="muted" style={{ marginBottom: 10 }}>Read answers aloud</p>
+            <div className="segmented" role="group" aria-label="Read answers aloud">
+              {([['voice', 'When I speak'], ['always', 'Always'], ['never', 'Never']] as Array<[SpeakChoice, string]>).map(([choice, label]) => (
+                <button key={choice} type="button" aria-pressed={settings.speakAnswers === choice} onClick={() => update({ speakAnswers: choice })}>
+                  {label}
+                </button>
+              ))}
+            </div>
+            <p className="faint" style={{ marginTop: 10 }}>
+              Speech uses your browser. Some browsers, such as Chrome and Edge, send what you say to their own speech service to turn it into text. Your location is used only when you tap “Use my location”, and only for that visit.
+            </p>
           </Card>
           <Card title="Your car">
             <div className="form-grid">

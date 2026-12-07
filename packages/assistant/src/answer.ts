@@ -158,6 +158,7 @@ export function toSpeech(text: string): string {
     .replace(/\s*[–—]\s*/g, ', ')
     .replace(/~/g, 'about ')
     .replace(/(\d) c\/L\b/g, '$1 cents a litre')
+    .replace(/(\d) km round trip\b/g, '$1 kilometre round trip')
     .replace(/(\d) km\b/g, '$1 kilometres')
     .replace(/(\d) m\b/g, '$1 metres')
     .replace(/\b1 min\b/g, '1 minute')
@@ -316,7 +317,7 @@ async function answerFuel(run: AssistantRun, where: Where): Promise<Outcome> {
   });
   const cheapest = stations[0]!;
   const nearest = [...stations].sort((a, b) => a.detourKm - b.detourKm)[0]!;
-  let answer = `Cheapest ${FUEL_SPOKEN[fuelType]} within ${radiusKm} km of ${where.label}, counting the detour: ${cheapest.name} at ${cheapest.centsPerLitre.toFixed(1)} c/L. Filling ${litres} L comes to about ${money(cheapest.effectiveCostCents)}, including the fuel used on the ${cheapest.detourKm} km round trip.`;
+  let answer = `Cheapest ${FUEL_SPOKEN[fuelType]} within ${radiusKm} km of ${where.label}, counting the detour: ${cheapest.name} at ${cheapest.centsPerLitre.toFixed(1)} c/L. Filling ${litres} L comes to about ${money(cheapest.effectiveCostCents)}, including the fuel for a ${cheapest.detourKm} km round trip.`;
   answer += cheapest.stationId === nearest.stationId ? ' It is also the nearest station.' : cheapest.savingsVersusNearestCents > 0 ? ` That is ${money(cheapest.savingsVersusNearestCents)} less than the nearest station, ${nearest.name}.` : '';
   const best = option(cheapest, true);
   return { status: 'ANSWERED', answer, best, options: [best, ...stations.slice(1, 5).map((station) => option(station, false))], notices };
@@ -330,7 +331,7 @@ const COMMUTE_PLACES = new Set(['Martin Place', 'Rouse Hill']);
 
 function journeyDetail(journey: Journey): string {
   const changes = journey.transfers === 0 ? 'no changes' : plural(journey.transfers, 'change');
-  return `${minutesText(journey.totalMinutes)} · ${journey.cost.totalCents === null ? 'cost unknown' : money(journey.cost.totalCents)} one way · ${changes} · ${minutesText(journey.walkingMinutes)} walking`;
+  return `${minutesText(journey.totalMinutes)} · ${journey.cost.totalCents === null ? 'cost unknown' : `${money(journey.cost.totalCents)} one way`} · ${changes} · ${minutesText(journey.walkingMinutes)} walking`;
 }
 
 async function answerCommute(run: AssistantRun, named: Place | null): Promise<Outcome> {

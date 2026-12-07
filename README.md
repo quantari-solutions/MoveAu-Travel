@@ -6,6 +6,7 @@ MoveAU is an Australian travel app from Quantari Solutions. It puts public trans
 
 - The app runs end to end on demonstration data, and every demo value is labelled.
 - Live adapters are built for Transport for NSW, NSW FuelCheck and City of Melbourne parking sensors. They are tested against recorded or documented responses. None has been switched on with a real key yet.
+- **Ask MoveAU** sits at the top of every screen. Type or tap the microphone and say what you need, for example "Where can I park at Tallawong at 8am tomorrow?". It answers with the best option from MoveAU's own data and can read the answer aloud.
 - See [implementation status](docs/IMPLEMENTATION-STATUS.md) for details.
 
 ## What works today
@@ -13,6 +14,7 @@ MoveAU is an Australian travel app from Quantari Solutions. It puts public trans
 | Area | Status |
 | --- | --- |
 | Web app (map, home, trips, saved, profile) | Working on demo data, in dark and light Quantari themes. |
+| Ask MoveAU (type or speak a request, get the best option) | Working on demo data with the free built-in parser. Claude can do the understanding step instead; it is off by default. |
 | API (`/api/v1`, OpenAPI 3.1) | Working. Every response says whether it holds demo data. |
 | Ingestion worker | Working. Polls each provider within its quota and records every request. |
 | Database | PostgreSQL 16 + PostGIS 3.4 schema with 44 tables. Migrations are tested. Without a database, data is held in memory. |
@@ -50,6 +52,17 @@ npm run build:prototype -w @moveau/web
 ```
 
 This writes `apps/web/dist-prototype/`, a static copy of the app that runs the real API code inside the page on demonstration data. Open it from any static host to show the app without running a server. A test sends the same requests to it and to the Fastify server and checks that the answers match. Admin tools are not included.
+
+### Switch on Claude for Ask MoveAU (optional, paid)
+
+Ask MoveAU works without any AI service: a built-in parser understands requests about parking, fuel, the commute and traffic. Claude understands looser wording and misheard speech better. It only turns the words into a structured request; MoveAU still writes the answer from its own data.
+
+1. Create an API key in the Claude Console and put it in `.env` on the server as `ANTHROPIC_API_KEY`.
+2. Set `ENABLE_AI_ASSISTANT=true`, `ENABLE_PAID_APIS=true` and a `MONTHLY_API_BUDGET_AUD` above 0.
+3. Optionally change `AI_ASSISTANT_MONTHLY_REQUEST_LIMIT` (default 1,000 requests a month) and `AI_ASSISTANT_MODEL` (default `claude-opus-5-5`; `claude-haiku-5-5` costs about 40 times less per request).
+4. Restart. Answers then say "Understood by Claude". Requests and tokens appear in **Profile → Providers and costs → Admin**.
+
+If Claude fails, is over the cap, or the budget is paused, the built-in parser answers and the app says so. See [pricing](docs/financials/PRICING.md) for costs.
 
 ### With PostgreSQL and PostGIS
 
@@ -119,6 +132,7 @@ packages/traffic            Incidents, congestion levels and legend
 packages/fuel               Fuel prices and cheapest-after-detour savings
 packages/journey-planner    Journey comparison and ranking
 packages/cost-engine        Pricing register, quota planning, cost projections
+packages/assistant          Ask MoveAU: understands requests, answers from MoveAU data
 packages/database           Migrations, Postgres and memory stores, seed data
 database/migrations         SQL schema (PostGIS)
 infrastructure/docker       Dockerfile and Compose file

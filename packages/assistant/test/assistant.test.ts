@@ -82,6 +82,7 @@ describe('speech', () => {
     expect(toSpeech('[Demo] Park&Ride – Tallawong P2, 160 m away, 1 min ago, 1 h 5 min, 167.1 c/L, 19.9 km, 50 L')).toBe(
       'Park and Ride, Tallawong P 2, 160 metres away, 1 minute ago, 1 hour 5 minutes, 167.1 cents a litre, 19.9 kilometres, 50 litres',
     );
+    expect(toSpeech('the fuel for a 17.4 km round trip')).toBe('the fuel for a 17.4 kilometre round trip');
   });
 });
 

@@ -18,6 +18,14 @@ All keys go in the server's environment (`.env` locally, the host's secret store
 | `ADMIN_API_TOKEN` | Protects `/api/v1/admin/*` | At least 24 random characters. Required in production; admin endpoints return 503 when it is unset. |
 | `CORS_ORIGINS` | Which web origins may call the API | Set to the real web address in production. |
 
+## Optional: Claude for Ask MoveAU
+
+| Variable | Provider | How to get it | Cost | Status |
+| --- | --- | --- | --- | --- |
+| `ANTHROPIC_API_KEY` | Anthropic (Claude) | Sign in to the Claude Console (platform.claude.com), add billing, create an API key | Per token; see [pricing](../financials/PRICING.md). Bounded by `AI_ASSISTANT_MONTHLY_REQUEST_LIMIT`. | ☐ Not needed: the built-in parser works without it |
+
+It is used only when `ENABLE_AI_ASSISTANT=true`, `ENABLE_PAID_APIS=true` and `MONTHLY_API_BUDGET_AUD` is above 0.
+
 ## Later phases
 
 | Variable(s) | Provider | Phase | Before you get it |

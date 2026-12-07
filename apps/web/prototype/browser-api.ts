@@ -7,7 +7,8 @@
  * and answers the web app's fetch calls to /api/v1. Only demonstration data
  * exists here: no request leaves the page.
  *
- * Admin routes are not included: they need a server-side token.
+ * Admin routes are not included: they need a server-side token. Ask MoveAU
+ * runs with the built-in parser only: Claude needs a server-side key.
  */
 import Ajv, { type ValidateFunction } from 'ajv';
 import addFormats from 'ajv-formats';
@@ -16,6 +17,7 @@ import { createAdapters } from '@moveau/provider-adapters';
 import { MemoryStore } from '../../../packages/database/src/memory-store';
 import { seedStore, syncAllProviders } from '../../../packages/database/src/seed';
 import { ApiError, envelope, type AppContext } from '../../../services/api/src/http';
+import { assistantRoutes } from '../../../services/api/src/routes/assistant';
 import { costRoutes } from '../../../services/api/src/routes/costs';
 import { fuelRoutes } from '../../../services/api/src/routes/fuel';
 import { journeyRoutes } from '../../../services/api/src/routes/journeys';
@@ -112,6 +114,13 @@ export class BrowserApi {
     journeyRoutes(instance, context);
     providerRoutes(instance, context);
     costRoutes(instance, context);
+    assistantRoutes(instance, context, {
+      understander: null,
+      call: async (method, path, body) => {
+        const result = await this.handle(method, path, body === undefined ? undefined : JSON.stringify(body));
+        return { status: result.status, body: JSON.parse(result.body) as unknown };
+      },
+    });
   }
 
   private add(method: Route['method'], path: string, options: { schema?: RouteSchema }, handler: Handler): void {

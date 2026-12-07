@@ -108,11 +108,41 @@
           "explanation": "Within the published free allowance."
         },
         "aud": null
+      },
+      {
+        "sku": "anthropic-claude-opus-5-5-input",
+        "vendor": "Anthropic",
+        "units": 120000,
+        "billing": {
+          "sku": "anthropic-claude-opus-5-5-input",
+          "units": 120000,
+          "currency": "USD",
+          "amount": "0.48",
+          "status": "BILLED",
+          "remainingFreeUnits": null,
+          "explanation": "Billed at published rates (https://platform.claude.com/docs/en/about-claude/pricing)."
+        },
+        "aud": null
+      },
+      {
+        "sku": "anthropic-claude-opus-5-5-output",
+        "vendor": "Anthropic",
+        "units": 32000,
+        "billing": {
+          "sku": "anthropic-claude-opus-5-5-output",
+          "units": 32000,
+          "currency": "USD",
+          "amount": "0.64",
+          "status": "BILLED",
+          "remainingFreeUnits": null,
+          "explanation": "Billed at published rates (https://platform.claude.com/docs/en/about-claude/pricing)."
+        },
+        "aud": null
       }
     ],
     "knownByCurrency": {
       "EUR": "0.00",
-      "USD": "25.00"
+      "USD": "26.12"
     },
     "knownAud": null,
     "unknownSkus": [],
@@ -121,6 +151,7 @@
       "Traffic layer on in 20% of sessions at 20 tiles each.",
       "1 searches, 0.2 geocodes and 0.3 routes per session.",
       "20% of users sign in (Supabase auth MAU).",
+      "Ask MoveAU with Claude switched on (it is off by default; the built-in parser costs nothing): 0.2 requests per session, about 1500 input and 400 output tokens each on Claude Opus 5.5.",
       "Government feeds are polled centrally, so their cost does not grow with users.",
       "Excludes hosting compute beyond the Supabase Pro credit, monitoring, push, SMS, domains and tax."
     ]
@@ -234,11 +265,41 @@
           "explanation": "Within the published free allowance."
         },
         "aud": null
+      },
+      {
+        "sku": "anthropic-claude-opus-5-5-input",
+        "vendor": "Anthropic",
+        "units": 900000,
+        "billing": {
+          "sku": "anthropic-claude-opus-5-5-input",
+          "units": 900000,
+          "currency": "USD",
+          "amount": "3.60",
+          "status": "BILLED",
+          "remainingFreeUnits": null,
+          "explanation": "Billed at published rates (https://platform.claude.com/docs/en/about-claude/pricing)."
+        },
+        "aud": null
+      },
+      {
+        "sku": "anthropic-claude-opus-5-5-output",
+        "vendor": "Anthropic",
+        "units": 240000,
+        "billing": {
+          "sku": "anthropic-claude-opus-5-5-output",
+          "units": 240000,
+          "currency": "USD",
+          "amount": "4.80",
+          "status": "BILLED",
+          "remainingFreeUnits": null,
+          "explanation": "Billed at published rates (https://platform.claude.com/docs/en/about-claude/pricing)."
+        },
+        "aud": null
       }
     ],
     "knownByCurrency": {
       "EUR": "0.00",
-      "USD": "25.00"
+      "USD": "33.40"
     },
     "knownAud": null,
     "unknownSkus": [],
@@ -247,6 +308,7 @@
       "Traffic layer on in 40% of sessions at 30 tiles each.",
       "2 searches, 0.5 geocodes and 1 routes per session.",
       "35% of users sign in (Supabase auth MAU).",
+      "Ask MoveAU with Claude switched on (it is off by default; the built-in parser costs nothing): 0.5 requests per session, about 1500 input and 400 output tokens each on Claude Opus 5.5.",
       "Government feeds are polled centrally, so their cost does not grow with users.",
       "Excludes hosting compute beyond the Supabase Pro credit, monitoring, push, SMS, domains and tax."
     ]
@@ -360,11 +422,41 @@
           "explanation": "Within the published free allowance."
         },
         "aud": null
+      },
+      {
+        "sku": "anthropic-claude-opus-5-5-input",
+        "vendor": "Anthropic",
+        "units": 6000000,
+        "billing": {
+          "sku": "anthropic-claude-opus-5-5-input",
+          "units": 6000000,
+          "currency": "USD",
+          "amount": "24.00",
+          "status": "BILLED",
+          "remainingFreeUnits": null,
+          "explanation": "Billed at published rates (https://platform.claude.com/docs/en/about-claude/pricing)."
+        },
+        "aud": null
+      },
+      {
+        "sku": "anthropic-claude-opus-5-5-output",
+        "vendor": "Anthropic",
+        "units": 1600000,
+        "billing": {
+          "sku": "anthropic-claude-opus-5-5-output",
+          "units": 1600000,
+          "currency": "USD",
+          "amount": "32.00",
+          "status": "BILLED",
+          "remainingFreeUnits": null,
+          "explanation": "Billed at published rates (https://platform.claude.com/docs/en/about-claude/pricing)."
+        },
+        "aud": null
       }
     ],
     "knownByCurrency": {
       "EUR": "0.00",
-      "USD": "25.00"
+      "USD": "81.00"
     },
     "knownAud": null,
     "unknownSkus": [
@@ -376,6 +468,7 @@
       "Traffic layer on in 70% of sessions at 40 tiles each.",
       "3 searches, 1 geocodes and 2 routes per session.",
       "50% of users sign in (Supabase auth MAU).",
+      "Ask MoveAU with Claude switched on (it is off by default; the built-in parser costs nothing): 1 requests per session, about 1500 input and 400 output tokens each on Claude Opus 5.5.",
       "Government feeds are polled centrally, so their cost does not grow with users.",
       "Excludes hosting compute beyond the Supabase Pro credit, monitoring, push, SMS, domains and tax."
     ]
@@ -489,11 +582,41 @@
           "explanation": "Within the published free allowance."
         },
         "aud": null
+      },
+      {
+        "sku": "anthropic-claude-opus-5-5-input",
+        "vendor": "Anthropic",
+        "units": 1200000,
+        "billing": {
+          "sku": "anthropic-claude-opus-5-5-input",
+          "units": 1200000,
+          "currency": "USD",
+          "amount": "4.80",
+          "status": "BILLED",
+          "remainingFreeUnits": null,
+          "explanation": "Billed at published rates (https://platform.claude.com/docs/en/about-claude/pricing)."
+        },
+        "aud": null
+      },
+      {
+        "sku": "anthropic-claude-opus-5-5-output",
+        "vendor": "Anthropic",
+        "units": 320000,
+        "billing": {
+          "sku": "anthropic-claude-opus-5-5-output",
+          "units": 320000,
+          "currency": "USD",
+          "amount": "6.40",
+          "status": "BILLED",
+          "remainingFreeUnits": null,
+          "explanation": "Billed at published rates (https://platform.claude.com/docs/en/about-claude/pricing)."
+        },
+        "aud": null
       }
     ],
     "knownByCurrency": {
       "EUR": "0.00",
-      "USD": "25.00"
+      "USD": "36.20"
     },
     "knownAud": null,
     "unknownSkus": [],
@@ -502,6 +625,7 @@
       "Traffic layer on in 20% of sessions at 20 tiles each.",
       "1 searches, 0.2 geocodes and 0.3 routes per session.",
       "20% of users sign in (Supabase auth MAU).",
+      "Ask MoveAU with Claude switched on (it is off by default; the built-in parser costs nothing): 0.2 requests per session, about 1500 input and 400 output tokens each on Claude Opus 5.5.",
       "Government feeds are polled centrally, so their cost does not grow with users.",
       "Excludes hosting compute beyond the Supabase Pro credit, monitoring, push, SMS, domains and tax."
     ]
@@ -615,11 +739,41 @@
           "explanation": "Within the published free allowance."
         },
         "aud": null
+      },
+      {
+        "sku": "anthropic-claude-opus-5-5-input",
+        "vendor": "Anthropic",
+        "units": 9000000,
+        "billing": {
+          "sku": "anthropic-claude-opus-5-5-input",
+          "units": 9000000,
+          "currency": "USD",
+          "amount": "36.00",
+          "status": "BILLED",
+          "remainingFreeUnits": null,
+          "explanation": "Billed at published rates (https://platform.claude.com/docs/en/about-claude/pricing)."
+        },
+        "aud": null
+      },
+      {
+        "sku": "anthropic-claude-opus-5-5-output",
+        "vendor": "Anthropic",
+        "units": 2400000,
+        "billing": {
+          "sku": "anthropic-claude-opus-5-5-output",
+          "units": 2400000,
+          "currency": "USD",
+          "amount": "48.00",
+          "status": "BILLED",
+          "remainingFreeUnits": null,
+          "explanation": "Billed at published rates (https://platform.claude.com/docs/en/about-claude/pricing)."
+        },
+        "aud": null
       }
     ],
     "knownByCurrency": {
       "EUR": "0.00",
-      "USD": "25.00"
+      "USD": "109.00"
     },
     "knownAud": null,
     "unknownSkus": [
@@ -631,6 +785,7 @@
       "Traffic layer on in 40% of sessions at 30 tiles each.",
       "2 searches, 0.5 geocodes and 1 routes per session.",
       "35% of users sign in (Supabase auth MAU).",
+      "Ask MoveAU with Claude switched on (it is off by default; the built-in parser costs nothing): 0.5 requests per session, about 1500 input and 400 output tokens each on Claude Opus 5.5.",
       "Government feeds are polled centrally, so their cost does not grow with users.",
       "Excludes hosting compute beyond the Supabase Pro credit, monitoring, push, SMS, domains and tax."
     ]
@@ -744,10 +899,40 @@
           "explanation": "Within the published free allowance."
         },
         "aud": null
+      },
+      {
+        "sku": "anthropic-claude-opus-5-5-input",
+        "vendor": "Anthropic",
+        "units": 60000000,
+        "billing": {
+          "sku": "anthropic-claude-opus-5-5-input",
+          "units": 60000000,
+          "currency": "USD",
+          "amount": "240.00",
+          "status": "BILLED",
+          "remainingFreeUnits": null,
+          "explanation": "Billed at published rates (https://platform.claude.com/docs/en/about-claude/pricing)."
+        },
+        "aud": null
+      },
+      {
+        "sku": "anthropic-claude-opus-5-5-output",
+        "vendor": "Anthropic",
+        "units": 16000000,
+        "billing": {
+          "sku": "anthropic-claude-opus-5-5-output",
+          "units": 16000000,
+          "currency": "USD",
+          "amount": "320.00",
+          "status": "BILLED",
+          "remainingFreeUnits": null,
+          "explanation": "Billed at published rates (https://platform.claude.com/docs/en/about-claude/pricing)."
+        },
+        "aud": null
       }
     ],
     "knownByCurrency": {
-      "USD": "25.00"
+      "USD": "585.00"
     },
     "knownAud": null,
     "unknownSkus": [
@@ -762,6 +947,7 @@
       "Traffic layer on in 70% of sessions at 40 tiles each.",
       "3 searches, 1 geocodes and 2 routes per session.",
       "50% of users sign in (Supabase auth MAU).",
+      "Ask MoveAU with Claude switched on (it is off by default; the built-in parser costs nothing): 1 requests per session, about 1500 input and 400 output tokens each on Claude Opus 5.5.",
       "Government feeds are polled centrally, so their cost does not grow with users.",
       "Excludes hosting compute beyond the Supabase Pro credit, monitoring, push, SMS, domains and tax."
     ]
@@ -875,11 +1061,41 @@
           "explanation": "Within the published free allowance."
         },
         "aud": null
+      },
+      {
+        "sku": "anthropic-claude-opus-5-5-input",
+        "vendor": "Anthropic",
+        "units": 12000000,
+        "billing": {
+          "sku": "anthropic-claude-opus-5-5-input",
+          "units": 12000000,
+          "currency": "USD",
+          "amount": "48.00",
+          "status": "BILLED",
+          "remainingFreeUnits": null,
+          "explanation": "Billed at published rates (https://platform.claude.com/docs/en/about-claude/pricing)."
+        },
+        "aud": null
+      },
+      {
+        "sku": "anthropic-claude-opus-5-5-output",
+        "vendor": "Anthropic",
+        "units": 3200000,
+        "billing": {
+          "sku": "anthropic-claude-opus-5-5-output",
+          "units": 3200000,
+          "currency": "USD",
+          "amount": "64.00",
+          "status": "BILLED",
+          "remainingFreeUnits": null,
+          "explanation": "Billed at published rates (https://platform.claude.com/docs/en/about-claude/pricing)."
+        },
+        "aud": null
       }
     ],
     "knownByCurrency": {
       "EUR": "0.00",
-      "USD": "25.00"
+      "USD": "137.00"
     },
     "knownAud": null,
     "unknownSkus": [
@@ -891,6 +1107,7 @@
       "Traffic layer on in 20% of sessions at 20 tiles each.",
       "1 searches, 0.2 geocodes and 0.3 routes per session.",
       "20% of users sign in (Supabase auth MAU).",
+      "Ask MoveAU with Claude switched on (it is off by default; the built-in parser costs nothing): 0.2 requests per session, about 1500 input and 400 output tokens each on Claude Opus 5.5.",
       "Government feeds are polled centrally, so their cost does not grow with users.",
       "Excludes hosting compute beyond the Supabase Pro credit, monitoring, push, SMS, domains and tax."
     ]
@@ -1004,10 +1221,40 @@
           "explanation": "Within the published free allowance."
         },
         "aud": null
+      },
+      {
+        "sku": "anthropic-claude-opus-5-5-input",
+        "vendor": "Anthropic",
+        "units": 90000000,
+        "billing": {
+          "sku": "anthropic-claude-opus-5-5-input",
+          "units": 90000000,
+          "currency": "USD",
+          "amount": "360.00",
+          "status": "BILLED",
+          "remainingFreeUnits": null,
+          "explanation": "Billed at published rates (https://platform.claude.com/docs/en/about-claude/pricing)."
+        },
+        "aud": null
+      },
+      {
+        "sku": "anthropic-claude-opus-5-5-output",
+        "vendor": "Anthropic",
+        "units": 24000000,
+        "billing": {
+          "sku": "anthropic-claude-opus-5-5-output",
+          "units": 24000000,
+          "currency": "USD",
+          "amount": "480.00",
+          "status": "BILLED",
+          "remainingFreeUnits": null,
+          "explanation": "Billed at published rates (https://platform.claude.com/docs/en/about-claude/pricing)."
+        },
+        "aud": null
       }
     ],
     "knownByCurrency": {
-      "USD": "25.00"
+      "USD": "865.00"
     },
     "knownAud": null,
     "unknownSkus": [
@@ -1022,6 +1269,7 @@
       "Traffic layer on in 40% of sessions at 30 tiles each.",
       "2 searches, 0.5 geocodes and 1 routes per session.",
       "35% of users sign in (Supabase auth MAU).",
+      "Ask MoveAU with Claude switched on (it is off by default; the built-in parser costs nothing): 0.5 requests per session, about 1500 input and 400 output tokens each on Claude Opus 5.5.",
       "Government feeds are polled centrally, so their cost does not grow with users.",
       "Excludes hosting compute beyond the Supabase Pro credit, monitoring, push, SMS, domains and tax."
     ]
@@ -1135,10 +1383,40 @@
           "explanation": "Billed at published rates (https://supabase.com/pricing)."
         },
         "aud": null
+      },
+      {
+        "sku": "anthropic-claude-opus-5-5-input",
+        "vendor": "Anthropic",
+        "units": 600000000,
+        "billing": {
+          "sku": "anthropic-claude-opus-5-5-input",
+          "units": 600000000,
+          "currency": "USD",
+          "amount": "2400.00",
+          "status": "BILLED",
+          "remainingFreeUnits": null,
+          "explanation": "Billed at published rates (https://platform.claude.com/docs/en/about-claude/pricing)."
+        },
+        "aud": null
+      },
+      {
+        "sku": "anthropic-claude-opus-5-5-output",
+        "vendor": "Anthropic",
+        "units": 160000000,
+        "billing": {
+          "sku": "anthropic-claude-opus-5-5-output",
+          "units": 160000000,
+          "currency": "USD",
+          "amount": "3200.00",
+          "status": "BILLED",
+          "remainingFreeUnits": null,
+          "explanation": "Billed at published rates (https://platform.claude.com/docs/en/about-claude/pricing)."
+        },
+        "aud": null
       }
     ],
     "knownByCurrency": {
-      "USD": "55.24"
+      "USD": "5655.24"
     },
     "knownAud": null,
     "unknownSkus": [
@@ -1153,6 +1431,7 @@
       "Traffic layer on in 70% of sessions at 40 tiles each.",
       "3 searches, 1 geocodes and 2 routes per session.",
       "50% of users sign in (Supabase auth MAU).",
+      "Ask MoveAU with Claude switched on (it is off by default; the built-in parser costs nothing): 1 requests per session, about 1500 input and 400 output tokens each on Claude Opus 5.5.",
       "Government feeds are polled centrally, so their cost does not grow with users.",
       "Excludes hosting compute beyond the Supabase Pro credit, monitoring, push, SMS, domains and tax."
     ]
@@ -1266,10 +1545,40 @@
           "explanation": "Within the published free allowance."
         },
         "aud": null
+      },
+      {
+        "sku": "anthropic-claude-opus-5-5-input",
+        "vendor": "Anthropic",
+        "units": 60000000,
+        "billing": {
+          "sku": "anthropic-claude-opus-5-5-input",
+          "units": 60000000,
+          "currency": "USD",
+          "amount": "240.00",
+          "status": "BILLED",
+          "remainingFreeUnits": null,
+          "explanation": "Billed at published rates (https://platform.claude.com/docs/en/about-claude/pricing)."
+        },
+        "aud": null
+      },
+      {
+        "sku": "anthropic-claude-opus-5-5-output",
+        "vendor": "Anthropic",
+        "units": 16000000,
+        "billing": {
+          "sku": "anthropic-claude-opus-5-5-output",
+          "units": 16000000,
+          "currency": "USD",
+          "amount": "320.00",
+          "status": "BILLED",
+          "remainingFreeUnits": null,
+          "explanation": "Billed at published rates (https://platform.claude.com/docs/en/about-claude/pricing)."
+        },
+        "aud": null
       }
     ],
     "knownByCurrency": {
-      "USD": "25.00"
+      "USD": "585.00"
     },
     "knownAud": null,
     "unknownSkus": [
@@ -1284,6 +1593,7 @@
       "Traffic layer on in 20% of sessions at 20 tiles each.",
       "1 searches, 0.2 geocodes and 0.3 routes per session.",
       "20% of users sign in (Supabase auth MAU).",
+      "Ask MoveAU with Claude switched on (it is off by default; the built-in parser costs nothing): 0.2 requests per session, about 1500 input and 400 output tokens each on Claude Opus 5.5.",
       "Government feeds are polled centrally, so their cost does not grow with users.",
       "Excludes hosting compute beyond the Supabase Pro credit, monitoring, push, SMS, domains and tax."
     ]
@@ -1397,10 +1707,40 @@
           "explanation": "Billed at published rates (https://supabase.com/pricing)."
         },
         "aud": null
+      },
+      {
+        "sku": "anthropic-claude-opus-5-5-input",
+        "vendor": "Anthropic",
+        "units": 450000000,
+        "billing": {
+          "sku": "anthropic-claude-opus-5-5-input",
+          "units": 450000000,
+          "currency": "USD",
+          "amount": "1800.00",
+          "status": "BILLED",
+          "remainingFreeUnits": null,
+          "explanation": "Billed at published rates (https://platform.claude.com/docs/en/about-claude/pricing)."
+        },
+        "aud": null
+      },
+      {
+        "sku": "anthropic-claude-opus-5-5-output",
+        "vendor": "Anthropic",
+        "units": 120000000,
+        "billing": {
+          "sku": "anthropic-claude-opus-5-5-output",
+          "units": 120000000,
+          "currency": "USD",
+          "amount": "2400.00",
+          "status": "BILLED",
+          "remainingFreeUnits": null,
+          "explanation": "Billed at published rates (https://platform.claude.com/docs/en/about-claude/pricing)."
+        },
+        "aud": null
       }
     ],
     "knownByCurrency": {
-      "USD": "44.71"
+      "USD": "4244.71"
     },
     "knownAud": null,
     "unknownSkus": [
@@ -1415,6 +1755,7 @@
       "Traffic layer on in 40% of sessions at 30 tiles each.",
       "2 searches, 0.5 geocodes and 1 routes per session.",
       "35% of users sign in (Supabase auth MAU).",
+      "Ask MoveAU with Claude switched on (it is off by default; the built-in parser costs nothing): 0.5 requests per session, about 1500 input and 400 output tokens each on Claude Opus 5.5.",
       "Government feeds are polled centrally, so their cost does not grow with users.",
       "Excludes hosting compute beyond the Supabase Pro credit, monitoring, push, SMS, domains and tax."
     ]
@@ -1528,10 +1869,40 @@
           "explanation": "Billed at published rates (https://supabase.com/pricing)."
         },
         "aud": null
+      },
+      {
+        "sku": "anthropic-claude-opus-5-5-input",
+        "vendor": "Anthropic",
+        "units": 3000000000,
+        "billing": {
+          "sku": "anthropic-claude-opus-5-5-input",
+          "units": 3000000000,
+          "currency": "USD",
+          "amount": "12000.00",
+          "status": "BILLED",
+          "remainingFreeUnits": null,
+          "explanation": "Billed at published rates (https://platform.claude.com/docs/en/about-claude/pricing)."
+        },
+        "aud": null
+      },
+      {
+        "sku": "anthropic-claude-opus-5-5-output",
+        "vendor": "Anthropic",
+        "units": 800000000,
+        "billing": {
+          "sku": "anthropic-claude-opus-5-5-output",
+          "units": 800000000,
+          "currency": "USD",
+          "amount": "16000.00",
+          "status": "BILLED",
+          "remainingFreeUnits": null,
+          "explanation": "Billed at published rates (https://platform.claude.com/docs/en/about-claude/pricing)."
+        },
+        "aud": null
       }
     ],
     "knownByCurrency": {
-      "USD": "266.20"
+      "USD": "28266.20"
     },
     "knownAud": null,
     "unknownSkus": [
@@ -1546,6 +1917,7 @@
       "Traffic layer on in 70% of sessions at 40 tiles each.",
       "3 searches, 1 geocodes and 2 routes per session.",
       "50% of users sign in (Supabase auth MAU).",
+      "Ask MoveAU with Claude switched on (it is off by default; the built-in parser costs nothing): 1 requests per session, about 1500 input and 400 output tokens each on Claude Opus 5.5.",
       "Government feeds are polled centrally, so their cost does not grow with users.",
       "Excludes hosting compute beyond the Supabase Pro credit, monitoring, push, SMS, domains and tax."
     ]
@@ -1659,10 +2031,40 @@
           "explanation": "Within the published free allowance."
         },
         "aud": null
+      },
+      {
+        "sku": "anthropic-claude-opus-5-5-input",
+        "vendor": "Anthropic",
+        "units": 120000000,
+        "billing": {
+          "sku": "anthropic-claude-opus-5-5-input",
+          "units": 120000000,
+          "currency": "USD",
+          "amount": "480.00",
+          "status": "BILLED",
+          "remainingFreeUnits": null,
+          "explanation": "Billed at published rates (https://platform.claude.com/docs/en/about-claude/pricing)."
+        },
+        "aud": null
+      },
+      {
+        "sku": "anthropic-claude-opus-5-5-output",
+        "vendor": "Anthropic",
+        "units": 32000000,
+        "billing": {
+          "sku": "anthropic-claude-opus-5-5-output",
+          "units": 32000000,
+          "currency": "USD",
+          "amount": "640.00",
+          "status": "BILLED",
+          "remainingFreeUnits": null,
+          "explanation": "Billed at published rates (https://platform.claude.com/docs/en/about-claude/pricing)."
+        },
+        "aud": null
       }
     ],
     "knownByCurrency": {
-      "USD": "25.00"
+      "USD": "1145.00"
     },
     "knownAud": null,
     "unknownSkus": [
@@ -1677,6 +2079,7 @@
       "Traffic layer on in 20% of sessions at 20 tiles each.",
       "1 searches, 0.2 geocodes and 0.3 routes per session.",
       "20% of users sign in (Supabase auth MAU).",
+      "Ask MoveAU with Claude switched on (it is off by default; the built-in parser costs nothing): 0.2 requests per session, about 1500 input and 400 output tokens each on Claude Opus 5.5.",
       "Government feeds are polled centrally, so their cost does not grow with users.",
       "Excludes hosting compute beyond the Supabase Pro credit, monitoring, push, SMS, domains and tax."
     ]
@@ -1790,10 +2193,40 @@
           "explanation": "Billed at published rates (https://supabase.com/pricing)."
         },
         "aud": null
+      },
+      {
+        "sku": "anthropic-claude-opus-5-5-input",
+        "vendor": "Anthropic",
+        "units": 900000000,
+        "billing": {
+          "sku": "anthropic-claude-opus-5-5-input",
+          "units": 900000000,
+          "currency": "USD",
+          "amount": "3600.00",
+          "status": "BILLED",
+          "remainingFreeUnits": null,
+          "explanation": "Billed at published rates (https://platform.claude.com/docs/en/about-claude/pricing)."
+        },
+        "aud": null
+      },
+      {
+        "sku": "anthropic-claude-opus-5-5-output",
+        "vendor": "Anthropic",
+        "units": 240000000,
+        "billing": {
+          "sku": "anthropic-claude-opus-5-5-output",
+          "units": 240000000,
+          "currency": "USD",
+          "amount": "4800.00",
+          "status": "BILLED",
+          "remainingFreeUnits": null,
+          "explanation": "Billed at published rates (https://platform.claude.com/docs/en/about-claude/pricing)."
+        },
+        "aud": null
       }
     ],
     "knownByCurrency": {
-      "USD": "86.92"
+      "USD": "8486.92"
     },
     "knownAud": null,
     "unknownSkus": [
@@ -1808,6 +2241,7 @@
       "Traffic layer on in 40% of sessions at 30 tiles each.",
       "2 searches, 0.5 geocodes and 1 routes per session.",
       "35% of users sign in (Supabase auth MAU).",
+      "Ask MoveAU with Claude switched on (it is off by default; the built-in parser costs nothing): 0.5 requests per session, about 1500 input and 400 output tokens each on Claude Opus 5.5.",
       "Government feeds are polled centrally, so their cost does not grow with users.",
       "Excludes hosting compute beyond the Supabase Pro credit, monitoring, push, SMS, domains and tax."
     ]
@@ -1921,10 +2355,40 @@
           "explanation": "Billed at published rates (https://supabase.com/pricing)."
         },
         "aud": null
+      },
+      {
+        "sku": "anthropic-claude-opus-5-5-input",
+        "vendor": "Anthropic",
+        "units": 6000000000,
+        "billing": {
+          "sku": "anthropic-claude-opus-5-5-input",
+          "units": 6000000000,
+          "currency": "USD",
+          "amount": "24000.00",
+          "status": "BILLED",
+          "remainingFreeUnits": null,
+          "explanation": "Billed at published rates (https://platform.claude.com/docs/en/about-claude/pricing)."
+        },
+        "aud": null
+      },
+      {
+        "sku": "anthropic-claude-opus-5-5-output",
+        "vendor": "Anthropic",
+        "units": 1600000000,
+        "billing": {
+          "sku": "anthropic-claude-opus-5-5-output",
+          "units": 1600000000,
+          "currency": "USD",
+          "amount": "32000.00",
+          "status": "BILLED",
+          "remainingFreeUnits": null,
+          "explanation": "Billed at published rates (https://platform.claude.com/docs/en/about-claude/pricing)."
+        },
+        "aud": null
       }
     ],
     "knownByCurrency": {
-      "USD": "529.81"
+      "USD": "56529.81"
     },
     "knownAud": null,
     "unknownSkus": [
@@ -1939,6 +2403,7 @@
       "Traffic layer on in 70% of sessions at 40 tiles each.",
       "3 searches, 1 geocodes and 2 routes per session.",
       "50% of users sign in (Supabase auth MAU).",
+      "Ask MoveAU with Claude switched on (it is off by default; the built-in parser costs nothing): 1 requests per session, about 1500 input and 400 output tokens each on Claude Opus 5.5.",
       "Government feeds are polled centrally, so their cost does not grow with users.",
       "Excludes hosting compute beyond the Supabase Pro credit, monitoring, push, SMS, domains and tax."
     ]
@@ -2052,10 +2517,40 @@
           "explanation": "Billed at published rates (https://supabase.com/pricing)."
         },
         "aud": null
+      },
+      {
+        "sku": "anthropic-claude-opus-5-5-input",
+        "vendor": "Anthropic",
+        "units": 1200000000,
+        "billing": {
+          "sku": "anthropic-claude-opus-5-5-input",
+          "units": 1200000000,
+          "currency": "USD",
+          "amount": "4800.00",
+          "status": "BILLED",
+          "remainingFreeUnits": null,
+          "explanation": "Billed at published rates (https://platform.claude.com/docs/en/about-claude/pricing)."
+        },
+        "aud": null
+      },
+      {
+        "sku": "anthropic-claude-opus-5-5-output",
+        "vendor": "Anthropic",
+        "units": 320000000,
+        "billing": {
+          "sku": "anthropic-claude-opus-5-5-output",
+          "units": 320000000,
+          "currency": "USD",
+          "amount": "6400.00",
+          "status": "BILLED",
+          "remainingFreeUnits": null,
+          "explanation": "Billed at published rates (https://platform.claude.com/docs/en/about-claude/pricing)."
+        },
+        "aud": null
       }
     ],
     "knownByCurrency": {
-      "USD": "468.17"
+      "USD": "11668.17"
     },
     "knownAud": null,
     "unknownSkus": [
@@ -2070,6 +2565,7 @@
       "Traffic layer on in 20% of sessions at 20 tiles each.",
       "1 searches, 0.2 geocodes and 0.3 routes per session.",
       "20% of users sign in (Supabase auth MAU).",
+      "Ask MoveAU with Claude switched on (it is off by default; the built-in parser costs nothing): 0.2 requests per session, about 1500 input and 400 output tokens each on Claude Opus 5.5.",
       "Government feeds are polled centrally, so their cost does not grow with users.",
       "Excludes hosting compute beyond the Supabase Pro credit, monitoring, push, SMS, domains and tax."
     ]
@@ -2183,10 +2679,40 @@
           "explanation": "Billed at published rates (https://supabase.com/pricing)."
         },
         "aud": null
+      },
+      {
+        "sku": "anthropic-claude-opus-5-5-input",
+        "vendor": "Anthropic",
+        "units": 9000000000,
+        "billing": {
+          "sku": "anthropic-claude-opus-5-5-input",
+          "units": 9000000000,
+          "currency": "USD",
+          "amount": "36000.00",
+          "status": "BILLED",
+          "remainingFreeUnits": null,
+          "explanation": "Billed at published rates (https://platform.claude.com/docs/en/about-claude/pricing)."
+        },
+        "aud": null
+      },
+      {
+        "sku": "anthropic-claude-opus-5-5-output",
+        "vendor": "Anthropic",
+        "units": 2400000000,
+        "billing": {
+          "sku": "anthropic-claude-opus-5-5-output",
+          "units": 2400000000,
+          "currency": "USD",
+          "amount": "48000.00",
+          "status": "BILLED",
+          "remainingFreeUnits": null,
+          "explanation": "Billed at published rates (https://platform.claude.com/docs/en/about-claude/pricing)."
+        },
+        "aud": null
       }
     ],
     "knownByCurrency": {
-      "USD": "1658.75"
+      "USD": "85658.75"
     },
     "knownAud": null,
     "unknownSkus": [
@@ -2201,6 +2727,7 @@
       "Traffic layer on in 40% of sessions at 30 tiles each.",
       "2 searches, 0.5 geocodes and 1 routes per session.",
       "35% of users sign in (Supabase auth MAU).",
+      "Ask MoveAU with Claude switched on (it is off by default; the built-in parser costs nothing): 0.5 requests per session, about 1500 input and 400 output tokens each on Claude Opus 5.5.",
       "Government feeds are polled centrally, so their cost does not grow with users.",
       "Excludes hosting compute beyond the Supabase Pro credit, monitoring, push, SMS, domains and tax."
     ]
@@ -2314,10 +2841,40 @@
           "explanation": "Billed at published rates (https://supabase.com/pricing)."
         },
         "aud": null
+      },
+      {
+        "sku": "anthropic-claude-opus-5-5-input",
+        "vendor": "Anthropic",
+        "units": 60000000000,
+        "billing": {
+          "sku": "anthropic-claude-opus-5-5-input",
+          "units": 60000000000,
+          "currency": "USD",
+          "amount": "240000.00",
+          "status": "BILLED",
+          "remainingFreeUnits": null,
+          "explanation": "Billed at published rates (https://platform.claude.com/docs/en/about-claude/pricing)."
+        },
+        "aud": null
+      },
+      {
+        "sku": "anthropic-claude-opus-5-5-output",
+        "vendor": "Anthropic",
+        "units": 16000000000,
+        "billing": {
+          "sku": "anthropic-claude-opus-5-5-output",
+          "units": 16000000000,
+          "currency": "USD",
+          "amount": "320000.00",
+          "status": "BILLED",
+          "remainingFreeUnits": null,
+          "explanation": "Billed at published rates (https://platform.claude.com/docs/en/about-claude/pricing)."
+        },
+        "aud": null
       }
     ],
     "knownByCurrency": {
-      "USD": "6575.96"
+      "USD": "566575.96"
     },
     "knownAud": null,
     "unknownSkus": [
@@ -2332,6 +2889,7 @@
       "Traffic layer on in 70% of sessions at 40 tiles each.",
       "3 searches, 1 geocodes and 2 routes per session.",
       "50% of users sign in (Supabase auth MAU).",
+      "Ask MoveAU with Claude switched on (it is off by default; the built-in parser costs nothing): 1 requests per session, about 1500 input and 400 output tokens each on Claude Opus 5.5.",
       "Government feeds are polled centrally, so their cost does not grow with users.",
       "Excludes hosting compute beyond the Supabase Pro credit, monitoring, push, SMS, domains and tax."
     ]

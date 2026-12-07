@@ -4,6 +4,7 @@ import { AttributionControl, Map as MapLibreMap, Marker, NavigationControl, Scal
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import type { FeatureCollection } from 'geojson';
 import { api, type CongestionLevel, type FuelItem, type ParkingItem, type TrafficIncident } from '../api';
+import { useMapFocus } from '../mapFocus';
 import { BASEMAP_STYLE_URL, schematicStyle } from '../mapStyle';
 import type { Settings } from '../settings';
 import { useApi } from '../settings';
@@ -191,6 +192,28 @@ export function LiveMap({ settings, theme, savedToggle, isSaved }: { settings: S
       markers.current.incidents.push(new Marker({ element }).setLngLat([incident.location.lng, incident.location.lat]).addTo(map));
     }
   }, [incidents.data, layers.incidents, ready]);
+
+  // A place picked in Ask MoveAU: fly there, make sure its layer is on, and open its details once the data is in.
+  const [focus, clearFocus] = useMapFocus();
+  useEffect(() => {
+    if (!focus) return;
+    const map = mapRef.current;
+    const layer: LayerKey = focus.kind === 'incident' ? 'incidents' : focus.kind;
+    if (!layers[layer]) setLayers((current) => ({ ...current, [layer]: true }));
+    if (focus.kind === 'parking') {
+      setSelected({ kind: 'parking', id: focus.id });
+    } else if (focus.kind === 'fuel') {
+      if (!fuelStations.data) return;
+      const item = fuelStations.data.data.find((entry) => entry.station.id === focus.id);
+      if (item) setSelected({ kind: 'fuel', item });
+    } else {
+      if (!incidents.data) return;
+      const item = incidents.data.data.find((entry) => entry.id === focus.id);
+      if (item) setSelected({ kind: 'incident', item });
+    }
+    map?.flyTo({ center: [focus.location.lng, focus.location.lat], zoom: Math.max(map.getZoom(), 14.5), essential: true });
+    clearFocus();
+  }, [focus, ready, fuelStations.data, incidents.data, layers, clearFocus]);
 
   const legend = flow.data?.data.legend;
   const errors = [parking.error, incidents.error, flow.error, vehicles.error].filter(Boolean);

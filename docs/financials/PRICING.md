@@ -31,6 +31,9 @@ That writes `api-cost-projections.csv` and `api-cost-projections.json` in this f
 | Apple Developer Program | Apple | n/a | US$99/year | 4 Dec 2026, recheck at enrolment |
 | Google Play registration | Google | n/a | US$25 once | 4 Dec 2026, recheck at registration |
 | Parking bay sensors | City of Melbourne | Free, CC BY 4.0 | n/a | 4 Dec 2026 |
+| Claude Opus 5.5 (Ask MoveAU, optional) | Anthropic | None | US$4 per million input tokens; US$20 per million output tokens | 7 Dec 2026 |
+| Claude Sonnet 5.5 | Anthropic | None | US$2 input; US$10 output (per million tokens) | 7 Dec 2026 |
+| Claude Haiku 5.5 | Anthropic | None | US$0.10 input; US$0.50 output (per million tokens, prompts up to 100,000 tokens) | 7 Dec 2026 |
 | Private car park feeds (Wilson, Secure, Care Park, First, Parkopedia, EasyPark) | Each operator | None | Quote required | Not available |
 | Satellite tasking | Planet and others | None | Quote per order | Not available |
 
@@ -44,6 +47,7 @@ Phase 1, as built, uses only free government data:
 | Basemap | $0 with the schematic map; a commercial basemap adds that provider's tile charges |
 | Database | $0 locally; Supabase Pro US$25/month or similar for a hosted database |
 | App hosting | Depends on the host. One small Node service runs the API, worker and web app. |
+| Ask MoveAU | $0 with the built-in parser (the default). Claude is optional; see below. |
 
 ## Projections
 
@@ -55,7 +59,7 @@ The projections assume TomTom for maps, search and routing, and Supabase for acc
 | Typical | 12 | 40 | 2 | 1 | 35% |
 | Heavy | 40 | 60 | 3 | 2 | 50% |
 
-Results (US dollars, per month, known prices only):
+Results (US dollars, per month, known prices only, without Claude):
 
 | Monthly users | Light | Typical | Heavy |
 | --- | --- | --- | --- |
@@ -77,6 +81,29 @@ The full table, with the 50,000-user level and each line, is in `api-cost-projec
 - **Supabase stays small** until hundreds of thousands of users. Egress is the line to watch.
 - **TfNSW and FuelCheck do not grow with users.** The worker polls them on a schedule, and the app serves users from its own database. Their cost stays $0 however many people use the app, as long as the quotas hold.
 
+## Ask MoveAU with Claude (optional)
+
+Claude is off by default, and Ask MoveAU then costs nothing. Switched on, each request is one short call: about 1,500 input tokens (mostly the fixed instructions) and, as a planning assumption, about 400 output tokens including Claude's brief thinking. Replace these with the token counts recorded in `api_usage` once it runs.
+
+| Model | Cost per request (planning figure) | Worst case per request |
+| --- | --- | --- |
+| Claude Opus 5.5 (default) | about US$0.014 | about US$0.047 (output capped at 2,048 tokens) |
+| Claude Sonnet 5.5 | about US$0.007 | about US$0.024 |
+| Claude Haiku 5.5 | about US$0.00035 | about US$0.0012 |
+
+**The monthly cap is the real limit.** `AI_ASSISTANT_MONTHLY_REQUEST_LIMIT` defaults to 1,000 requests, so Claude Opus 5.5 costs at most about US$14 a month at the planning figure and US$47 in the worst case. After the cap, the built-in parser answers for free.
+
+Without a cap, with Opus 5.5 answering every request (requests per session: light 0.2, typical 0.5, heavy 1):
+
+| Monthly users | Light | Typical | Heavy |
+| --- | --- | --- | --- |
+| 100 | US$1.12 | US$8.40 | US$56 |
+| 1,000 | US$11.20 | US$84 | US$560 |
+| 10,000 | US$112 | US$840 | US$5,600 |
+| 100,000 | US$1,120 | US$8,400 | US$56,000 |
+
+Claude Haiku 5.5 would cost about one fortieth of these figures (US$21 a month for 10,000 typical users). These lines are in `api-cost-projections.csv` as `anthropic-claude-opus-5-5-input` and `-output`.
+
 ## Currency
 
-TomTom's page shows euros (confirm the billing currency in the contract); Supabase and Expo bill in US dollars. The cost engine converts to AUD only with a dated exchange rate you supply. Without one, AUD is shown as unknown rather than guessed. Record actual invoices in the `api_cost_ledger` table.
+TomTom's page shows euros (confirm the billing currency in the contract); Supabase, Expo and Anthropic bill in US dollars. The cost engine converts to AUD only with a dated exchange rate you supply. Without one, AUD is shown as unknown rather than guessed. Record actual invoices in the `api_cost_ledger` table.

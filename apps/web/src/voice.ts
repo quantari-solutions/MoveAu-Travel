@@ -1,0 +1,155 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+
+/**
+ * Voice for Ask MoveAU, using the browser's own speech services. Nothing here
+ * calls MoveAU's server. Note that some browsers (Chrome, Edge) send the
+ * recorded audio to their vendor's speech service to turn it into text.
+ */
+
+// The DOM library types the recognition events but not the recogniser itself.
+interface Recogniser extends EventTarget {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  maxAlternatives: number;
+  start(): void;
+  stop(): void;
+  abort(): void;
+  onresult: ((event: SpeechRecognitionEvent) => void) | null;
+  onerror: ((event: SpeechRecognitionErrorEvent) => void) | null;
+  onend: (() => void) | null;
+}
+type RecogniserClass = new () => Recogniser;
+
+function recogniserClass(): RecogniserClass | null {
+  if (typeof window === 'undefined') return null;
+  const scope = window as unknown as { SpeechRecognition?: RecogniserClass; webkitSpeechRecognition?: RecogniserClass };
+  return scope.SpeechRecognition ?? scope.webkitSpeechRecognition ?? null;
+}
+
+export const LISTEN_LANGUAGE = 'en-AU';
+
+const ERROR_TEXT: Partial<Record<SpeechRecognitionErrorCode, string>> = {
+  'not-allowed': 'Microphone access was refused. Allow the microphone for this site in your browser, or type your question.',
+  'service-not-allowed': 'This browser does not allow speech input here. Type your question instead.',
+  'audio-capture': 'No microphone was found. Type your question instead.',
+  'no-speech': "I didn't hear anything. Tap the microphone and try again, or type.",
+  network: 'Speech input needs a network connection in this browser. Type your question instead.',
+  'language-not-supported': 'This browser cannot listen in Australian English. Type your question instead.',
+};
+
+export interface VoiceInput {
+  supported: boolean;
+  listening: boolean;
+  /** What has been heard so far, while listening. */
+  interim: string;
+  error: string | null;
+  start: () => void;
+  stop: () => void;
+}
+
+/** Listens for one spoken question and hands over the final words. */
+export function useVoiceInput(onFinal: (text: string) => void): VoiceInput {
+  const Recognition = recogniserClass();
+  const [listening, setListening] = useState(false);
+  const [interim, setInterim] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const active = useRef<Recogniser | null>(null);
+  const finalRef = useRef(onFinal);
+  finalRef.current = onFinal;
+
+  const stop = useCallback(() => active.current?.stop(), []);
+  const start = useCallback(() => {
+    if (!Recognition) {
+      setError('Speech input is not available in this browser. Type your question instead.');
+      return;
+    }
+    active.current?.abort();
+    const recogniser = new Recognition();
+    recogniser.lang = LISTEN_LANGUAGE;
+    recogniser.continuous = false;
+    recogniser.interimResults = true;
+    recogniser.maxAlternatives = 1;
+    let delivered = false;
+    recogniser.onresult = (event) => {
+      let heard = '';
+      let final = false;
+      for (let index = 0; index < event.results.length; index += 1) {
+        const result = event.results[index]!;
+        heard += result[0]?.transcript ?? '';
+        final ||= result.isFinal;
+      }
+      setInterim(heard.trim());
+      if (final && !delivered && heard.trim()) {
+        delivered = true;
+        finalRef.current(heard.trim());
+      }
+    };
+    recogniser.onerror = (event) => {
+      if (event.error !== 'aborted') setError(ERROR_TEXT[event.error] ?? 'Speech input stopped unexpectedly. Type your question instead.');
+    };
+    recogniser.onend = () => {
+      setListening(false);
+      setInterim('');
+      if (active.current === recogniser) active.current = null;
+    };
+    active.current = recogniser;
+    setError(null);
+    setInterim('');
+    try {
+      recogniser.start();
+      setListening(true);
+    } catch {
+      setError('Speech input could not start. Type your question instead.');
+    }
+  }, [Recognition]);
+
+  useEffect(() => () => active.current?.abort(), []);
+  return { supported: Recognition !== null, listening, interim, error, start, stop };
+}
+
+function pickVoice(): SpeechSynthesisVoice | null {
+  const voices = speechSynthesis.getVoices();
+  return voices.find((voice) => voice.lang === 'en-AU') ?? voices.find((voice) => voice.lang.replace('_', '-').startsWith('en-AU')) ?? voices.find((voice) => voice.lang.startsWith('en-GB')) ?? voices.find((voice) => voice.lang.startsWith('en')) ?? null;
+}
+
+export interface VoiceOutput {
+  supported: boolean;
+  speaking: boolean;
+  speak: (text: string) => void;
+  cancel: () => void;
+}
+
+/** Reads answers aloud with the browser's speech synthesis, in an Australian voice when there is one. */
+export function useSpeech(): VoiceOutput {
+  const supported = typeof window !== 'undefined' && 'speechSynthesis' in window;
+  const [speaking, setSpeaking] = useState(false);
+  useEffect(() => {
+    if (!supported) return;
+    // Some browsers load their voice list late; asking once starts that.
+    speechSynthesis.getVoices();
+    return () => speechSynthesis.cancel();
+  }, [supported]);
+  const cancel = useCallback(() => {
+    if (!supported) return;
+    speechSynthesis.cancel();
+    setSpeaking(false);
+  }, [supported]);
+  const speak = useCallback(
+    (text: string) => {
+      if (!supported || !text) return;
+      speechSynthesis.cancel();
+      const utterance = new SpeechSynthesisUtterance(text);
+      const voice = pickVoice();
+      if (voice) utterance.voice = voice;
+      utterance.lang = voice?.lang ?? LISTEN_LANGUAGE;
+      utterance.rate = 1;
+      utterance.onend = () => setSpeaking(false);
+      utterance.onerror = () => setSpeaking(false);
+      setSpeaking(true);
+      speechSynthesis.speak(utterance);
+    },
+    [supported],
+  );
+  return { supported, speaking, speak, cancel };
+}

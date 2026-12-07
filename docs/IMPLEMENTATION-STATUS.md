@@ -10,13 +10,14 @@ These were run, and passed, on 7 December 2026:
 
 | Check | Result |
 | --- | --- |
-| `npm test` with `TEST_DATABASE_URL` set (PostGIS 3.4 on PostgreSQL 16) | 219 tests in 12 files passed, including the database contract and migration tests |
+| `npm test` with `TEST_DATABASE_URL` set (PostGIS 3.4 on PostgreSQL 16) | 295 tests in 15 files passed, including the database contract and migration tests |
 | `npm run typecheck` (all packages, services and the web app) | No errors |
 | `npm run lint` | No errors or warnings |
 | `npm run build -w @moveau/web` | Builds |
 | API against PostGIS (`npm run db:migrate`, then the API on that database) | Served every endpoint |
 | Web app in Chromium (Playwright), at 390 px mobile and 1280 px desktop, dark and light | No console errors; screenshots checked by eye |
-| Prototype build (`npm run build:prototype`) from a static host, in Chromium | Every screen works, no outside requests; the in-page API matches the server on 20 requests, errors included |
+| Prototype build (`npm run build:prototype`) from a static host, in Chromium | Every screen works, no outside requests; the in-page API matches the server on 26 requests, errors and Ask MoveAU included |
+| Ask MoveAU in Chromium (Playwright), 390 px and 1280 px, dark and light | Typed questions, example chips, "Show on map" (flies to the place and opens its details), Escape to close. Voice checked with a stand-in recogniser: the heard words are asked and the answer is passed to speech synthesis; a refused microphone shows a clear message. Not tried with a real microphone. |
 
 ## Status by area
 
@@ -32,6 +33,9 @@ These were run, and passed, on 7 December 2026:
 | Journey comparison and commute cost | Yes | Unit tests | n/a |
 | Cost engine: pricing register, quota plans, projections | Yes | Unit tests | Generated CSV and JSON in `docs/financials` |
 | Admin endpoints (usage, budget, runs, data quality, polling plan) | Yes | Tests, including token checks | Off unless `ADMIN_API_TOKEN` is set |
+| Ask MoveAU: built-in parser, answers from MoveAU data, `POST /api/v1/assistant/query` | Yes | 28 unit tests and 19 HTTP tests | Demo data only |
+| Ask MoveAU: Claude understanding (optional, paid) | Yes | HTTP tests with a stand-in for Claude: gate, cap, fallback, metering | **Not yet called with a real key** |
+| Ask MoveAU bar: typing, voice input (en-AU), spoken answers, "Show on map" | Yes | Browser checks (see above) | Uses the browser's speech services |
 
 ## Provider adapters
 
@@ -63,6 +67,10 @@ These were run, and passed, on 7 December 2026:
   - The chain is `gtfs-realtime-bindings` → `protobufjs-cli` → `glob`.
   - `protobufjs-cli` is a code-generation tool. MoveAU never runs it, so the issue is not reachable at run time.
   - The suggested fix downgrades `gtfs-realtime-bindings` to 0.0.6, which breaks the decoder. Leave it and recheck when a new version ships.
+- **Ask MoveAU understands four kinds of request**: parking (now or at a time), cheapest fuel, the demo commute and traffic. It knows the Metro North West stations, nearby suburbs and a few city centres; other places get "I don't know where that is yet" rather than a guess. A geocoder would widen this.
+- **Claude has not been called with a real key from this build** (none was available). The request follows the SDK's structured-output interface and is tested with a stand-in. Watch the first real requests in the admin usage view.
+- **Voice depends on the browser.** Chrome, Edge and Safari support speech input; Firefox does not, and the bar then asks you to type. Some browsers send the audio to their vendor's speech service. iPhones may only read an answer aloud after a tap on the speaker button.
+- **The shared prototype link** runs inside a sandboxed frame that may block the microphone and location. Typing works there; voice needs the app opened from a normal web address.
 - **Browsers without WebGL2** cannot draw the map. Live Map then says so and the rest of the app keeps working.
 - **Web bundle size.** The main JavaScript bundle is about 384 kB gzipped, mostly MapLibre. Code-splitting the map would speed up the first load on phones.
 - **In-memory mode** keeps data only while the process runs. Use PostgreSQL for anything beyond a demo.

@@ -14,7 +14,9 @@ import type {
   TransportStop,
   VehiclePosition,
 } from '@moveau/shared-types';
+import type { AssistantAnswer, AssistantOption } from '@moveau/assistant';
 
+export type { AssistantAnswer, AssistantOption };
 export type { CongestionLevel, CostItem, DataState, FuelType, ParkingFacility, ParkingOccupancy, ServiceAlert, TrafficIncident, TrafficSegment, VehiclePosition };
 
 export interface Envelope<T> {
@@ -180,5 +182,8 @@ export const api = {
   coverage: () => request<Coverage>('/providers/coverage'),
   register: () => request<PriceSchedule[]>('/costs/register'),
   projections: () => request<Projection[]>('/costs/projections'),
+  /** Ask MoveAU. `near` is sent only when the traveller chose to share their location. */
+  assistant: (body: { text: string; near?: { lng: number; lat: number }; defaults?: { fuelType: FuelType; litres: number; consumption: number } }) =>
+    request<AssistantAnswer>('/assistant/query', { method: 'POST', body: JSON.stringify(body) }),
   admin: <T,>(path: string, token: string) => request<T>(`/admin/${path}`, { headers: { Authorization: `Bearer ${token}` } }),
 };

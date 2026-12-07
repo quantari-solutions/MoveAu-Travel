@@ -1,0 +1,35 @@
+import { useCallback, useSyncExternalStore } from 'react';
+import type { LngLat } from '@moveau/shared-types';
+
+/** A place the Live Map should show next: it flies there and opens the details. */
+export interface MapFocus {
+  kind: 'parking' | 'fuel' | 'incident';
+  id: string;
+  location: LngLat;
+}
+
+let pending: MapFocus | null = null;
+const listeners = new Set<() => void>();
+const notify = () => listeners.forEach((listener) => listener());
+
+/** Opens the Live Map on one place. */
+export function showOnMap(focus: MapFocus): void {
+  pending = focus;
+  notify();
+  location.hash = 'map';
+}
+
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+/** The place waiting to be shown, and a way to mark it handled. */
+export function useMapFocus(): [MapFocus | null, () => void] {
+  const focus = useSyncExternalStore(subscribe, () => pending);
+  const clear = useCallback(() => {
+    pending = null;
+    notify();
+  }, []);
+  return [focus, clear];
+}

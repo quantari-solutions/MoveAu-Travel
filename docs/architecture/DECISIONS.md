@@ -89,10 +89,22 @@ Short records of the main choices, why they were made, and what would change the
   - the signing key used for the Codex v0.1.0 APK.
 - **Why:** Android only installs an update over an existing app when the package name and signing key match. Changing either strands existing installs.
 
+## ADR-012: Ask MoveAU is a fixed workflow, and Claude only reads the words
+
+- **Decision:** Ask MoveAU runs two steps.
+  1. **Understand:** turn the request into a structured query (what, where, when, fuel type, priority). The free built-in parser does this by default; Claude can do it instead, with structured output so the result always fits the schema.
+  2. **Answer:** look up MoveAU's own endpoints (parking, predictions, fuel, the demo commute, traffic), pick the best option by fixed rules, and write the answer and the spoken version.
+- **Why:**
+  - Every number in an answer comes from an API response, so the assistant cannot make up a count, a price or a time.
+  - It is cheap and quick: one short Claude call at most, with no tools and no agent loop.
+  - It works with Claude switched off, so the paid service stays optional.
+- **Default model:** Claude Opus 5.5, the most capable. `AI_ASSISTANT_MODEL` switches to Sonnet 5.5 or Haiku 5.5 at lower cost; that choice is the operator's.
+- **Voice** uses the browser's speech recognition and speech synthesis, in Australian English. MoveAU's server never receives audio.
+
 ## ADR-011: Paid services need three switches
 
 - **Decision:** A paid integration runs only when all three are set: `ENABLE_PAID_APIS=true`, a non-zero `MONTHLY_API_BUDGET_AUD`, and its own `ENABLE_…` flag.
   - `/api/v1/admin/budget` reports spend against the budget, with warnings at 50, 75, 90 and 100% and a month-end forecast.
   - The cost engine's gate (`decidePaidRequest`) pauses non-essential paid calls above 90% and stops all of them at 100%. The app then serves cached data labelled as old, or says the feature is unavailable.
-  - No paid adapter exists yet. The gate is built and tested, ready for the first one.
+  - Claude for Ask MoveAU is the first paid service. It needs `ENABLE_AI_ASSISTANT` as its own flag, and it pauses with other non-essential paid calls above 90% of the budget. Claude bills in US dollars, which the budget cannot add up without a dated exchange rate, so its own spend is bounded by `AI_ASSISTANT_MONTHLY_REQUEST_LIMIT`.
 - **Why:** The master prompt requires paid services to be off by default and costs to be controlled.

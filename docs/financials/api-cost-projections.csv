@@ -6,6 +6,8 @@ monthly_active_users,profile,sessions,sku,vendor,units,status,amount,currency,au
 100,light,400,tomtom-routing,TomTom,120,FREE_ALLOWANCE,0.00,EUR,,19880
 100,light,400,supabase-pro,Supabase,20,BILLED,25.00,USD,,99980
 100,light,400,supabase-egress,Supabase,0,FREE_ALLOWANCE,0.00,USD,,250
+100,light,400,anthropic-claude-opus-5-5-input,Anthropic,120000,BILLED,0.48,USD,,
+100,light,400,anthropic-claude-opus-5-5-output,Anthropic,32000,BILLED,0.64,USD,,
 100,typical,1200,tomtom-vector-tiles,TomTom,48000,FREE_ALLOWANCE,0.00,EUR,,152000
 100,typical,1200,tomtom-traffic-tiles,TomTom,14400,FREE_ALLOWANCE,0.00,EUR,,185600
 100,typical,1200,tomtom-places-suggest,TomTom,2400,FREE_ALLOWANCE,0.00,EUR,,7600
@@ -13,6 +15,8 @@ monthly_active_users,profile,sessions,sku,vendor,units,status,amount,currency,au
 100,typical,1200,tomtom-routing,TomTom,1200,FREE_ALLOWANCE,0.00,EUR,,18800
 100,typical,1200,supabase-pro,Supabase,35,BILLED,25.00,USD,,99965
 100,typical,1200,supabase-egress,Supabase,1,FREE_ALLOWANCE,0.00,USD,,249
+100,typical,1200,anthropic-claude-opus-5-5-input,Anthropic,900000,BILLED,3.60,USD,,
+100,typical,1200,anthropic-claude-opus-5-5-output,Anthropic,240000,BILLED,4.80,USD,,
 100,heavy,4000,tomtom-vector-tiles,TomTom,240000,UNKNOWN_OVERAGE,,EUR,,0
 100,heavy,4000,tomtom-traffic-tiles,TomTom,112000,FREE_ALLOWANCE,0.00,EUR,,88000
 100,heavy,4000,tomtom-places-suggest,TomTom,12000,UNKNOWN_OVERAGE,,EUR,,0
@@ -20,6 +24,8 @@ monthly_active_users,profile,sessions,sku,vendor,units,status,amount,currency,au
 100,heavy,4000,tomtom-routing,TomTom,8000,FREE_ALLOWANCE,0.00,EUR,,12000
 100,heavy,4000,supabase-pro,Supabase,50,BILLED,25.00,USD,,99950
 100,heavy,4000,supabase-egress,Supabase,6,FREE_ALLOWANCE,0.00,USD,,244
+100,heavy,4000,anthropic-claude-opus-5-5-input,Anthropic,6000000,BILLED,24.00,USD,,
+100,heavy,4000,anthropic-claude-opus-5-5-output,Anthropic,1600000,BILLED,32.00,USD,,
 1000,light,4000,tomtom-vector-tiles,TomTom,100000,FREE_ALLOWANCE,0.00,EUR,,100000
 1000,light,4000,tomtom-traffic-tiles,TomTom,16000,FREE_ALLOWANCE,0.00,EUR,,184000
 1000,light,4000,tomtom-places-suggest,TomTom,4000,FREE_ALLOWANCE,0.00,EUR,,6000
@@ -27,6 +33,8 @@ monthly_active_users,profile,sessions,sku,vendor,units,status,amount,currency,au
 1000,light,4000,tomtom-routing,TomTom,1200,FREE_ALLOWANCE,0.00,EUR,,18800
 1000,light,4000,supabase-pro,Supabase,200,BILLED,25.00,USD,,99800
 1000,light,4000,supabase-egress,Supabase,2,FREE_ALLOWANCE,0.00,USD,,248
+1000,light,4000,anthropic-claude-opus-5-5-input,Anthropic,1200000,BILLED,4.80,USD,,
+1000,light,4000,anthropic-claude-opus-5-5-output,Anthropic,320000,BILLED,6.40,USD,,
 1000,typical,12000,tomtom-vector-tiles,TomTom,480000,UNKNOWN_OVERAGE,,EUR,,0
 1000,typical,12000,tomtom-traffic-tiles,TomTom,144000,FREE_ALLOWANCE,0.00,EUR,,56000
 1000,typical,12000,tomtom-places-suggest,TomTom,24000,UNKNOWN_OVERAGE,,EUR,,0
@@ -34,6 +42,8 @@ monthly_active_users,profile,sessions,sku,vendor,units,status,amount,currency,au
 1000,typical,12000,tomtom-routing,TomTom,12000,FREE_ALLOWANCE,0.00,EUR,,8000
 1000,typical,12000,supabase-pro,Supabase,350,BILLED,25.00,USD,,99650
 1000,typical,12000,supabase-egress,Supabase,9,FREE_ALLOWANCE,0.00,USD,,241
+1000,typical,12000,anthropic-claude-opus-5-5-input,Anthropic,9000000,BILLED,36.00,USD,,
+1000,typical,12000,anthropic-claude-opus-5-5-output,Anthropic,2400000,BILLED,48.00,USD,,
 1000,heavy,40000,tomtom-vector-tiles,TomTom,2400000,UNKNOWN_OVERAGE,,EUR,,0
 1000,heavy,40000,tomtom-traffic-tiles,TomTom,1120000,UNKNOWN_OVERAGE,,EUR,,0
 1000,heavy,40000,tomtom-places-suggest,TomTom,120000,UNKNOWN_OVERAGE,,EUR,,0
@@ -41,6 +51,8 @@ monthly_active_users,profile,sessions,sku,vendor,units,status,amount,currency,au
 1000,heavy,40000,tomtom-routing,TomTom,80000,UNKNOWN_OVERAGE,,EUR,,0
 1000,heavy,40000,supabase-pro,Supabase,500,BILLED,25.00,USD,,99500
 1000,heavy,40000,supabase-egress,Supabase,59,FREE_ALLOWANCE,0.00,USD,,191
+1000,heavy,40000,anthropic-claude-opus-5-5-input,Anthropic,60000000,BILLED,240.00,USD,,
+1000,heavy,40000,anthropic-claude-opus-5-5-output,Anthropic,16000000,BILLED,320.00,USD,,
 10000,light,40000,tomtom-vector-tiles,TomTom,1000000,UNKNOWN_OVERAGE,,EUR,,0
 10000,light,40000,tomtom-traffic-tiles,TomTom,160000,FREE_ALLOWANCE,0.00,EUR,,40000
 10000,light,40000,tomtom-places-suggest,TomTom,40000,UNKNOWN_OVERAGE,,EUR,,0
@@ -48,6 +60,8 @@ monthly_active_users,profile,sessions,sku,vendor,units,status,amount,currency,au
 10000,light,40000,tomtom-routing,TomTom,12000,FREE_ALLOWANCE,0.00,EUR,,8000
 10000,light,40000,supabase-pro,Supabase,2000,BILLED,25.00,USD,,98000
 10000,light,40000,supabase-egress,Supabase,16,FREE_ALLOWANCE,0.00,USD,,234
+10000,light,40000,anthropic-claude-opus-5-5-input,Anthropic,12000000,BILLED,48.00,USD,,
+10000,light,40000,anthropic-claude-opus-5-5-output,Anthropic,3200000,BILLED,64.00,USD,,
 10000,typical,120000,tomtom-vector-tiles,TomTom,4800000,UNKNOWN_OVERAGE,,EUR,,0
 10000,typical,120000,tomtom-traffic-tiles,TomTom,1440000,UNKNOWN_OVERAGE,,EUR,,0
 10000,typical,120000,tomtom-places-suggest,TomTom,240000,UNKNOWN_OVERAGE,,EUR,,0
@@ -55,6 +69,8 @@ monthly_active_users,profile,sessions,sku,vendor,units,status,amount,currency,au
 10000,typical,120000,tomtom-routing,TomTom,120000,UNKNOWN_OVERAGE,,EUR,,0
 10000,typical,120000,supabase-pro,Supabase,3500,BILLED,25.00,USD,,96500
 10000,typical,120000,supabase-egress,Supabase,94,FREE_ALLOWANCE,0.00,USD,,156
+10000,typical,120000,anthropic-claude-opus-5-5-input,Anthropic,90000000,BILLED,360.00,USD,,
+10000,typical,120000,anthropic-claude-opus-5-5-output,Anthropic,24000000,BILLED,480.00,USD,,
 10000,heavy,400000,tomtom-vector-tiles,TomTom,24000000,UNKNOWN_OVERAGE,,EUR,,0
 10000,heavy,400000,tomtom-traffic-tiles,TomTom,11200000,UNKNOWN_OVERAGE,,EUR,,0
 10000,heavy,400000,tomtom-places-suggest,TomTom,1200000,UNKNOWN_OVERAGE,,EUR,,0
@@ -62,6 +78,8 @@ monthly_active_users,profile,sessions,sku,vendor,units,status,amount,currency,au
 10000,heavy,400000,tomtom-routing,TomTom,800000,UNKNOWN_OVERAGE,,EUR,,0
 10000,heavy,400000,supabase-pro,Supabase,5000,BILLED,25.00,USD,,95000
 10000,heavy,400000,supabase-egress,Supabase,586,BILLED,30.24,USD,,0
+10000,heavy,400000,anthropic-claude-opus-5-5-input,Anthropic,600000000,BILLED,2400.00,USD,,
+10000,heavy,400000,anthropic-claude-opus-5-5-output,Anthropic,160000000,BILLED,3200.00,USD,,
 50000,light,200000,tomtom-vector-tiles,TomTom,5000000,UNKNOWN_OVERAGE,,EUR,,0
 50000,light,200000,tomtom-traffic-tiles,TomTom,800000,UNKNOWN_OVERAGE,,EUR,,0
 50000,light,200000,tomtom-places-suggest,TomTom,200000,UNKNOWN_OVERAGE,,EUR,,0
@@ -69,6 +87,8 @@ monthly_active_users,profile,sessions,sku,vendor,units,status,amount,currency,au
 50000,light,200000,tomtom-routing,TomTom,60000,UNKNOWN_OVERAGE,,EUR,,0
 50000,light,200000,supabase-pro,Supabase,10000,BILLED,25.00,USD,,90000
 50000,light,200000,supabase-egress,Supabase,78,FREE_ALLOWANCE,0.00,USD,,172
+50000,light,200000,anthropic-claude-opus-5-5-input,Anthropic,60000000,BILLED,240.00,USD,,
+50000,light,200000,anthropic-claude-opus-5-5-output,Anthropic,16000000,BILLED,320.00,USD,,
 50000,typical,600000,tomtom-vector-tiles,TomTom,24000000,UNKNOWN_OVERAGE,,EUR,,0
 50000,typical,600000,tomtom-traffic-tiles,TomTom,7200000,UNKNOWN_OVERAGE,,EUR,,0
 50000,typical,600000,tomtom-places-suggest,TomTom,1200000,UNKNOWN_OVERAGE,,EUR,,0
@@ -76,6 +96,8 @@ monthly_active_users,profile,sessions,sku,vendor,units,status,amount,currency,au
 50000,typical,600000,tomtom-routing,TomTom,600000,UNKNOWN_OVERAGE,,EUR,,0
 50000,typical,600000,supabase-pro,Supabase,17500,BILLED,25.00,USD,,82500
 50000,typical,600000,supabase-egress,Supabase,469,BILLED,19.71,USD,,0
+50000,typical,600000,anthropic-claude-opus-5-5-input,Anthropic,450000000,BILLED,1800.00,USD,,
+50000,typical,600000,anthropic-claude-opus-5-5-output,Anthropic,120000000,BILLED,2400.00,USD,,
 50000,heavy,2000000,tomtom-vector-tiles,TomTom,120000000,UNKNOWN_OVERAGE,,EUR,,0
 50000,heavy,2000000,tomtom-traffic-tiles,TomTom,56000000,UNKNOWN_OVERAGE,,EUR,,0
 50000,heavy,2000000,tomtom-places-suggest,TomTom,6000000,UNKNOWN_OVERAGE,,EUR,,0
@@ -83,6 +105,8 @@ monthly_active_users,profile,sessions,sku,vendor,units,status,amount,currency,au
 50000,heavy,2000000,tomtom-routing,TomTom,4000000,UNKNOWN_OVERAGE,,EUR,,0
 50000,heavy,2000000,supabase-pro,Supabase,25000,BILLED,25.00,USD,,75000
 50000,heavy,2000000,supabase-egress,Supabase,2930,BILLED,241.20,USD,,0
+50000,heavy,2000000,anthropic-claude-opus-5-5-input,Anthropic,3000000000,BILLED,12000.00,USD,,
+50000,heavy,2000000,anthropic-claude-opus-5-5-output,Anthropic,800000000,BILLED,16000.00,USD,,
 100000,light,400000,tomtom-vector-tiles,TomTom,10000000,UNKNOWN_OVERAGE,,EUR,,0
 100000,light,400000,tomtom-traffic-tiles,TomTom,1600000,UNKNOWN_OVERAGE,,EUR,,0
 100000,light,400000,tomtom-places-suggest,TomTom,400000,UNKNOWN_OVERAGE,,EUR,,0
@@ -90,6 +114,8 @@ monthly_active_users,profile,sessions,sku,vendor,units,status,amount,currency,au
 100000,light,400000,tomtom-routing,TomTom,120000,UNKNOWN_OVERAGE,,EUR,,0
 100000,light,400000,supabase-pro,Supabase,20000,BILLED,25.00,USD,,80000
 100000,light,400000,supabase-egress,Supabase,156,FREE_ALLOWANCE,0.00,USD,,94
+100000,light,400000,anthropic-claude-opus-5-5-input,Anthropic,120000000,BILLED,480.00,USD,,
+100000,light,400000,anthropic-claude-opus-5-5-output,Anthropic,32000000,BILLED,640.00,USD,,
 100000,typical,1200000,tomtom-vector-tiles,TomTom,48000000,UNKNOWN_OVERAGE,,EUR,,0
 100000,typical,1200000,tomtom-traffic-tiles,TomTom,14400000,UNKNOWN_OVERAGE,,EUR,,0
 100000,typical,1200000,tomtom-places-suggest,TomTom,2400000,UNKNOWN_OVERAGE,,EUR,,0
@@ -97,6 +123,8 @@ monthly_active_users,profile,sessions,sku,vendor,units,status,amount,currency,au
 100000,typical,1200000,tomtom-routing,TomTom,1200000,UNKNOWN_OVERAGE,,EUR,,0
 100000,typical,1200000,supabase-pro,Supabase,35000,BILLED,25.00,USD,,65000
 100000,typical,1200000,supabase-egress,Supabase,938,BILLED,61.92,USD,,0
+100000,typical,1200000,anthropic-claude-opus-5-5-input,Anthropic,900000000,BILLED,3600.00,USD,,
+100000,typical,1200000,anthropic-claude-opus-5-5-output,Anthropic,240000000,BILLED,4800.00,USD,,
 100000,heavy,4000000,tomtom-vector-tiles,TomTom,240000000,UNKNOWN_OVERAGE,,EUR,,0
 100000,heavy,4000000,tomtom-traffic-tiles,TomTom,112000000,UNKNOWN_OVERAGE,,EUR,,0
 100000,heavy,4000000,tomtom-places-suggest,TomTom,12000000,UNKNOWN_OVERAGE,,EUR,,0
@@ -104,6 +132,8 @@ monthly_active_users,profile,sessions,sku,vendor,units,status,amount,currency,au
 100000,heavy,4000000,tomtom-routing,TomTom,8000000,UNKNOWN_OVERAGE,,EUR,,0
 100000,heavy,4000000,supabase-pro,Supabase,50000,BILLED,25.00,USD,,50000
 100000,heavy,4000000,supabase-egress,Supabase,5859,BILLED,504.81,USD,,0
+100000,heavy,4000000,anthropic-claude-opus-5-5-input,Anthropic,6000000000,BILLED,24000.00,USD,,
+100000,heavy,4000000,anthropic-claude-opus-5-5-output,Anthropic,1600000000,BILLED,32000.00,USD,,
 1000000,light,4000000,tomtom-vector-tiles,TomTom,100000000,UNKNOWN_OVERAGE,,EUR,,0
 1000000,light,4000000,tomtom-traffic-tiles,TomTom,16000000,UNKNOWN_OVERAGE,,EUR,,0
 1000000,light,4000000,tomtom-places-suggest,TomTom,4000000,UNKNOWN_OVERAGE,,EUR,,0
@@ -111,6 +141,8 @@ monthly_active_users,profile,sessions,sku,vendor,units,status,amount,currency,au
 1000000,light,4000000,tomtom-routing,TomTom,1200000,UNKNOWN_OVERAGE,,EUR,,0
 1000000,light,4000000,supabase-pro,Supabase,200000,BILLED,350.00,USD,,0
 1000000,light,4000000,supabase-egress,Supabase,1563,BILLED,118.17,USD,,0
+1000000,light,4000000,anthropic-claude-opus-5-5-input,Anthropic,1200000000,BILLED,4800.00,USD,,
+1000000,light,4000000,anthropic-claude-opus-5-5-output,Anthropic,320000000,BILLED,6400.00,USD,,
 1000000,typical,12000000,tomtom-vector-tiles,TomTom,480000000,UNKNOWN_OVERAGE,,EUR,,0
 1000000,typical,12000000,tomtom-traffic-tiles,TomTom,144000000,UNKNOWN_OVERAGE,,EUR,,0
 1000000,typical,12000000,tomtom-places-suggest,TomTom,24000000,UNKNOWN_OVERAGE,,EUR,,0
@@ -118,6 +150,8 @@ monthly_active_users,profile,sessions,sku,vendor,units,status,amount,currency,au
 1000000,typical,12000000,tomtom-routing,TomTom,12000000,UNKNOWN_OVERAGE,,EUR,,0
 1000000,typical,12000000,supabase-pro,Supabase,350000,BILLED,837.50,USD,,0
 1000000,typical,12000000,supabase-egress,Supabase,9375,BILLED,821.25,USD,,0
+1000000,typical,12000000,anthropic-claude-opus-5-5-input,Anthropic,9000000000,BILLED,36000.00,USD,,
+1000000,typical,12000000,anthropic-claude-opus-5-5-output,Anthropic,2400000000,BILLED,48000.00,USD,,
 1000000,heavy,40000000,tomtom-vector-tiles,TomTom,2400000000,UNKNOWN_OVERAGE,,EUR,,0
 1000000,heavy,40000000,tomtom-traffic-tiles,TomTom,1120000000,UNKNOWN_OVERAGE,,EUR,,0
 1000000,heavy,40000000,tomtom-places-suggest,TomTom,120000000,UNKNOWN_OVERAGE,,EUR,,0
@@ -125,3 +159,5 @@ monthly_active_users,profile,sessions,sku,vendor,units,status,amount,currency,au
 1000000,heavy,40000000,tomtom-routing,TomTom,80000000,UNKNOWN_OVERAGE,,EUR,,0
 1000000,heavy,40000000,supabase-pro,Supabase,500000,BILLED,1325.00,USD,,0
 1000000,heavy,40000000,supabase-egress,Supabase,58594,BILLED,5250.96,USD,,0
+1000000,heavy,40000000,anthropic-claude-opus-5-5-input,Anthropic,60000000000,BILLED,240000.00,USD,,
+1000000,heavy,40000000,anthropic-claude-opus-5-5-output,Anthropic,16000000000,BILLED,320000.00,USD,,

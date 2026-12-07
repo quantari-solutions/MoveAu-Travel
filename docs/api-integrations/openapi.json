@@ -1214,6 +1214,91 @@
         }
       }
     },
+    "/api/v1/assistant/query": {
+      "post": {
+        "summary": "Ask MoveAU: understands a typed or spoken request and answers with the best option from MoveAU data",
+        "tags": [
+          "assistant"
+        ],
+        "description": "The answer is built from the same endpoints the app uses. Claude, when switched on, only turns the words into a structured query; it never sees `near` and never writes the answer.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "text"
+                ],
+                "properties": {
+                  "text": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300
+                  },
+                  "near": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "lng",
+                      "lat"
+                    ],
+                    "properties": {
+                      "lng": {
+                        "type": "number",
+                        "minimum": 112,
+                        "maximum": 154.5
+                      },
+                      "lat": {
+                        "type": "number",
+                        "minimum": -44.5,
+                        "maximum": -9
+                      }
+                    },
+                    "description": "Only when the traveller chose to share their location."
+                  },
+                  "defaults": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "fuelType": {
+                        "type": "string",
+                        "enum": [
+                          "U91",
+                          "E10",
+                          "P95",
+                          "P98",
+                          "E85",
+                          "DL",
+                          "PDL",
+                          "LPG"
+                        ]
+                      },
+                      "litres": {
+                        "type": "number",
+                        "exclusiveMinimum": 0,
+                        "maximum": 200
+                      },
+                      "consumption": {
+                        "type": "number",
+                        "minimum": 2,
+                        "maximum": 40
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
     "/api/v1/admin/providers": {
       "get": {
         "summary": "Provider status with last errors and which credentials are set (never their values)",

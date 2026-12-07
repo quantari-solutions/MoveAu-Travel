@@ -43,6 +43,14 @@ Verification levels for an adapter:
 - **FuelCheck.** With 2,500 calls a month, the worker loads all prices once a day and then asks only for new prices about every 30 minutes (about 1,500 calls a month). It stops at the local monthly cap (`NSW_FUELCHECK_MONTHLY_REQUEST_LIMIT`, default 2,400).
 - **Metering.** Every request is metered per provider, price line and day in the `api_usage` table, and shown at `/api/v1/admin/api-usage`.
 
+## AI understanding for Ask MoveAU (optional)
+
+| Provider | Use | Cost | Limit | Verification | Key |
+| --- | --- | --- | --- | --- | --- |
+| Anthropic Claude (Messages API, structured output) | Turns the words of a request into a structured query. It never writes the answer. | Paid per token (see [pricing](../financials/PRICING.md)) | `AI_ASSISTANT_MONTHLY_REQUEST_LIMIT`, default 1,000 a month | Tested with a stand-in; **not yet called with a real key** | `ANTHROPIC_API_KEY` |
+
+Off by default. Without it the built-in parser answers, at no cost.
+
 ## Coverage by state today
 
 Demo data covers Sydney only. "Built" means an adapter exists but is switched off.

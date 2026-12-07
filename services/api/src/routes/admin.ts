@@ -1,10 +1,10 @@
 import { timingSafeEqual } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { credentialPresence } from '@moveau/configuration';
-import { budgetStatus, computeBilling, findSchedule, forecastMonthEnd } from '@moveau/cost-engine';
+import { budgetStatus, forecastMonthEnd } from '@moveau/cost-engine';
 import { planJobs } from '@moveau/ingestion-worker';
-import Decimal from 'decimal.js';
 import { ApiError, envelope, type AppContext } from '../http';
+import { monthStart, monthToDate } from '../spend';
 import { effectiveStatus, providerView } from './providers';
 
 function authorise(context: AppContext, request: FastifyRequest): void {
@@ -15,24 +15,6 @@ function authorise(context: AppContext, request: FastifyRequest): void {
   const a = Buffer.from(supplied);
   const b = Buffer.from(expected);
   if (a.length !== b.length || !timingSafeEqual(a, b)) throw new ApiError(401, 'UNAUTHORISED', 'A valid admin bearer token is required.');
-}
-
-const monthStart = (now: number) => new Date(now).toISOString().slice(0, 8) + '01';
-
-/** Month-to-date billing per SKU from metered usage. */
-async function monthToDate(context: AppContext) {
-  const now = context.now();
-  const usage = await context.store.usageSince(monthStart(now));
-  const units = new Map<string, number>();
-  for (const row of usage) units.set(row.sku, (units.get(row.sku) ?? 0) + row.requests);
-  const lines = [...units.entries()].map(([sku, count]) => {
-    const schedule = findSchedule(sku);
-    return { sku, vendor: schedule.vendor, units: count, billing: computeBilling(schedule, count) };
-  });
-  const audKnown = lines.filter((line) => line.billing.currency === 'AUD' && line.billing.amount !== null);
-  const unknown = lines.filter((line) => line.billing.amount === null || line.billing.currency !== 'AUD').map((line) => line.sku);
-  const spentAud = audKnown.reduce((sum, line) => sum.plus(line.billing.amount!), new Decimal(0)).toFixed(2);
-  return { usage, lines, spentAud, unknownSkus: unknown };
 }
 
 /** Register inside its own plugin scope: the auth hook covers every route in that scope. */
