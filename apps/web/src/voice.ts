@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { combineHeard } from '@moveau/assistant';
 import { isNative } from './native';
+import { pickVoice, rankVoices, sentences, type RankedVoice, type VoiceInfo } from './voices';
 
 /**
  * Voice for Ask MoveAU. In the iOS and Android apps it uses the phone's own
@@ -30,6 +32,12 @@ function recogniserClass(): RecogniserClass | null {
 }
 
 export const LISTEN_LANGUAGE = 'en-AU';
+/** How many guesses to ask the recogniser for, so a misheard word can be offered another way. */
+const GUESSES = 5;
+/** A pause this long ends the request. Long enough to think between "from Kellyville" and "to Parramatta". */
+const PAUSE_MS = 2200;
+/** The longest a request may run. */
+const LIMIT_MS = 30_000;
 
 const ERROR_TEXT: Partial<Record<SpeechRecognitionErrorCode, string>> = {
   'not-allowed': 'Microphone access was refused. Allow the microphone for this site in your browser, or type your question.',
@@ -50,13 +58,18 @@ export interface VoiceInput {
   stop: () => void;
 }
 
+/** What was heard: the recogniser's guesses for the whole request, most likely first. */
+export type OnHeard = (guesses: string[]) => void;
+
+const clean = (guesses: string[]) => [...new Set(guesses.map((guess) => guess.replace(/\s+/g, ' ').trim()).filter(Boolean))].slice(0, GUESSES);
+
 /** The phone's own recogniser, in the app. Listens until a pause, then hands over the words. */
-function useNativeVoiceInput(onFinal: (text: string) => void): VoiceInput {
+function useNativeVoiceInput(onHeard: OnHeard): VoiceInput {
   const [listening, setListening] = useState(false);
   const [interim, setInterim] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const finalRef = useRef(onFinal);
-  finalRef.current = onFinal;
+  const heardRef = useRef(onHeard);
+  heardRef.current = onHeard;
   const session = useRef<{ stop: () => Promise<void> } | null>(null);
 
   const stop = useCallback(() => void session.current?.stop(), []);
@@ -75,38 +88,39 @@ function useNativeVoiceInput(onFinal: (text: string) => void): VoiceInput {
           setError('Microphone or speech access was refused. Allow it for MoveAU in Settings, or type your question.');
           return;
         }
-        let heard = '';
+        let guesses: string[] = [];
         let ended = false;
-        let silence: ReturnType<typeof setTimeout> | undefined;
+        let pause: ReturnType<typeof setTimeout> | undefined;
         const handles = await Promise.all([
           SpeechRecognition.addListener('partialResults', (data) => {
-            heard = (data.matches[0] ?? '').trim();
-            setInterim(heard);
-            // iOS keeps listening until told to stop, so a pause ends the question.
-            clearTimeout(silence);
-            silence = setTimeout(() => void finish(), 1600);
+            // The phone sends its guesses for everything said so far, most likely first.
+            guesses = clean(data.matches ?? []);
+            setInterim(guesses[0] ?? '');
+            // iOS keeps listening until told to stop, so a pause ends the request.
+            clearTimeout(pause);
+            pause = setTimeout(() => void finish(), PAUSE_MS);
           }),
           SpeechRecognition.addListener('listeningState', (data) => {
             if (data.status === 'stopped') void finish(false);
           }),
         ]);
-        const limit = setTimeout(() => void finish(), 12_000);
+        const limit = setTimeout(() => void finish(), LIMIT_MS);
         const finish = async (stopRecogniser = true) => {
           if (ended) return;
           ended = true;
-          clearTimeout(silence);
+          clearTimeout(pause);
           clearTimeout(limit);
           if (stopRecogniser) await SpeechRecognition.stop().catch(() => undefined);
           await Promise.all(handles.map((handle) => handle.remove()));
           session.current = null;
           setListening(false);
           setInterim('');
-          if (heard) finalRef.current(heard);
+          if (guesses.length) heardRef.current(guesses);
           else setError("I didn't hear anything. Tap the microphone and try again, or type.");
         };
         session.current = { stop: () => finish() };
         setListening(true);
-        await SpeechRecognition.start({ language: LISTEN_LANGUAGE, maxResults: 1, partialResults: true, popup: false });
+        await SpeechRecognition.start({ language: LISTEN_LANGUAGE, maxResults: GUESSES, partialResults: true, popup: false });
       } catch {
         setListening(false);
         setError('Speech input could not start. Type your question instead.');
@@ -117,21 +131,21 @@ function useNativeVoiceInput(onFinal: (text: string) => void): VoiceInput {
   return { supported: true, listening, interim, error, start, stop };
 }
 
-/** Listens for one spoken question and hands over the final words. */
-export function useVoiceInput(onFinal: (text: string) => void): VoiceInput {
-  const native = useNativeVoiceInput(onFinal);
-  const web = useWebVoiceInput(onFinal);
+/** Listens for one spoken request and hands over what was heard. */
+export function useVoiceInput(onHeard: OnHeard): VoiceInput {
+  const native = useNativeVoiceInput(onHeard);
+  const web = useWebVoiceInput(onHeard);
   return isNative() ? native : web;
 }
 
-function useWebVoiceInput(onFinal: (text: string) => void): VoiceInput {
+function useWebVoiceInput(onHeard: OnHeard): VoiceInput {
   const Recognition = recogniserClass();
   const [listening, setListening] = useState(false);
   const [interim, setInterim] = useState('');
   const [error, setError] = useState<string | null>(null);
   const active = useRef<Recogniser | null>(null);
-  const finalRef = useRef(onFinal);
-  finalRef.current = onFinal;
+  const heardRef = useRef(onHeard);
+  heardRef.current = onHeard;
 
   const stop = useCallback(() => active.current?.stop(), []);
   const start = useCallback(() => {
@@ -142,31 +156,37 @@ function useWebVoiceInput(onFinal: (text: string) => void): VoiceInput {
     active.current?.abort();
     const recogniser = new Recognition();
     recogniser.lang = LISTEN_LANGUAGE;
-    recogniser.continuous = false;
+    // Keep listening through short pauses; MoveAU ends the request after a longer one.
+    recogniser.continuous = true;
     recogniser.interimResults = true;
-    recogniser.maxAlternatives = 1;
-    let delivered = false;
+    recogniser.maxAlternatives = GUESSES;
+    let guesses: string[] = [];
+    let pause: ReturnType<typeof setTimeout> | undefined;
+    const limit = setTimeout(() => recogniser.stop(), LIMIT_MS);
     recogniser.onresult = (event) => {
-      let heard = '';
-      let final = false;
+      const stretches: string[][] = [];
       for (let index = 0; index < event.results.length; index += 1) {
         const result = event.results[index]!;
-        heard += result[0]?.transcript ?? '';
-        final ||= result.isFinal;
+        const options: string[] = [];
+        for (let guess = 0; guess < result.length; guess += 1) options.push(result[guess]!.transcript);
+        stretches.push(options);
       }
-      setInterim(heard.trim());
-      if (final && !delivered && heard.trim()) {
-        delivered = true;
-        finalRef.current(heard.trim());
-      }
+      guesses = clean(combineHeard(stretches, GUESSES));
+      setInterim(guesses[0] ?? '');
+      clearTimeout(pause);
+      pause = setTimeout(() => recogniser.stop(), PAUSE_MS);
     };
     recogniser.onerror = (event) => {
       if (event.error !== 'aborted') setError(ERROR_TEXT[event.error] ?? 'Speech input stopped unexpectedly. Type your question instead.');
     };
     recogniser.onend = () => {
+      clearTimeout(pause);
+      clearTimeout(limit);
       setListening(false);
       setInterim('');
-      if (active.current === recogniser) active.current = null;
+      const current = active.current === recogniser;
+      if (current) active.current = null;
+      if (current && guesses.length) heardRef.current(guesses);
     };
     active.current = recogniser;
     setError(null);
@@ -175,69 +195,129 @@ function useWebVoiceInput(onFinal: (text: string) => void): VoiceInput {
       recogniser.start();
       setListening(true);
     } catch {
+      clearTimeout(limit);
       setError('Speech input could not start. Type your question instead.');
     }
   }, [Recognition]);
 
-  useEffect(() => () => active.current?.abort(), []);
+  useEffect(
+    () => () => {
+      const recogniser = active.current;
+      active.current = null;
+      recogniser?.abort();
+    },
+    [],
+  );
   return { supported: Recognition !== null, listening, interim, error, start, stop };
 }
 
-function pickVoice(): SpeechSynthesisVoice | null {
-  const voices = speechSynthesis.getVoices();
-  return voices.find((voice) => voice.lang === 'en-AU') ?? voices.find((voice) => voice.lang.replace('_', '-').startsWith('en-AU')) ?? voices.find((voice) => voice.lang.startsWith('en-GB')) ?? voices.find((voice) => voice.lang.startsWith('en')) ?? null;
+const browserSpeech = () => typeof window !== 'undefined' && 'speechSynthesis' in window;
+
+async function loadVoices(): Promise<VoiceInfo[]> {
+  if (isNative()) {
+    const { TextToSpeech } = await import('@capacitor-community/text-to-speech');
+    const { voices } = await TextToSpeech.getSupportedVoices();
+    return voices.map((voice, index) => ({ id: voice.voiceURI || voice.name, name: voice.name, lang: voice.lang, index }));
+  }
+  if (!browserSpeech()) return [];
+  return speechSynthesis.getVoices().map((voice, index) => ({ id: voice.voiceURI || voice.name, name: voice.name, lang: voice.lang, index }));
+}
+
+/**
+ * The English voices this phone or browser has, best first. Read again when
+ * the app comes back to the front, so a voice downloaded in Settings shows up.
+ */
+export function useVoices(): RankedVoice[] {
+  const [voices, setVoices] = useState<VoiceInfo[]>([]);
+  useEffect(() => {
+    let live = true;
+    const refresh = () => void loadVoices().then((list) => live && setVoices(list)).catch(() => undefined);
+    const onVisible = () => document.visibilityState === 'visible' && refresh();
+    refresh();
+    document.addEventListener('visibilitychange', onVisible);
+    if (!isNative() && browserSpeech()) speechSynthesis.addEventListener('voiceschanged', refresh);
+    return () => {
+      live = false;
+      document.removeEventListener('visibilitychange', onVisible);
+      if (!isNative() && browserSpeech()) speechSynthesis.removeEventListener('voiceschanged', refresh);
+    };
+  }, []);
+  return useMemo(() => rankVoices(voices), [voices]);
 }
 
 export interface VoiceOutput {
   supported: boolean;
   speaking: boolean;
-  speak: (text: string) => void;
+  /** The voice answers are read in, or null while none is known. */
+  voice: RankedVoice | null;
+  voices: RankedVoice[];
+  /** Reads text aloud, in the chosen voice or in `using` when given. */
+  speak: (text: string, using?: RankedVoice | null) => void;
   cancel: () => void;
 }
 
-/** Reads answers aloud in an Australian voice when there is one: the phone's in the app, the browser's otherwise. */
-export function useSpeech(): VoiceOutput {
+/**
+ * Reads answers aloud in the most natural voice installed, or the one the
+ * traveller chose in Profile: the phone's own voices in the app, the
+ * browser's otherwise.
+ */
+export function useSpeech(preferredVoice: string | null = null): VoiceOutput {
   const native = isNative();
-  const supported = native || (typeof window !== 'undefined' && 'speechSynthesis' in window);
+  const supported = native || browserSpeech();
   const [speaking, setSpeaking] = useState(false);
+  const voices = useVoices();
+  const voice = pickVoice(voices, preferredVoice);
+  const voiceRef = useRef(voice);
+  voiceRef.current = voice;
+  // Each new answer replaces the one being read; a finished older one must not clear the flag.
+  const turn = useRef(0);
+
   useEffect(() => {
     if (!supported || native) return;
-    // Some browsers load their voice list late; asking once starts that.
-    speechSynthesis.getVoices();
     return () => speechSynthesis.cancel();
   }, [supported, native]);
+
   const cancel = useCallback(() => {
     if (!supported) return;
+    turn.current += 1;
     if (native) void import('@capacitor-community/text-to-speech').then(({ TextToSpeech }) => TextToSpeech.stop()).catch(() => undefined);
     else speechSynthesis.cancel();
     setSpeaking(false);
   }, [supported, native]);
+
   const speak = useCallback(
-    (text: string) => {
+    (text: string, using?: RankedVoice | null) => {
       if (!supported || !text) return;
+      const chosen = using ?? voiceRef.current;
+      const mine = ++turn.current;
+      const done = () => {
+        if (turn.current === mine) setSpeaking(false);
+      };
+      setSpeaking(true);
       if (native) {
-        setSpeaking(true);
         void import('@capacitor-community/text-to-speech')
           .then(async ({ TextToSpeech }) => {
             await TextToSpeech.stop().catch(() => undefined);
-            await TextToSpeech.speak({ text, lang: LISTEN_LANGUAGE, rate: 1, pitch: 1, volume: 1, category: 'playback' });
+            await TextToSpeech.speak({ text, lang: chosen?.lang ?? LISTEN_LANGUAGE, rate: 1, pitch: 1, volume: 1, category: 'playback', ...(chosen ? { voice: chosen.index } : {}) });
           })
           .catch(() => undefined)
-          .finally(() => setSpeaking(false));
+          .finally(done);
         return;
       }
       speechSynthesis.cancel();
-      const utterance = new SpeechSynthesisUtterance(text);
-      const voice = pickVoice();
-      if (voice) utterance.voice = voice;
-      utterance.lang = voice?.lang ?? LISTEN_LANGUAGE;
-      utterance.rate = 1;
-      utterance.onend = () => setSpeaking(false);
-      utterance.onerror = () => setSpeaking(false);
-      setSpeaking(true);
-      speechSynthesis.speak(utterance);
+      const browserVoice = chosen ? speechSynthesis.getVoices().find((item) => (item.voiceURI || item.name) === chosen.id) : undefined;
+      const parts = sentences(text);
+      parts.forEach((part, index) => {
+        const utterance = new SpeechSynthesisUtterance(part);
+        if (browserVoice) utterance.voice = browserVoice;
+        utterance.lang = browserVoice?.lang ?? LISTEN_LANGUAGE;
+        utterance.rate = 1;
+        if (index === parts.length - 1) utterance.onend = done;
+        utterance.onerror = done;
+        speechSynthesis.speak(utterance);
+      });
     },
     [supported, native],
   );
-  return { supported, speaking, speak, cancel };
+  return { supported, speaking, voice, voices, speak, cancel };
 }

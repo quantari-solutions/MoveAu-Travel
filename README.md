@@ -17,7 +17,7 @@ MoveAU is an Australian travel app from Quantari Solutions for iPhone, Android a
 | --- | --- |
 | App screens (home, map, trips, saved, profile), laid out as a phone app | Working on demo data, in dark and light Quantari themes. |
 | Trip briefing (every way to go, delays, fuel, food, parking) | Working on a simplified demo network and demo places. Live public transport needs the TfNSW Trip Planner; live food needs a places provider. |
-| Ask MoveAU (type or speak a request, get the best option) | Working on demo data with the free built-in parser: trips, parking, fuel, traffic and food preferences. Claude can do the understanding step instead; it is off by default. |
+| Ask MoveAU (type or speak a request, get the best option) | Working on demo data with the free built-in parser: trips, parking, fuel, traffic and food preferences. While you speak or type, the screen shows what it has picked up (from, to, when, how). When a place isn't one it knows but sounds like one ("Paramatter"), it asks which you meant before answering. Answers are read aloud in short sentences, in the most natural voice the phone has. Claude can do the understanding step instead; it is off by default. |
 | API (`/api/v1`, OpenAPI 3.1) | Working. Every response says whether it holds demo data. |
 | Ingestion worker | Working. Polls each provider within its quota and records every request. |
 | Database | PostgreSQL 16 + PostGIS 3.4 schema with 44 tables. Migrations are tested. Without a database, data is held in memory. |

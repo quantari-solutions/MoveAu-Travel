@@ -21,6 +21,7 @@ These were run, and passed, on 7 December 2026:
 | iOS and Android projects (`cap add`, `cap sync`, icons and splash screens generated) | Generated and synced. **Not run on a phone or simulator.** Android not compiled (the Android SDK could not be downloaded). |
 | iOS build for SideStore (GitHub Actions, macOS 26, Xcode 26.6) | Compiled unsigned for iPhone (arm64) and published as 0.2.1 with a SideStore source. The downloaded .ipa matched the source's checksum, size, version, build number, bundle ID and permissions, and holds all eight native plugins. **Not yet installed on a phone.** |
 | Ask MoveAU in Chromium (Playwright), 390 px and 1280 px, dark and light | Typed questions, example chips, "Show on map" (flies to the place and opens its details), Escape to close. Voice checked with a stand-in recogniser: the heard words are asked and the answer is passed to speech synthesis; a refused microphone shows a clear message. Not tried with a real microphone. |
+| Live understanding and "Did you mean" in Chromium (Playwright), 320 px, stand-in recogniser and speech engine | While "from Kellyville to Paramatter tomorrow at 8" is said, the screen shows Trip, From Kellyville and To Paramatter (marked unsure). After the pause it asks, aloud and on screen, "Did you mean Parramatta?"; picking it answers the trip and reads a short spoken answer. "From rose hill to chatswood" is answered with Rouse Hill offered as "Did you mean". A typed unknown place offers the same choices, and "Ask as I said it" still asks. Profile lists the voices, best first, and previews one. No page errors, nothing scrolls sideways. |
 
 ## Status by area
 
@@ -44,6 +45,8 @@ These were run, and passed, on 7 December 2026:
 | Ask MoveAU: built-in parser, answers from MoveAU data, `POST /api/v1/assistant/query` | Yes | 33 unit tests and 21 HTTP tests | Demo data only |
 | Ask MoveAU: Claude understanding (optional, paid) | Yes | HTTP tests with a stand-in for Claude: gate, cap, fallback, metering | **Not yet called with a real key** |
 | Ask MoveAU bar: typing, voice input (en-AU), spoken answers, "Show on map" | Yes | Browser checks (see above) | Uses the browser's speech services |
+| Live understanding while speaking or typing; "Did you mean" choices for misheard places (by spelling and by sound, with Australian English's silent "r"); recogniser alternatives (up to 5) | Yes | Unit tests and browser checks | On the device, no network |
+| Natural voice: the most natural installed voice is picked (Premium, then Enhanced, then the closest accent to Australian), or the one chosen in Profile; spoken answers are short and conversational | Yes | Unit tests and browser checks | **Not yet heard on a real phone.** The phone can only use voices that are installed; a Premium voice must be downloaded in the phone's Settings |
 
 ## Provider adapters
 
@@ -81,6 +84,7 @@ These were run, and passed, on 7 December 2026:
   - The suggested fix downgrades `gtfs-realtime-bindings` to 0.0.6, which breaks the decoder. Leave it and recheck when a new version ships.
 - **Ask MoveAU understands six kinds of request**: trips from one place to another, parking (now or at a time), cheapest fuel, traffic, and food preferences ("I'm vegetarian and I love Thai"). It knows the Metro North West stations, nearby suburbs and a few city centres; other places get "I don't know where that is yet" rather than a guess. A geocoder would widen this.
 - **Claude has not been called with a real key from this build** (none was available). The request follows the SDK's structured-output interface and is tested with a stand-in. Watch the first real requests in the admin usage view.
+- **How natural the voice sounds depends on the voices installed.** MoveAU picks the best one, but an iPhone's small built-in voices still sound robotic. Downloading a Premium or Enhanced English voice in the phone's Settings (Profile explains how) makes the biggest difference. A cloud voice (such as Azure, Google or ElevenLabs neural voices) would sound more human everywhere, but it costs money per character, needs a server key and sends the answer text to that provider, so it is not built.
 - **Voice depends on the browser** on the web; the phone apps use the phone's own speech services. Chrome, Edge and Safari support speech input; Firefox does not, and the bar then asks you to type. Some browsers send the audio to their vendor's speech service. iPhones may only read an answer aloud after a tap on the speaker button.
 - **The shared prototype link** runs inside a sandboxed frame that may block the microphone and location. Typing works there; voice needs the app opened from a normal web address.
 - **Browsers without WebGL2** cannot draw the map. Live Map then says so and the rest of the app keeps working.

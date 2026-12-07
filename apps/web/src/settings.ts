@@ -12,13 +12,15 @@ export interface Settings {
   consumption: number;
   litres: number;
   speakAnswers: SpeakChoice;
+  /** The voice answers are read in, by its id; null picks the most natural one installed. */
+  voice: string | null;
   /** What the traveller eats and likes, for food suggestions on trips. Kept on this device. */
   food: FoodPreferences;
   suggestFood: boolean;
 }
 
 export const NO_FOOD_PREFERENCES: FoodPreferences = { diets: [], likes: [], avoid: [], maxPriceLevel: null };
-const DEFAULTS: Settings = { theme: 'dark', fuelType: 'U91', consumption: 8, litres: 50, speakAnswers: 'voice', food: NO_FOOD_PREFERENCES, suggestFood: true };
+const DEFAULTS: Settings = { theme: 'dark', fuelType: 'U91', consumption: 8, litres: 50, speakAnswers: 'voice', voice: null, food: NO_FOOD_PREFERENCES, suggestFood: true };
 
 /** The preferences to send with a trip, or null when none are set (the server then suggests without filtering). */
 export function foodToSend(settings: Settings): FoodPreferences | null {

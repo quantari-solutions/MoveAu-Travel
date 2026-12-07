@@ -75,7 +75,8 @@ const NOT_PLACES = new Set(
     'free full open cost costs much many long take time leave arrive work home city town').split(' '),
 );
 
-function levenshtein(a: string, b: string): number {
+/** How many letters must change to turn one word into the other. */
+export function levenshtein(a: string, b: string): number {
   if (a === b) return 0;
   const row = Array.from({ length: b.length + 1 }, (_, index) => index);
   for (let i = 1; i <= a.length; i++) {
@@ -90,7 +91,7 @@ function levenshtein(a: string, b: string): number {
   return row[b.length]!;
 }
 
-function namesOf(place: Place): string[] {
+export function namesOf(place: Place): string[] {
   return [place.name.toLowerCase(), ...place.aliases];
 }
 

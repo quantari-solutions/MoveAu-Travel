@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { mergeFood } from '@moveau/assistant';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { mergeFood, readingsToOffer, understand, type Reading, type UnderstoodSlot } from '@moveau/assistant';
 import { api, type AssistantAnswer, type AssistantOption, type Envelope } from './api';
 import { DemoTag, Icon, Notices } from './components';
 import { openTrip, showOnMap } from './mapFocus';
@@ -11,6 +11,33 @@ import { useSpeech, useVoiceInput } from './voice';
 const EXAMPLES = ['From Kellyville to Parramatta', 'Where can I park at Tallawong at 8am tomorrow?', 'Cheapest E10 near Castle Hill', 'Any traffic near Glenhaven?', "I'm vegetarian and I love Thai"];
 const MAX_LENGTH = 300;
 const inAustralia = (point: { lng: number; lat: number }) => point.lng >= 112 && point.lng <= 154.5 && point.lat >= -44.5 && point.lat <= -9;
+const orList = (items: string[]) => (items.length > 1 ? `${items.slice(0, -1).join(', ')} or ${items.at(-1)}` : (items[0] ?? ''));
+
+/** What MoveAU asks out loud when it isn't sure what it heard. */
+function choicePrompt(offers: Reading[]): string {
+  const places = [...new Set(offers.flatMap((offer) => offer.changed))].slice(0, 3);
+  return `Sorry, I didn't quite catch that. Did you mean ${places.length ? orList(places) : offers[0]!.label}?`;
+}
+
+/** The parts of a request MoveAU has picked up, updated as it is said or typed. A place it doesn't know is marked. */
+function Understood({ slots, title }: { slots: UnderstoodSlot[]; title: string }) {
+  return (
+    <div className="ask-live">
+      <p className="section-label">{title}</p>
+      <ul className="ask-slots">
+        {slots.map((slot) => (
+          <li key={`${slot.key}-${slot.value}`} className={`ask-slot${slot.known ? '' : ' unsure'}`} title={slot.known ? undefined : "MoveAU doesn't know this place"}>
+            <span className="ask-slot-label">{slot.label}</span>
+            <span className="ask-slot-value">
+              {slot.value}
+              {slot.known ? '' : '?'}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
 
 function OptionView({ option, onMap, onTrips }: { option: AssistantOption; onMap: (option: AssistantOption) => void; onTrips: () => void }) {
   const mappable = option.location !== null && option.kind !== 'journey';
@@ -54,10 +81,14 @@ export function AskBar({ settings, update, go }: { settings: Settings; update: (
   const root = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const latest = useRef(0);
-  const speech = useSpeech();
+  const speech = useSpeech(settings.voice);
+  // When MoveAU isn't sure what it heard: the words, and the readings to choose from.
+  const [choice, setChoice] = useState<{ heard: string; spoken: boolean; offers: Reading[] } | null>(null);
+  // Other readings of the request just answered, offered as "Did you mean".
+  const [alsoMeant, setAlsoMeant] = useState<Reading[]>([]);
 
   const ask = useCallback(
-    async (question: string, how: { spoken: boolean; near?: { lng: number; lat: number } | null }) => {
+    async (question: string, how: { spoken: boolean; near?: { lng: number; lat: number } | null; offers?: Reading[] }) => {
       const words = question.replace(/\s+/g, ' ').trim().slice(0, MAX_LENGTH);
       if (!words) return;
       const ticket = ++latest.current;
@@ -67,6 +98,8 @@ export function AskBar({ settings, update, go }: { settings: Settings; update: (
       setOpen(true);
       setLoading(true);
       setError(null);
+      setChoice(null);
+      setAlsoMeant(how.offers ?? []);
       const position = how.near === undefined ? near : how.near;
       const food = foodToSend(settings);
       try {
@@ -93,9 +126,48 @@ export function AskBar({ settings, update, go }: { settings: Settings; update: (
     [near, settings, update, speech],
   );
 
-  const voice = useVoiceInput((heard) => void ask(heard, { spoken: true }));
+  /**
+   * Decides what to do with a request: ask it, or, when a place in it isn't
+   * one MoveAU knows but sounds like one it does, ask the traveller which they
+   * meant first. Recogniser guesses that mean something else are kept as
+   * "Did you mean" choices under the answer.
+   */
+  const consider = useCallback(
+    (guesses: string[], spoken: boolean) => {
+      const heard = (guesses[0] ?? '').replace(/\s+/g, ' ').trim().slice(0, MAX_LENGTH);
+      if (!heard) return;
+      const offers = readingsToOffer(guesses, { soundAlikes: spoken });
+      if (!understand(heard).sure && offers.length) {
+        latest.current += 1;
+        speech.cancel();
+        input.current?.blur();
+        setText(heard);
+        setOpen(true);
+        setLoading(false);
+        setError(null);
+        setResult(null);
+        setAlsoMeant([]);
+        setChoice({ heard, spoken, offers });
+        if (spoken && settings.speakAnswers !== 'never') speech.speak(choicePrompt(offers));
+        return;
+      }
+      void ask(heard, { spoken, offers });
+    },
+    [ask, speech, settings.speakAnswers],
+  );
+
+  const voice = useVoiceInput((guesses) => consider(guesses, true));
   const voiceNow = useRef(voice);
   voiceNow.current = voice;
+
+  // While the traveller speaks or types, show what MoveAU has picked up so far.
+  const draft = voice.listening ? voice.interim : !loading && !choice && text.trim() !== (result?.data.query ?? '') ? text : '';
+  const live = useMemo(() => (draft.trim().length >= 3 ? understand(draft) : null), [draft]);
+  const heardNow = useMemo(() => (choice ? understand(choice.heard) : null), [choice]);
+  // Keep the end of what is being said in view in the box.
+  useEffect(() => {
+    if (voice.listening && input.current) input.current.scrollLeft = input.current.scrollWidth;
+  }, [voice.listening, voice.interim]);
 
   const close = useCallback(() => {
     setOpen(false);
@@ -133,7 +205,19 @@ export function AskBar({ settings, update, go }: { settings: Settings; update: (
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (voice.listening) voice.stop();
-    void ask(text, { spoken: false });
+    consider([text], false);
+  };
+
+  const listenAgain = () => {
+    setChoice(null);
+    speech.cancel();
+    voice.start();
+  };
+  const editHeard = (words: string) => {
+    setChoice(null);
+    speech.cancel();
+    setText(words);
+    input.current?.focus();
   };
 
   const locate = async () => {
@@ -238,11 +322,54 @@ export function AskBar({ settings, update, go }: { settings: Settings; update: (
       {open ? (
         <div className="ask-panel" role="region" aria-label="Ask MoveAU answer">
           <div aria-live="polite">
-            {voice.listening ? <p className="ask-status"><span className="ask-dot" aria-hidden="true" /> Listening in Australian English… say something like “from Kellyville to Parramatta”.</p> : null}
+            {voice.listening ? (
+              <p className="ask-status">
+                <span className="ask-dot" aria-hidden="true" /> {voice.interim ? "Listening… pause when you're done." : 'Listening… say where you’re going, like “from Kellyville to Parramatta at 8 tomorrow”.'}
+              </p>
+            ) : null}
             {loading ? <p className="ask-status" aria-busy="true"><span className="spinner" aria-hidden="true" /> Finding the best option…</p> : null}
           </div>
+          {voice.listening && voice.interim ? <p className="ask-heard">“{voice.interim}”</p> : null}
+          {live && live.slots.length ? <Understood slots={live.slots} title={voice.listening ? 'Hearing' : 'Understanding'} /> : null}
           {voice.error ? <p className="notice error" role="alert">{voice.error}</p> : null}
           {error ? <p className="notice error" role="alert">{error}</p> : null}
+
+          {choice && heardNow && !loading ? (
+            <div className="ask-result ask-choice" role="group" aria-labelledby="ask-choice-title">
+              <div className="ask-head">
+                <p id="ask-choice-title" className="ask-choice-title">
+                  I heard “{choice.heard}”, but I'm not sure of the place. Did you mean:
+                </p>
+                <button type="button" className="icon-btn ask-close" aria-label="Close" onClick={close}>
+                  <Icon name="close" />
+                </button>
+              </div>
+              {heardNow.slots.length ? <Understood slots={heardNow.slots} title="What I understood" /> : null}
+              <div className="ask-choice-options">
+                {choice.offers.map((offer) => (
+                  <button key={offer.text} type="button" className="ask-choice-option" onClick={() => void ask(offer.text, { spoken: choice.spoken })}>
+                    <span className="ask-choice-label">{offer.label}</span>
+                    <span className="ask-choice-go" aria-hidden="true">
+                      <Icon name="send" />
+                    </span>
+                  </button>
+                ))}
+              </div>
+              <div className="ask-choice-actions">
+                <button type="button" className="btn-outline small" onClick={() => void ask(choice.heard, { spoken: choice.spoken })}>
+                  Ask as I said it
+                </button>
+                {voice.supported ? (
+                  <button type="button" className="btn-outline small" onClick={listenAgain}>
+                    Say it again
+                  </button>
+                ) : null}
+                <button type="button" className="btn-outline small" onClick={() => editHeard(choice.heard)}>
+                  Edit the words
+                </button>
+              </div>
+            </div>
+          ) : null}
 
           {data && !loading ? (
             <div className="ask-result">
@@ -264,6 +391,16 @@ export function AskBar({ settings, update, go }: { settings: Settings; update: (
                   </button>
                 </div>
               </div>
+              {alsoMeant.length ? (
+                <div className="ask-also" role="group" aria-label="Did you mean">
+                  <span className="faint">Did you mean</span>
+                  {alsoMeant.map((offer) => (
+                    <button key={offer.text} type="button" className="chip" onClick={() => void ask(offer.text, { spoken: false })}>
+                      {offer.label}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
               <p className="ask-answer">{data.answer}</p>
 
               {data.trip ? (
@@ -313,7 +450,7 @@ export function AskBar({ settings, update, go }: { settings: Settings; update: (
             </div>
           ) : null}
 
-          {!data && !loading && !voice.listening ? (
+          {!data && !loading && !voice.listening && !choice ? (
             <div className="ask-result">
               <div className="ask-head">
                 <p className="muted">Type, or tap the microphone and say where you're going. MoveAU compares every way to get there, checks for delays, and finds fuel, food and parking on the way.</p>

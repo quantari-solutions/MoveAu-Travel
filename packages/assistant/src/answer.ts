@@ -116,9 +116,9 @@ async function get<T>(run: AssistantRun, path: string): Promise<Fetched<T>> {
 // Wording
 // ---------------------------------------------------------------------------
 
-const FUEL_SPOKEN: Record<FuelType, string> = { U91: 'unleaded 91', E10: 'E10', P95: 'premium 95', P98: 'premium 98', E85: 'E85', DL: 'diesel', PDL: 'premium diesel', LPG: 'LPG' };
-const PRIORITY_WORD: Record<AssistantPriority, string> = { fastest: 'Fastest', cheapest: 'Cheapest', fewest_transfers: 'Fewest changes', least_walking: 'Least walking', best_park_and_ride: 'Best Park&Ride option' };
-const INTENT_WORD: Record<AssistantIntent, string> = { find_parking: 'Parking', cheapest_fuel: 'Fuel', plan_trip: 'Trip', traffic: 'Traffic', set_food_preferences: 'Food preferences', unknown: 'Not sure' };
+export const FUEL_SPOKEN: Record<FuelType, string> = { U91: 'unleaded 91', E10: 'E10', P95: 'premium 95', P98: 'premium 98', E85: 'E85', DL: 'diesel', PDL: 'premium diesel', LPG: 'LPG' };
+export const PRIORITY_WORD: Record<AssistantPriority, string> = { fastest: 'Fastest', cheapest: 'Cheapest', fewest_transfers: 'Fewest changes', least_walking: 'Least walking', best_park_and_ride: 'Best Park&Ride option' };
+export const INTENT_WORD: Record<AssistantIntent, string> = { find_parking: 'Parking', cheapest_fuel: 'Fuel', plan_trip: 'Trip', traffic: 'Traffic', set_food_preferences: 'Food preferences', unknown: 'Not sure' };
 const SEVERITY_RANK: Record<TrafficIncident['severity'], number> = { major: 0, moderate: 1, minor: 2, unknown: 3 };
 
 export function money(cents: number | null): string {
@@ -151,7 +151,22 @@ function plural(count: number, word: string): string {
 export function toSpeech(text: string): string {
   return text
     .replace(/\[Demo\]\s*/g, '')
+    .replace(/\s*\(([^()]*)\)/g, ', $1,')
+    .replace(/\s*·\s*/g, ', ')
+    .replace(/\s*→\s*/g, ' to ')
+    .replace(/\$(\d+)\.00\b/g, '$1 dollars')
+    .replace(/\bU91\b/g, 'unleaded 91')
+    .replace(/\bP(9[58])\b/g, 'premium $1')
+    .replace(/\bPDL\b/g, 'premium diesel')
+    .replace(/\bDL\b/g, 'diesel')
     .replace(/Park&Ride/g, 'Park and Ride')
+    .replace(/\bRd\b/g, 'Road')
+    .replace(/\bHwy\b/g, 'Highway')
+    .replace(/\bMwy\b/g, 'Motorway')
+    .replace(/\bAve\b/g, 'Avenue')
+    .replace(/\bPde\b/g, 'Parade')
+    .replace(/(\d{1,2}):00 ([ap])m\b/g, '$1 $2m')
+    .replace(/(\d) ([ap])m\b/g, (_, digit: string, letter: string) => `${digit} ${letter.toUpperCase()}M`)
     .replace(/&/g, ' and ')
     .replace(/\s*[–—]\s*/g, ', ')
     .replace(/~/g, 'about ')
@@ -165,6 +180,8 @@ export function toSpeech(text: string): string {
     .replace(/(\d) h\b/g, '$1 hours')
     .replace(/(\d) L\b/g, '$1 litres')
     .replace(/\bP(\d)\b/g, 'P $1')
+    .replace(/,\s*([.,;:!?])/g, '$1')
+    .replace(/,\s*$/, '')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -187,7 +204,8 @@ function placeLabel(place: Place): string {
   return place.kind === 'station' ? `${place.name} Station` : place.name;
 }
 
-type Outcome = Pick<AssistantAnswer, 'status' | 'answer' | 'best' | 'options'> & { notices?: string[]; suggestions?: string[]; trip?: TripBriefing };
+/** `speech`, when set, is a shorter, spoken version of the answer: the screen shows the detail. */
+type Outcome = Pick<AssistantAnswer, 'status' | 'answer' | 'best' | 'options'> & { notices?: string[]; suggestions?: string[]; trip?: TripBriefing; speech?: string };
 
 // ---------------------------------------------------------------------------
 // Parking
@@ -326,6 +344,33 @@ async function answerFuel(run: AssistantRun, where: Where): Promise<Outcome> {
 // ---------------------------------------------------------------------------
 
 
+const SPOKEN_LEAD: Record<AssistantPriority, string> = {
+  fastest: 'the fastest way',
+  cheapest: 'the cheapest way',
+  fewest_transfers: 'the way with the fewest changes',
+  least_walking: 'the way with the least walking',
+  best_park_and_ride: 'the best Park&Ride option',
+};
+const SPOKEN_MODE: Record<TripMode['kind'], string> = { drive: 'to drive', public_transport: 'public transport', park_and_ride: 'Park&Ride', walk: 'to walk', cycle: 'to ride a bike' };
+const SPOKEN_MODE_START: Record<TripMode['kind'], string> = { drive: 'Driving', public_transport: 'Public transport', park_and_ride: 'Park&Ride', walk: 'Walking', cycle: 'Cycling' };
+
+/** Money as a person says it after "about": exact under $10, to the dollar above. */
+function spokenMoney(cents: number): string {
+  if (cents < 100) return `${cents} cents`;
+  if (cents >= 1000) return `${Math.round(cents / 100)} dollars`;
+  const dollars = Math.floor(cents / 100);
+  const rest = cents % 100;
+  return `${dollars} ${dollars === 1 ? 'dollar' : 'dollars'}${rest ? ` ${rest}` : ''}`;
+}
+
+function spokenCost(mode: TripMode): string {
+  const cost = mode.journey!.cost;
+  if (cost.totalCents === 0) return ", and it's free";
+  if (cost.totalCents !== null) return ` and ${spokenMoney(cost.totalCents)}`;
+  const unknown = cost.unknownRequired.map((label) => label.toLowerCase().replace(/ \(.*\)$/, '')).join(' and ');
+  return cost.knownSubtotalCents > 0 ? ` and ${spokenMoney(cost.knownSubtotalCents)}, plus ${unknown}` : ". I don't know the cost yet";
+}
+
 function costText(mode: TripMode): string {
   const cost = mode.journey!.cost;
   if (cost.totalCents !== null) return cost.totalCents === 0 ? 'free' : money(cost.totalCents);
@@ -417,7 +462,24 @@ async function answerTrip(run: AssistantRun, from: Where, to: Where, food: FoodP
   }
   const option = (mode: TripMode): AssistantOption => ({ kind: 'journey', id: mode.kind, title: mode.title, detail: tripDetail(mode), location: null, synthetic: mode.synthetic, best: mode === chosen });
   const best = option(chosen);
-  return { status: 'ANSWERED', answer, best, options: [best, ...others.map(option)], notices, trip };
+
+  // Said aloud, the answer is what a person would say: the best way, the next best, anything to watch for. The rest stays on screen.
+  const spoken = [
+    `${from.label === 'you' ? 'From where you are' : `From ${from.name}`} to ${to.name}, ${run.query.priority ? SPOKEN_LEAD[run.query.priority] : 'your best option'} is ${SPOKEN_MODE[chosen.kind]}: about ${minutesText(journey.totalMinutes)}${spokenCost(chosen)}.`,
+  ];
+  if (at !== null) {
+    const leave = describeTime(journey.departAt, run.now);
+    const day = leave.slice(leave.lastIndexOf(' '));
+    const arrive = describeTime(journey.arriveAt, run.now).replace(day, '');
+    spoken.push(timeKind === 'arrive' ? `Leave at ${leave} to get there by ${arrive}.` : `Leave at ${leave} and you'll be there about ${arrive}.`);
+  }
+  const next = others[0];
+  if (next) spoken.push(`${SPOKEN_MODE_START[next.kind]} takes about ${minutesText(next.journey!.totalMinutes)}.`);
+  if (disruptions.length) spoken.push(`Heads up: ${disruptions.find((item) => item.isClosure || item.severity === 'major' || item.severity === 'severe')?.title ?? disruptions[0]!.title}.`);
+  else if (DRIVES.has(chosen.kind) || chosen.kind === 'public_transport') spoken.push('Nothing is reported on the way.');
+  const extras = [driving && fuel ? 'fuel' : null, meal ? 'food' : null, chosen.kind === 'drive' && (trip.parking.closest || trip.parking.cheapest) ? 'parking' : null].filter((item): item is string => item !== null);
+  if (extras.length) spoken.push(`I've put the ${extras.length > 1 ? `${extras.slice(0, -1).join(', ')} and ${extras.at(-1)}` : extras[0]} options on screen.`);
+  return { status: 'ANSWERED', answer, best, options: [best, ...others.map(option)], notices, trip, speech: spoken.join(' ') };
 }
 
 /** Adds what the traveller just said to their saved food preferences. Saying you like a cuisine lifts an earlier "avoid", and the other way round. */
@@ -433,7 +495,7 @@ export function mergeFood(saved: FoodPreferences | null | undefined, said: FoodS
   };
 }
 
-function describeFood(food: FoodStatement): string {
+export function describeFood(food: FoodStatement): string {
   const parts: string[] = [];
   if (food.diets.length) parts.push(food.diets.map((diet) => DIET_LABELS[diet].toLowerCase()).join(' and '));
   if (food.likes.length) parts.push(`you like ${food.likes.map((cuisine) => CUISINE_LABELS[cuisine]).join(', ')}`);
@@ -577,7 +639,7 @@ export async function runAssistant(run: AssistantRun): Promise<AssistantAnswer> 
   }
 
   const synthetic = result.options.some((option) => option.synthetic) || result.trip?.synthetic === true;
-  const speech = `${toSpeech(result.answer)}${synthetic ? ' This is demonstration data, not live.' : ''}`;
+  const speech = `${toSpeech(result.speech ?? result.answer)}${synthetic ? ' This is demonstration data, not live.' : ''}`;
   return {
     query: run.text,
     engine: run.engine,

@@ -88,6 +88,10 @@ describe('Ask MoveAU with the built-in parser', () => {
     const data = body.data;
     expect(data.understood).toMatchObject({ intent: 'plan_trip', originSource: 'named', origin: { name: 'Castle Hill' }, place: { name: 'Chatswood' } });
     expect(data.answer).toMatch(/Heads up: .*Trackwork/);
+    // Said aloud it is shorter, as a person would say it; the detail stays on screen.
+    expect(data.speech).toMatch(/^From Castle Hill to Chatswood, your best option is public transport: about \d+ minutes and .+\. .+ takes about .+\. Heads up: Trackwork/);
+    expect(data.speech).toMatch(/on screen\. This is demonstration data, not live\.$/);
+    expect(data.speech.length).toBeLessThan(data.answer.length);
     expect(data.trip.food.preferencesUsed).toBe(true);
     expect(data.trip.parking.options.length).toBeGreaterThan(0);
   });

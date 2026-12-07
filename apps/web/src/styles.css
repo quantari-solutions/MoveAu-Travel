@@ -457,6 +457,143 @@ select:focus {
   font-weight: 500;
   text-align: left;
 }
+/* What MoveAU has picked up from the request so far: one pill per part, updated as it is said or typed. */
+.ask-live {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.ask-slots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ask-slot {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  max-width: 100%;
+  padding: 5px 10px;
+  border-radius: 9999px;
+  border: 1px solid var(--border-accent);
+  background: var(--secondary-tint);
+  font-size: 13px;
+  animation: ask-slot-in 0.18s ease-out;
+}
+.ask-slot-label {
+  color: var(--text-faint);
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  flex: none;
+}
+.ask-slot-value {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.ask-slot.unsure {
+  border-style: dashed;
+  border-color: var(--error);
+  background: transparent;
+}
+.ask-slot.unsure .ask-slot-value {
+  color: var(--error);
+}
+@keyframes ask-slot-in {
+  from { opacity: 0; transform: translateY(3px); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ask-slot { animation: none; }
+}
+/* The words heard so far, in full: the box above shows only part of a long request. */
+.ask-heard {
+  font-size: 18px;
+  line-height: 1.4;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+/* Which did you mean: big, easy targets, one per line. */
+.ask-choice-title {
+  font-size: 16px;
+  line-height: 1.45;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ask-choice-options {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+.ask-choice-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 48px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--primary-dark);
+  background: linear-gradient(120deg, var(--secondary-tint), transparent 70%);
+  color: var(--text);
+  font-weight: 600;
+  text-align: left;
+}
+.ask-choice-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ask-choice-go {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  color: var(--accent-text);
+}
+.ask-choice-go svg {
+  width: 18px;
+  height: 18px;
+}
+.ask-choice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.ask-also {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.ask-also .chip {
+  border: 1px dashed var(--primary-dark);
+  background: transparent;
+  text-align: left;
+  white-space: normal;
+}
+.voice-picker {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+}
+.voice-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+}
+.voice-row .field {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.voice-row select {
+  width: 100%;
+  min-width: 0;
+}
 @media (hover: hover) {
 .ask-suggestions .chip:hover {
   border-color: var(--primary-dark);

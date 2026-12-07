@@ -7,6 +7,12 @@ import {
   resolveLocalTime,
   runAssistant,
   toSpeech,
+  combineHeard,
+  describeLocalTime,
+  readingsToOffer,
+  soundAlikes,
+  suggestPlaces,
+  understand,
   type ApiCaller,
   type AssistantQuery,
   type AssistantRun,
@@ -88,6 +94,80 @@ describe('speech', () => {
       'Park and Ride, Tallawong P 2, 160 metres away, 1 minute ago, 1 hour 5 minutes, 167.1 cents a litre, 19.9 kilometres, 50 litres',
     );
     expect(toSpeech('the fuel for a 17.4 km round trip')).toBe('the fuel for a 17.4 kilometre round trip');
+  });
+
+  it('reads fuel codes, road names, times, prices and screen symbols as words', () => {
+    expect(toSpeech('Cheapest U91 · P95 or DL near Old Northern Rd (burst water main).')).toBe('Cheapest unleaded 91, premium 95 or diesel near Old Northern Road, burst water main.');
+    expect(toSpeech('Leave at 8:23 am to arrive by 9:00 am, $12.00 early bird (in before 9:30 am)')).toBe('Leave at 8:23 AM to arrive by 9 AM, 12 dollars early bird, in before 9:30 AM');
+    expect(toSpeech('Kellyville → Parramatta')).toBe('Kellyville to Parramatta');
+  });
+});
+
+describe('understanding as it is said', () => {
+  const shown = (text: string) => understand(text).slots.map((slot) => `${slot.label}: ${slot.value}${slot.known ? '' : '?'}`);
+
+  it('shows each part of a request as soon as it is heard', () => {
+    expect(shown('from Kellyville to')).toEqual(['Asking for: Trip', 'From: Kellyville']);
+    expect(shown('from Kellyville to Parramatta')).toEqual(['Asking for: Trip', 'From: Kellyville', 'To: Parramatta']);
+    expect(shown('fastest way from Kellyville to Parramatta arriving by 9am tomorrow')).toEqual([
+      'Asking for: Trip', 'From: Kellyville', 'To: Parramatta', 'When: Arrive by 9:00 am tomorrow', 'How: Fastest',
+    ]);
+    expect(shown('cheapest e10 near Castle Hill for 40 litres')).toEqual(['Asking for: Cheapest fuel', 'Near: Castle Hill', 'Fuel: E10', 'Fill: 40 L']);
+    expect(shown("I'm vegetarian and I love Thai")).toEqual(['Asking for: Food preferences', 'Food: Vegetarian; you like Thai']);
+  });
+
+  it('is sure only when it knows what is asked and every place in it', () => {
+    expect(understand('from Kellyville to Parramatta').sure).toBe(true);
+    expect(understand('from Kellyville to').sure).toBe(false);
+    expect(understand('hello there').sure).toBe(false);
+    const misheard = understand('from Kellyville to Paramatter');
+    expect(misheard.sure).toBe(false);
+    expect(misheard.doubts).toEqual([{ role: 'to', heard: 'Paramatter', options: ['Parramatta'] }]);
+  });
+
+  it('suggests the known places a misheard name sounds or looks like', () => {
+    expect(suggestPlaces('Paramatter')).toEqual(['Parramatta']);
+    expect(suggestPlaces('Hornsbee')).toEqual(['Hornsby']);
+    expect(suggestPlaces('Epin')).toEqual(['Epping']);
+    expect(suggestPlaces('Chatsword')).toEqual(['Chatswood']);
+    expect(suggestPlaces('Liverpole')).toEqual(['Liverpool']);
+    expect(suggestPlaces('Macquarie')).toEqual(['Macquarie Park', 'Macquarie University']);
+    // Real places MoveAU doesn't know are not pulled towards ones it does.
+    for (const unknown of ['Bondi', 'Bondi Beach', 'Manly', 'Surry Hills', 'Newtown', 'Strathfield', 'Ryde']) expect(suggestPlaces(unknown)).toEqual([]);
+    expect(soundAlikes('Rouse Hill')).toEqual(['Rosehill']);
+    expect(soundAlikes('Chatswood')).toEqual([]);
+  });
+
+  it('offers other readings that mean something different, with the misheard place corrected', () => {
+    expect(readingsToOffer(['from Kellyville to Paramatter tomorrow at 8am'])).toEqual([
+      { text: 'from Kellyville to Parramatta tomorrow at 8am', label: 'Trip from Kellyville to Parramatta, arrive by 8:00 am tomorrow', changed: ['Parramatta'] },
+    ]);
+    expect(readingsToOffer(['cheapest e10 near castle']).map((reading) => reading.label)).toEqual(['Cheapest E10 near Castle Hill', 'Cheapest E10 near Hills Showground']);
+    // The recogniser's other guesses count only when they mean something else.
+    expect(readingsToOffer(['from Kellyville to Paramatta', 'from Kelly Ville to Parramatta'])).toEqual([]);
+    expect(readingsToOffer(['parking at Tallawong', 'parking at Rouse Hill', 'parking at Tallawong please']).map((reading) => reading.label)).toEqual(['Parking near Rouse Hill']);
+    // A corrected spelling of the most likely words beats the recogniser's own spelling of the same thing.
+    expect(readingsToOffer(['from Kellyville to Paramatter', 'from Kelly Ville to Paramatta']).map((reading) => reading.text)).toEqual(['from Kellyville to Parramatta']);
+    // Spoken, a place that sounds like another is offered too; typed, it is not.
+    expect(readingsToOffer(['from rose hill to chatswood'], { soundAlikes: true }).map((reading) => reading.text)).toEqual(['from Rouse Hill to chatswood']);
+    expect(readingsToOffer(['from rose hill to chatswood'])).toEqual([]);
+    expect(readingsToOffer(['take me to Bondi'])).toEqual([]);
+    expect(readingsToOffer([])).toEqual([]);
+  });
+
+  it('puts the guesses for each stretch of speech together', () => {
+    expect(combineHeard([['from kellyville', 'from kelly ville'], [' to paramatter', ' to parramatta']])).toEqual([
+      'from kellyville to paramatter',
+      'from kellyville to parramatta',
+      'from kelly ville to paramatter',
+    ]);
+    expect(combineHeard([['  parking at tallawong ']])).toEqual(['parking at tallawong']);
+  });
+
+  it('writes times the way the screen does', () => {
+    expect(describeLocalTime({ hour: 0, minute: 5, dayOffset: 0 })).toBe('12:05 am');
+    expect(describeLocalTime({ hour: 12, minute: 0, dayOffset: 1 })).toBe('12:00 pm tomorrow');
+    expect(describeLocalTime({ hour: 19, minute: 30, dayOffset: 0 })).toBe('7:30 pm');
   });
 });
 

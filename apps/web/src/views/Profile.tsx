@@ -3,6 +3,9 @@ import { CUISINES, CUISINE_LABELS, DIETS, DIET_LABELS, FUEL_TYPES, FUEL_TYPE_LAB
 import { api, apiUrl } from '../api';
 import { Card, ErrorNote, Icon, Loading, ScreenTitle } from '../components';
 import { age } from '../format';
+import { isNative, platform } from '../native';
+import { useSpeech } from '../voice';
+import { describeVoice } from '../voices';
 import { NO_FOOD_PREFERENCES, type Settings, type SpeakChoice, type ThemeChoice } from '../settings';
 import { useApi } from '../settings';
 
@@ -253,6 +256,45 @@ function FoodCard({ settings, update }: { settings: Settings; update: (patch: Pa
   );
 }
 
+const VOICE_SAMPLE = "Hi, I'm MoveAU. Tell me where you're going, and I'll find the best way to get there.";
+
+/** Which voice reads answers aloud. MoveAU picks the most natural one installed unless the traveller picks another. */
+function VoicePicker({ settings, update }: { settings: Settings; update: (patch: Partial<Settings>) => void }) {
+  const speech = useSpeech(settings.voice);
+  if (!speech.supported) return <p className="faint">This browser can't read answers aloud.</p>;
+  const best = speech.voices[0] ?? null;
+  const chosen = speech.voices.some((voice) => voice.id === settings.voice) ? settings.voice! : '';
+  const where = isNative() ? platform() : 'web';
+  const tip =
+    where === 'ios'
+      ? 'For a more natural, human voice, download one on your iPhone: in Settings, search for “Voices”, open English, and download a Premium or Enhanced voice, such as Lee or Karen (Australia). Come back to MoveAU and it is used automatically.'
+      : where === 'android'
+        ? 'For a more natural voice, in Settings search for “Text-to-speech”, open the Google engine’s settings, and install the English (Australia) voice data.'
+        : 'This browser only has basic voices. Microsoft Edge’s “Natural” voices and Safari’s Premium voices sound much more human.';
+  return (
+    <div className="voice-picker">
+      <div className="voice-row">
+        <label className="field">
+          Voice
+          <select value={chosen} onChange={(event) => update({ voice: event.target.value || null })}>
+            <option value="">{best ? `Automatic (${best.shortName})` : 'Automatic'}</option>
+            {speech.voices.map((voice) => (
+              <option key={voice.id} value={voice.id}>
+                {describeVoice(voice)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button type="button" className="btn-outline small" onClick={() => (speech.speaking ? speech.cancel() : speech.speak(VOICE_SAMPLE))}>
+          {speech.speaking ? 'Stop' : 'Hear this voice'}
+        </button>
+      </div>
+      {speech.voice ? <p className="faint">Answers are read by {describeVoice(speech.voice)}.</p> : null}
+      {best && best.quality !== 'natural' ? <p className="faint">{tip}</p> : null}
+    </div>
+  );
+}
+
 export function Profile({ settings, update }: { settings: Settings; update: (patch: Partial<Settings>) => void }) {
   const [tab, setTab] = useState<'preferences' | 'operations'>('preferences');
   return (
@@ -283,6 +325,7 @@ export function Profile({ settings, update }: { settings: Settings; update: (pat
                 </button>
               ))}
             </div>
+            <VoicePicker settings={settings} update={update} />
             <p className="faint" style={{ marginTop: 10 }}>
               Speech uses your phone's or browser's own speech recognition. Apple, Google and some browsers, such as Chrome and Edge, may send what you say to their servers to turn it into text. Your location is used only when you tap “Use my location” or pick “My location”, and only for that visit.
             </p>

@@ -8,7 +8,7 @@
 https://github.com/quantari-solutions/MoveAu-Travel/releases/download/sideload/source.json
 ```
 
-**Status:** the first build, 0.2.1, was built and published on 7 December 2026. The published .ipa was checked against the source (checksum, size, version, build number, bundle ID and permissions). **It has not yet been installed on a phone.**
+**Status:** builds have been published since 7 December 2026: 0.2.1 first, then 0.2.2 (the fix for screens scrolling sideways). Each published .ipa was checked against the source (checksum, size, version, build number, bundle ID and permissions). The app has been installed on an iPhone through SideStore and a demo trip tried by voice, which led to the natural-voice and "Did you mean" changes in the next build.
 
 These are **test builds on demonstration data**. Nothing in them is live, so don't use them for travel decisions. They are not the App Store release (see the [release guide](APP-STORE-RELEASE.md)).
 
@@ -63,4 +63,5 @@ The repository is public, so anyone with the source address can install these te
 | "Checksum mismatch", or the size does not match | A new build was published while yours downloaded. Pull down on Sources to refresh, then update again. |
 | No update appears after a push | The build takes about 5 minutes (the first took 3). Check the workflow run under GitHub Actions. Then pull down on My Apps. |
 | The app stops opening after a week | SideStore has not refreshed it. Open SideStore and refresh the app. |
-| The microphone or speech does not work | The speech plugins have not yet been tested on a real phone (see the release guide). Typing still works. |
+| The voice sounds robotic | The iPhone's small built-in voices do. In the iPhone's Settings, search for "Voices", open English, and download a Premium or Enhanced voice, such as Lee or Karen (Australia). MoveAU then uses it automatically, or you can pick it in Profile, under Ask MoveAU. |
+| The microphone or speech does not work | Check that MoveAU is allowed the microphone and speech recognition in the iPhone's Settings. Typing still works. |
