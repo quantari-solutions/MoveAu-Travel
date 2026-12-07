@@ -10,7 +10,7 @@ These were run, and passed, on 7 December 2026:
 
 | Check | Result |
 | --- | --- |
-| `npm test` with `TEST_DATABASE_URL` set (PostGIS 3.4 on PostgreSQL 16) | 330 tests in 17 files passed, including the database contract and migration tests |
+| `npm test` with `TEST_DATABASE_URL` set (PostGIS 3.4 on PostgreSQL 16) | 337 tests in 18 files passed in GitHub CI, including the database contract and migration tests |
 | `npm run typecheck` (all packages, services and the web app) | No errors |
 | `npm run lint` | No errors or warnings |
 | `npm run build -w @moveau/web` | Builds |
@@ -18,7 +18,8 @@ These were run, and passed, on 7 December 2026:
 | Web app in Chromium (Playwright), at 390 px mobile and 1280 px desktop, dark and light | No console errors; screenshots checked by eye |
 | Prototype build (`npm run build:prototype`) from a static host, in Chromium | Every screen works, no outside requests; the in-page API matches the server on 34 checks, trip briefings, errors and Ask MoveAU included |
 | App layout in Chromium (Playwright) at 390 × 844 with touch, and at 1280 px | Home, Trips (plan a trip, arrive-by, swap), Ask MoveAU full screen with a trip briefing and "Open in Trips", a food preference said to Ask MoveAU and saved to the Profile, Map, light theme, the desktop side rail. No console errors and no outside requests; screenshots checked by eye. |
-| iOS and Android projects (`cap add`, `cap sync`, icons and splash screens generated) | Generated and synced. **Not compiled and not run on a phone or simulator** (no Mac here, and the Android SDK could not be downloaded). |
+| iOS and Android projects (`cap add`, `cap sync`, icons and splash screens generated) | Generated and synced. **Not run on a phone or simulator.** Android not compiled (the Android SDK could not be downloaded). |
+| iOS build for SideStore (GitHub Actions, macOS 26, Xcode 26.6) | Compiled unsigned for iPhone (arm64) and published as 0.2.1 with a SideStore source. The downloaded .ipa matched the source's checksum, size, version, build number, bundle ID and permissions, and holds all eight native plugins. **Not yet installed on a phone.** |
 | Ask MoveAU in Chromium (Playwright), 390 px and 1280 px, dark and light | Typed questions, example chips, "Show on map" (flies to the place and opens its details), Escape to close. Voice checked with a stand-in recogniser: the heard words are asked and the answer is passed to speech synthesis; a refused microphone shows a clear message. Not tried with a real microphone. |
 
 ## Status by area
@@ -36,7 +37,8 @@ These were run, and passed, on 7 December 2026:
 | Trip briefing, `POST /api/v1/trips/plan`: every mode with times and costs, delays on the way, fuel on the way, food, destination parking, depart or arrive by | Yes | 18 unit tests and 5 HTTP tests | Demo network and demo places only; driving uses distance estimates |
 | Trips screen: plan a trip (places, "My location", leave now, leave at, arrive by) and the full briefing | Yes | Browser checks (see above) | Demo data only |
 | Food preferences (diets, cuisines, budget), set in Profile or by telling Ask MoveAU | Yes | Parser and HTTP tests; browser check | Kept on the device |
-| iOS and Android apps (Capacitor 9): native speech, location, haptics, status bar, keyboard, splash, back button | Projects generated | **Not built or run yet** | n/a |
+| iOS and Android apps (Capacitor 9): native speech, location, haptics, status bar, keyboard, splash, back button | iOS builds; Android project generated | **Not run on a phone yet** | n/a |
+| iOS test builds for SideStore, with updates through a SideStore source | Yes | 7 unit tests for the source; workflow run checked | Demo build only |
 | Cost engine: pricing register, quota plans, projections | Yes | Unit tests | Generated CSV and JSON in `docs/financials` |
 | Admin endpoints (usage, budget, runs, data quality, polling plan) | Yes | Tests, including token checks | Off unless `ADMIN_API_TOKEN` is set |
 | Ask MoveAU: built-in parser, answers from MoveAU data, `POST /api/v1/assistant/query` | Yes | 33 unit tests and 21 HTTP tests | Demo data only |
@@ -69,7 +71,7 @@ These were run, and passed, on 7 December 2026:
 - **Parking predictions** use the stored history for that car park. Until a live feed has run for some weeks, predictions use demo history and say so.
 - **No user accounts.** Saved places and preferences live in the browser's local storage. The `users` tables exist, but nothing writes to them yet.
 - **No notifications.** Tables exist; nothing sends notifications.
-- **The iOS and Android apps have not been built yet.** The Capacitor projects are generated and synced, but compiling needs a Mac with Xcode (iOS) and the Android SDK (which this environment could not download). The two community speech plugins are built for Capacitor 8 and need testing on real phones. See the [release guide](mobile/APP-STORE-RELEASE.md).
+- **The phone apps have not been run on a phone yet.** iOS compiles on a GitHub-hosted Mac and is published for SideStore (see [SideStore](mobile/SIDESTORE.md)); Android needs the Android SDK, which this environment could not download. The two community speech plugins are built for Capacitor 8 and need testing on real phones. See the [release guide](mobile/APP-STORE-RELEASE.md).
 - **The Capacitor command-line tool needs Node.js 24**; the rest of the repository runs on 22.12 or later.
 - **Private parking operators, TomTom and satellite imagery** are registered as planned only. They need commercial agreements or budgets first.
 - **Dependency advisory.**

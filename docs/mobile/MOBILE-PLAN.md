@@ -26,7 +26,7 @@ The iOS and Android apps, made from the web app with Capacitor 9 (ADR-014):
 - Icons and launch screens made from the Quantari cube, in `apps/web/assets/`.
 - An app layout: Ask MoveAU at the top, large screen titles, grouped lists and a bottom tab bar.
 
-**Neither app has been built or run on a phone yet.** iOS needs a Mac with Xcode; the Android SDK could not be downloaded in the build environment used so far.
+**Neither app has been run on a phone yet.** The iOS app compiles: a GitHub-hosted Mac builds it on every push and publishes it for [SideStore](SIDESTORE.md). Android has not been built: the Android SDK could not be downloaded in the build environment used so far.
 
 The [App Store and Google Play release guide](APP-STORE-RELEASE.md) covers building, signing, store accounts, privacy answers, review risks and a test checklist.
 

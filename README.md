@@ -66,6 +66,8 @@ VITE_API_BASE=https://api.example.com/api/v1 npm run cap:sync -w @moveau/web
 
 Then open `apps/web/ios` in Xcode on a Mac (`npm run cap:ios -w @moveau/web`) or `apps/web/android` in Android Studio (`npm run cap:android -w @moveau/web`). Without `VITE_API_BASE`, the app is the demo and runs the API inside itself on demonstration data. Signing, store accounts, privacy answers and review risks are in the [App Store and Google Play release guide](docs/mobile/APP-STORE-RELEASE.md).
 
+**iPhone with SideStore:** every push that changes the app builds a new iOS test build on a GitHub-hosted Mac and publishes it to a SideStore source, so SideStore can install MoveAU and update it. See [MoveAU on an iPhone with SideStore](docs/mobile/SIDESTORE.md).
+
 ### Switch on Claude for Ask MoveAU (optional, paid)
 
 Ask MoveAU works without any AI service: a built-in parser understands requests about trips, parking, fuel, traffic and food preferences. Claude understands looser wording and misheard speech better. It only turns the words into a structured request; MoveAU still writes the answer from its own data.
@@ -176,5 +178,6 @@ docs/                       Plans, registers, data dictionary, checklists
 - [Security and privacy (draft)](docs/security/SECURITY-AND-PRIVACY.md)
 - [Mobile plan](docs/mobile/MOBILE-PLAN.md)
 - [App Store and Google Play release guide](docs/mobile/APP-STORE-RELEASE.md)
+- [MoveAU on an iPhone with SideStore](docs/mobile/SIDESTORE.md)
 
 Contact: Quantari Solutions, 0413 799 594.
