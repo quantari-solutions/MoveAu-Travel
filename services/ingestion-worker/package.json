@@ -1,0 +1,20 @@
+{
+  "name": "@moveau/ingestion-worker",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "dev": "tsx watch src/main.ts",
+    "start": "tsx src/main.ts"
+  },
+  "dependencies": {
+    "@moveau/configuration": "*",
+    "@moveau/cost-engine": "*",
+    "@moveau/database": "*",
+    "@moveau/provider-adapters": "*",
+    "@moveau/shared-types": "*"
+  }
+}

@@ -1,5 +1,6 @@
 import type { ProviderDescriptor, SourceInfo, TransportMode, VehiclePosition } from '@moveau/shared-types';
 import { RequestBudget } from '@moveau/cost-engine';
+import type { SharedBudget } from './shared-budget';
 import { classifyVehiclePosition, decodeGtfsRealtime } from '@moveau/transport';
 import { requestBytes, ProviderHttpError } from './http';
 import { statusFromConfig, type AdapterContext, type FetchResult, type ProviderAdapter, type TransportSnapshot } from './types';
@@ -68,7 +69,7 @@ export function vehiclesFromFeed(payload: Uint8Array, mode: TransportMode, fetch
   return { vehicles, rejected: decoded.rejected };
 }
 
-export function createTfnswVehiclesAdapter(options: { feeds?: typeof VEHICLE_FEEDS; dailyLimit?: number } = {}): ProviderAdapter {
+export function createTfnswVehiclesAdapter(options: { feeds?: typeof VEHICLE_FEEDS; dailyLimit?: number; budget?: SharedBudget } = {}): ProviderAdapter {
   const feeds = options.feeds ?? VEHICLE_FEEDS.slice(0, 2);
   let budget: RequestBudget | null = null;
   let backoffUntil = 0;
@@ -80,7 +81,7 @@ export function createTfnswVehiclesAdapter(options: { feeds?: typeof VEHICLE_FEE
       const { status, reason } = this.configuredStatus(context.config);
       if (status !== 'CONNECTED') return { ok: false, error: reason, fetchedAt: now, retryAfterMs: null };
       if (now < backoffUntil) return { ok: false, error: 'Backing off after a provider error.', fetchedAt: now, retryAfterMs: backoffUntil - now };
-      budget ??= new RequestBudget(options.dailyLimit ?? context.config.TFNSW_DAILY_REQUEST_LIMIT, 24 * 3600_000, now);
+      budget ??= options.budget && options.dailyLimit === undefined ? options.budget.get(context) : new RequestBudget(options.dailyLimit ?? context.config.TFNSW_DAILY_REQUEST_LIMIT, 24 * 3600_000, now);
       const vehicles: VehiclePosition[] = [];
       const notes: string[] = [];
       let rejected = 0;

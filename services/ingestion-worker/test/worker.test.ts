@@ -1,0 +1,116 @@
+import { describe, expect, it } from 'vitest';
+import { loadConfig } from '@moveau/configuration';
+import { MemoryStore, syncAllProviders } from '@moveau/database';
+import { createAdapters, createTfnswCarparkAdapter } from '@moveau/provider-adapters';
+import { IngestionWorker, planJobs } from '../src/worker';
+
+const NOW = Date.parse('2026-12-07T22:00:00.000Z'); // Tuesday 9 am in Sydney
+
+const carparkBody = (facilityId: string) => ({
+  tsn: '2155384', spots: '455', facility_id: facilityId, facility_name: `Park&Ride - Facility ${facilityId}`, MessageDate: '2026-12-08T08:59:00',
+  location: { suburb: 'Tallawong', address: 'Conferta Avenue', latitude: '-33.6905', longitude: '150.9071' },
+  occupancy: { total: '300' }, zones: [],
+});
+
+const liveTfnswEnv = {
+  DATA_MODE: 'live', TFNSW_API_KEY: 'test-key', ENABLE_TFNSW_CARPARK: 'true', ENABLE_TFNSW_HAZARDS: 'true', ENABLE_TFNSW_VEHICLE_POSITIONS: 'true',
+};
+const liveTfnsw = loadConfig(liveTfnswEnv);
+
+describe('job planning', () => {
+  it('runs only the demo provider in demo mode and says why the others are skipped', () => {
+    const plan = planJobs(createAdapters(), loadConfig({}));
+    expect(plan.jobs.map((job) => job.id).sort()).toEqual(['moveau-demo:flow', 'moveau-demo:fuel', 'moveau-demo:incidents', 'moveau-demo:parking', 'moveau-demo:transport']);
+    expect(plan.skipped.find((item) => item.providerId === 'tfnsw-carpark')?.reason).toMatch(/switched off/);
+  });
+
+  it('fits all TfNSW feeds inside the shared daily cap, counting every request a poll makes', () => {
+    const plan = planJobs(createAdapters(), liveTfnsw);
+    const tfnsw = plan.plans.tfnsw!;
+    expect(tfnsw.fits).toBe(true);
+    expect(tfnsw.plannedRequestsPerDay).toBeLessThanOrEqual(liveTfnsw.TFNSW_DAILY_REQUEST_LIMIT);
+    expect(plan.jobs.map((job) => job.id).sort()).toEqual(['tfnsw-carpark:parking', 'tfnsw-hazards:incidents', 'tfnsw-vehicle-positions:transport']);
+    expect(plan.jobs.some((job) => job.adapter.descriptor.id === 'moveau-demo')).toBe(false);
+    expect(plan.skipped.filter((item) => /no polling settings/.test(item.reason))).toEqual([]);
+  });
+
+  it('stretches TfNSW polling when the cap is low, and drops feeds rather than exceed it', () => {
+    const tight = planJobs(createAdapters(), loadConfig({ ...liveTfnswEnv, TFNSW_DAILY_REQUEST_LIMIT: '5000' }));
+    expect(tight.plans.tfnsw!.plannedRequestsPerDay).toBeLessThanOrEqual(5000);
+    expect(tight.plans.tfnsw!.feeds.some((feed) => feed.status !== 'AS_DESIRED')).toBe(true);
+  });
+});
+
+describe('ingestion runs', () => {
+  it('loads demo data, marks health DEMO and meters no paid usage', async () => {
+    const store = new MemoryStore({ now: () => NOW });
+    await syncAllProviders(store);
+    const worker = new IngestionWorker({ store, config: loadConfig({}), now: () => NOW });
+    const outcomes = await worker.runAllOnce();
+    expect(outcomes.every((outcome) => outcome.ok)).toBe(true);
+    expect((await store.nearbyParking({ center: { lng: 150.906, lat: -33.6916 }, radiusMetres: 3000 })).length).toBe(3);
+    expect((await store.segments({ bbox: null })).length).toBe(5);
+    expect((await store.health()).find((h) => h.providerId === 'moveau-demo')?.status).toBe('DEMO');
+    expect(await store.usageSince('2000-01-01')).toEqual([]);
+    expect((await store.recentRuns(10)).length).toBe(5);
+  });
+
+  it('meters every TfNSW request, stores the result and marks the provider CONNECTED', async () => {
+    const store = new MemoryStore({ now: () => NOW });
+    await syncAllProviders(store);
+    const urls: string[] = [];
+    const fetcher = (async (input: string | URL | Request) => {
+      urls.push(String(input));
+      const id = new URL(String(input)).searchParams.get('facility') ?? '0';
+      return Response.json(carparkBody(id));
+    }) as typeof fetch;
+    const worker = new IngestionWorker({ store, config: liveTfnsw, adapters: [createTfnswCarparkAdapter({ facilityIds: ['26', '27', '28'] })], now: () => NOW, fetch: fetcher });
+    const [outcome] = await worker.runAllOnce();
+    expect(outcome).toMatchObject({ ok: true, records: 3, rejected: 0 });
+    expect(urls).toHaveLength(3);
+    expect(await store.usageSince('2026-12-07')).toEqual([{ providerId: 'tfnsw-carpark', sku: 'tfnsw-open-data', date: '2026-12-07', requests: 3, failed: 0 }]);
+    const record = await store.parkingFacility('tfnsw-carpark:27');
+    expect(record?.occupancy).toMatchObject({ capacity: 455, occupied: 300, available: 155, approximate: true, state: 'CONFIRMED_AVAILABLE' });
+    expect(record?.occupancy?.source.synthetic).toBe(false);
+    expect((await store.health()).find((h) => h.providerId === 'tfnsw-carpark')?.status).toBe('CONNECTED');
+  });
+
+  it('records a provider failure with backoff and keeps the last good data', async () => {
+    const store = new MemoryStore({ now: () => NOW });
+    await syncAllProviders(store);
+    const failing = (async () => new Response('upstream detail that must not leak', { status: 503 })) as unknown as typeof fetch;
+    const worker = new IngestionWorker({ store, config: liveTfnsw, adapters: [createTfnswCarparkAdapter({ facilityIds: ['26'] })], now: () => NOW, fetch: failing });
+    const [outcome] = await worker.runAllOnce();
+    expect(outcome!.ok).toBe(false);
+    expect(outcome!.retryAfterMs).toBe(60_000);
+    expect(outcome!.error).not.toContain('must not leak');
+    const health = (await store.health()).find((h) => h.providerId === 'tfnsw-carpark');
+    expect(health).toMatchObject({ status: 'ERROR', lastSuccessAt: null });
+    expect(await store.usageSince('2026-12-07')).toEqual([{ providerId: 'tfnsw-carpark', sku: 'tfnsw-open-data', date: '2026-12-07', requests: 1, failed: 1 }]);
+    expect((await store.recentRuns(1))[0]).toMatchObject({ ok: false, recordsIn: 0 });
+  });
+
+  it('quarantines rejected records as a data quality issue', async () => {
+    const store = new MemoryStore({ now: () => NOW });
+    await syncAllProviders(store);
+    const fetcher = (async (input: string | URL | Request) => {
+      const id = new URL(String(input)).searchParams.get('facility')!;
+      // Facility 28 reports a location in the ocean, outside Australia.
+      return Response.json(id === '28' ? { ...carparkBody(id), location: { latitude: '0', longitude: '0' } } : carparkBody(id));
+    }) as typeof fetch;
+    const worker = new IngestionWorker({ store, config: liveTfnsw, adapters: [createTfnswCarparkAdapter({ facilityIds: ['26', '28'] })], now: () => NOW, fetch: fetcher });
+    const [outcome] = await worker.runAllOnce();
+    expect(outcome).toMatchObject({ ok: true, records: 1, rejected: 1 });
+    expect((await store.qualityIssues(5))[0]).toMatchObject({ providerId: 'tfnsw-carpark', rule: 'REJECTED_RECORDS', quarantined: true });
+  });
+
+  it('schedules and stops cleanly', async () => {
+    const store = new MemoryStore();
+    await syncAllProviders(store);
+    const worker = new IngestionWorker({ store, config: loadConfig({}) });
+    worker.start();
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    worker.stop();
+    expect((await store.recentRuns(20)).length).toBeGreaterThanOrEqual(5);
+  });
+});

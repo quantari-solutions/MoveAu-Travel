@@ -7,6 +7,7 @@ import type {
   ProviderStatus,
   ServiceAlert,
   TrafficIncident,
+  TrafficSegment,
   VehiclePosition,
 } from '@moveau/shared-types';
 import type { AppConfig } from '@moveau/configuration';
@@ -48,6 +49,7 @@ export interface ProviderAdapter {
   fetchIncidents?(context: AdapterContext): Promise<FetchResult<TrafficIncident[]>>;
   fetchFuel?(context: AdapterContext): Promise<FetchResult<FuelSnapshot>>;
   fetchTransport?(context: AdapterContext): Promise<FetchResult<TransportSnapshot>>;
+  fetchTrafficFlow?(context: AdapterContext): Promise<FetchResult<TrafficSegment[]>>;
 }
 
 /** Shared helper for adapters that need a flag plus credentials. */

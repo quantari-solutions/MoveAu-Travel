@@ -1,0 +1,307 @@
+import type { AppConfig } from '@moveau/configuration';
+import { planPolling, type FeedPollSpec, type PollingPlan } from '@moveau/cost-engine';
+import type { DataStore, StoredHealth } from '@moveau/database';
+import { createAdapters, type AdapterContext, type FetchResult, type ProviderAdapter } from '@moveau/provider-adapters';
+
+export type JobCapability = 'parking' | 'incidents' | 'flow' | 'fuel' | 'transport';
+
+export interface Job {
+  id: string;
+  adapter: ProviderAdapter;
+  capability: JobCapability;
+  intervalSeconds: number;
+}
+
+interface FeedSettings extends Omit<FeedPollSpec, 'id'> {
+  /** Quota group: feeds in one group share one provider key. */
+  group: string;
+}
+
+/**
+ * Polling wishes per provider feed. The planner stretches these to fit each
+ * provider's quota. Values follow the provider documentation where published
+ * (TfNSW Car Park data changes roughly every minute; FuelCheck allows 2,500
+ * calls a month on the free tier).
+ */
+const FEEDS: Record<string, Partial<Record<JobCapability, FeedSettings>>> = {
+  'moveau-demo': {
+    transport: { group: 'demo', priority: 1, desiredIntervalSeconds: 15, minIntervalSeconds: 5, maxIntervalSeconds: 60, activeHoursPerDay: 24 },
+    parking: { group: 'demo', priority: 1, desiredIntervalSeconds: 30, minIntervalSeconds: 10, maxIntervalSeconds: 300, activeHoursPerDay: 24 },
+    incidents: { group: 'demo', priority: 2, desiredIntervalSeconds: 60, minIntervalSeconds: 30, maxIntervalSeconds: 600, activeHoursPerDay: 24 },
+    flow: { group: 'demo', priority: 2, desiredIntervalSeconds: 60, minIntervalSeconds: 30, maxIntervalSeconds: 600, activeHoursPerDay: 24 },
+    fuel: { group: 'demo', priority: 3, desiredIntervalSeconds: 300, minIntervalSeconds: 60, maxIntervalSeconds: 3600, activeHoursPerDay: 24 },
+  },
+  'tfnsw-carpark': {
+    parking: { group: 'tfnsw', priority: 2, desiredIntervalSeconds: 120, minIntervalSeconds: 60, maxIntervalSeconds: 900, activeHoursPerDay: 20, requestsPerPoll: 12 },
+  },
+  'tfnsw-hazards': {
+    incidents: { group: 'tfnsw', priority: 1, desiredIntervalSeconds: 120, minIntervalSeconds: 60, maxIntervalSeconds: 600, activeHoursPerDay: 24, requestsPerPoll: 5 },
+  },
+  'tfnsw-vehicle-positions': {
+    transport: { group: 'tfnsw', priority: 1, desiredIntervalSeconds: 15, minIntervalSeconds: 10, maxIntervalSeconds: 120, activeHoursPerDay: 20, requestsPerPoll: 2 },
+  },
+  'nsw-fuelcheck': {
+    fuel: { group: 'fuelcheck', priority: 2, desiredIntervalSeconds: 1800, minIntervalSeconds: 900, maxIntervalSeconds: 7200, activeHoursPerDay: 24 },
+  },
+  'melbourne-parking-sensors': {
+    parking: { group: 'melbourne', priority: 2, desiredIntervalSeconds: 300, minIntervalSeconds: 120, maxIntervalSeconds: 1800, activeHoursPerDay: 24 },
+  },
+};
+
+/** Pricing-register SKU each provider's requests are metered against. */
+export const USAGE_SKU: Record<string, string> = {
+  'tfnsw-carpark': 'tfnsw-open-data',
+  'tfnsw-hazards': 'tfnsw-open-data',
+  'tfnsw-vehicle-positions': 'tfnsw-open-data',
+  'nsw-fuelcheck': 'nsw-fuelcheck-free',
+  'melbourne-parking-sensors': 'melbourne-parking-sensors',
+};
+
+const CAPABILITY_METHOD: Record<JobCapability, keyof ProviderAdapter> = {
+  parking: 'fetchParking',
+  incidents: 'fetchIncidents',
+  flow: 'fetchTrafficFlow',
+  fuel: 'fetchFuel',
+  transport: 'fetchTransport',
+};
+
+export interface JobPlan {
+  jobs: Job[];
+  plans: Record<string, PollingPlan>;
+  skipped: Array<{ providerId: string; reason: string }>;
+}
+
+/** Jobs for every adapter that is configured to run, with quota-fitted intervals. */
+export function planJobs(adapters: ProviderAdapter[], config: AppConfig): JobPlan {
+  const candidates: Array<{ adapter: ProviderAdapter; capability: JobCapability; settings: FeedSettings }> = [];
+  const skipped: JobPlan['skipped'] = [];
+  for (const adapter of adapters) {
+    const { status, reason } = adapter.configuredStatus(config);
+    if (status !== 'CONNECTED' && status !== 'DEMO') {
+      skipped.push({ providerId: adapter.descriptor.id, reason });
+      continue;
+    }
+    for (const [capability, method] of Object.entries(CAPABILITY_METHOD) as Array<[JobCapability, keyof ProviderAdapter]>) {
+      if (typeof adapter[method] !== 'function') continue;
+      const settings = FEEDS[adapter.descriptor.id]?.[capability];
+      if (settings) candidates.push({ adapter, capability, settings });
+      else skipped.push({ providerId: adapter.descriptor.id, reason: `${capability} has no polling settings in the worker; not scheduled.` });
+    }
+  }
+
+  const quotas: Record<string, { limit: number; period: 'day' | 'month' } | null> = {
+    tfnsw: { limit: config.TFNSW_DAILY_REQUEST_LIMIT, period: 'day' },
+    fuelcheck: { limit: config.NSW_FUELCHECK_MONTHLY_REQUEST_LIMIT, period: 'month' },
+  };
+  const plans: Record<string, PollingPlan> = {};
+  const intervals = new Map<string, number | null>();
+  for (const group of new Set(candidates.map((candidate) => candidate.settings.group))) {
+    const members = candidates.filter((candidate) => candidate.settings.group === group);
+    const specs = members.map(({ adapter, capability, settings }) => ({ ...settings, id: `${adapter.descriptor.id}:${capability}` }));
+    const quota = quotas[group];
+    if (!quota) {
+      for (const spec of specs) intervals.set(spec.id, Math.max(spec.desiredIntervalSeconds, spec.minIntervalSeconds));
+      continue;
+    }
+    // The local caps already hold back 20%; plan within them with no further reserve.
+    const plan = planPolling(specs, { ...quota, reserveFraction: 0 });
+    plans[group] = plan;
+    for (const feed of plan.feeds) intervals.set(feed.id, feed.intervalSeconds);
+  }
+
+  const jobs: Job[] = [];
+  for (const { adapter, capability } of candidates) {
+    const id = `${adapter.descriptor.id}:${capability}`;
+    const interval = intervals.get(id) ?? null;
+    if (interval === null) skipped.push({ providerId: adapter.descriptor.id, reason: `${capability} dropped: does not fit the provider quota.` });
+    else jobs.push({ id, adapter, capability, intervalSeconds: interval });
+  }
+  return { jobs, plans, skipped };
+}
+
+export interface WorkerOptions {
+  store: DataStore;
+  config: AppConfig;
+  adapters?: ProviderAdapter[];
+  now?: () => number;
+  fetch?: typeof fetch;
+  log?: (event: Record<string, unknown>) => void;
+}
+
+export interface JobOutcome {
+  jobId: string;
+  ok: boolean;
+  records: number;
+  rejected: number;
+  error: string | null;
+  retryAfterMs: number | null;
+}
+
+const utcDate = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+
+/**
+ * Polls providers, normalises through the adapters and writes to the store.
+ * Every outbound HTTP request is metered in `api_usage` so the cost dashboard
+ * reflects real calls, not plans.
+ */
+export class IngestionWorker {
+  readonly plan: JobPlan;
+  private readonly store: DataStore;
+  private readonly config: AppConfig;
+  private readonly now: () => number;
+  private readonly fetcher: typeof fetch;
+  private readonly log: (event: Record<string, unknown>) => void;
+  private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
+  private readonly running = new Set<string>();
+  private readonly health = new Map<string, StoredHealth>();
+  private stopped = true;
+
+  constructor(options: WorkerOptions) {
+    this.store = options.store;
+    this.config = options.config;
+    this.now = options.now ?? Date.now;
+    this.fetcher = options.fetch ?? fetch;
+    this.log = options.log ?? (() => {});
+    this.plan = planJobs(options.adapters ?? createAdapters(), options.config);
+  }
+
+  /** Wraps fetch so each request is counted against the provider's SKU. */
+  private meteredFetch(providerId: string): typeof fetch {
+    const sku = USAGE_SKU[providerId];
+    if (!sku) return this.fetcher;
+    const metered = async (input: string | URL | Request, init?: RequestInit) => {
+      try {
+        const response = await this.fetcher(input, init);
+        await this.store.recordUsage(providerId, sku, utcDate(this.now()), response.ok);
+        return response;
+      } catch (error) {
+        await this.store.recordUsage(providerId, sku, utcDate(this.now()), false);
+        throw error;
+      }
+    };
+    return metered as typeof fetch;
+  }
+
+  async runJob(job: Job): Promise<JobOutcome> {
+    const providerId = job.adapter.descriptor.id;
+    const startedAt = this.now();
+    const context: AdapterContext = { config: this.config, now: this.now, fetch: this.meteredFetch(providerId) };
+    let result: FetchResult<unknown>;
+    let records = 0;
+    try {
+      switch (job.capability) {
+        case 'parking': {
+          const fetched = await job.adapter.fetchParking!(context);
+          if (fetched.ok) {
+            await this.store.saveParking(fetched.data.facilities, fetched.data.occupancy);
+            records = fetched.data.occupancy.length;
+          }
+          result = fetched;
+          break;
+        }
+        case 'incidents': {
+          const fetched = await job.adapter.fetchIncidents!(context);
+          if (fetched.ok) {
+            await this.store.saveIncidents(providerId, fetched.data);
+            records = fetched.data.length;
+          }
+          result = fetched;
+          break;
+        }
+        case 'flow': {
+          const fetched = await job.adapter.fetchTrafficFlow!(context);
+          if (fetched.ok) {
+            await this.store.saveSegments(providerId, fetched.data);
+            records = fetched.data.length;
+          }
+          result = fetched;
+          break;
+        }
+        case 'fuel': {
+          const fetched = await job.adapter.fetchFuel!(context);
+          if (fetched.ok) {
+            await this.store.saveFuel(fetched.data.stations, fetched.data.prices);
+            records = fetched.data.prices.length;
+          }
+          result = fetched;
+          break;
+        }
+        case 'transport': {
+          const fetched = await job.adapter.fetchTransport!(context);
+          if (fetched.ok) {
+            await this.store.saveVehicles(providerId, fetched.data.vehicles);
+            if (fetched.data.alerts.length > 0 || providerId === 'moveau-demo') await this.store.saveAlerts(providerId, fetched.data.alerts);
+            records = fetched.data.vehicles.length;
+          }
+          result = fetched;
+          break;
+        }
+      }
+    } catch (error) {
+      // Adapter bugs and storage failures: recorded, never thrown into the scheduler.
+      result = { ok: false, error: `Ingestion failed: ${(error as Error).message}`.slice(0, 300), fetchedAt: this.now(), retryAfterMs: null };
+    }
+
+    const finishedAt = this.now();
+    const rejected = result.ok ? result.rejected : 0;
+    const outcome: JobOutcome = { jobId: job.id, ok: result.ok, records, rejected, error: result.ok ? null : result.error, retryAfterMs: result.ok ? null : result.retryAfterMs };
+    await this.store.recordRun({
+      providerId, capability: job.capability, startedAt: new Date(startedAt).toISOString(), finishedAt: new Date(finishedAt).toISOString(),
+      ok: result.ok, recordsIn: records, recordsRejected: rejected, error: outcome.error, notes: result.ok ? result.notes.slice(0, 10) : [],
+    });
+    if (rejected > 0) {
+      await this.store.recordQualityIssue({
+        providerId, entity: job.capability, entityId: null, rule: 'REJECTED_RECORDS',
+        detail: `${rejected} record(s) failed validation and were not stored.`, quarantined: true, detectedAt: new Date(finishedAt).toISOString(),
+      });
+    }
+    const previous = this.health.get(providerId) ?? { providerId, status: 'DISABLED', lastSuccessAt: null, lastErrorAt: null, lastError: null };
+    const health: StoredHealth = result.ok
+      ? { ...previous, status: providerId === 'moveau-demo' ? 'DEMO' : 'CONNECTED', lastSuccessAt: new Date(finishedAt).toISOString() }
+      : { ...previous, status: 'ERROR', lastErrorAt: new Date(finishedAt).toISOString(), lastError: outcome.error };
+    this.health.set(providerId, health);
+    await this.store.saveHealth(health);
+    this.log({ event: 'ingestion', ...outcome, durationMs: finishedAt - startedAt });
+    return outcome;
+  }
+
+  /** Runs every job once, in order. Used at start-up and in tests. */
+  async runAllOnce(): Promise<JobOutcome[]> {
+    const outcomes: JobOutcome[] = [];
+    for (const job of this.plan.jobs) outcomes.push(await this.runJob(job));
+    return outcomes;
+  }
+
+  start(): void {
+    if (!this.stopped) return;
+    this.stopped = false;
+    for (const job of this.plan.jobs) this.schedule(job, 0);
+    this.log({ event: 'worker_started', jobs: this.plan.jobs.map((job) => ({ id: job.id, intervalSeconds: job.intervalSeconds })), skipped: this.plan.skipped });
+  }
+
+  private schedule(job: Job, delayMs: number): void {
+    if (this.stopped) return;
+    const timer = setTimeout(async () => {
+      if (this.stopped || this.running.has(job.id)) return;
+      this.running.add(job.id);
+      let next = job.intervalSeconds * 1000;
+      try {
+        const outcome = await this.runJob(job);
+        if (outcome.retryAfterMs !== null) next = Math.max(next, outcome.retryAfterMs);
+      } catch (error) {
+        this.log({ event: 'ingestion_error', jobId: job.id, error: (error as Error).message });
+      } finally {
+        this.running.delete(job.id);
+        this.schedule(job, next);
+      }
+    }, delayMs);
+    timer.unref?.();
+    this.timers.set(job.id, timer);
+  }
+
+  stop(): void {
+    this.stopped = true;
+    for (const timer of this.timers.values()) clearTimeout(timer);
+    this.timers.clear();
+  }
+}

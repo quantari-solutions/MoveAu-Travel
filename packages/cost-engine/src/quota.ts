@@ -18,6 +18,8 @@ export interface FeedPollSpec {
   maxIntervalSeconds: number;
   /** Hours per day the feed is polled (e.g. 20 for transport, 24 for incidents). */
   activeHoursPerDay: number;
+  /** HTTP requests one poll makes (the Car Park API needs one per facility). Default 1. */
+  requestsPerPoll?: number;
 }
 
 export interface QuotaSpec {
@@ -41,9 +43,10 @@ export interface PollingPlan {
   fits: boolean;
 }
 
-export function requestsPerDay(intervalSeconds: number, activeHoursPerDay: number): number {
+export function requestsPerDay(intervalSeconds: number, activeHoursPerDay: number, requestsPerPoll = 1): number {
   if (intervalSeconds <= 0) throw new Error('Interval must be positive.');
-  return Math.ceil((activeHoursPerDay * 3600) / intervalSeconds);
+  if (!Number.isInteger(requestsPerPoll) || requestsPerPoll < 1) throw new Error('requestsPerPoll must be a positive integer.');
+  return Math.ceil((activeHoursPerDay * 3600) / intervalSeconds) * requestsPerPoll;
 }
 
 export function dailyBudget(quota: QuotaSpec, daysInMonth = 31): number {
@@ -59,7 +62,7 @@ export function planPolling(feeds: FeedPollSpec[], quota: QuotaSpec): PollingPla
     feed,
     interval: Math.max(feed.desiredIntervalSeconds, feed.minIntervalSeconds) as number | null,
   }));
-  const total = () => state.reduce((sum, item) => sum + (item.interval === null ? 0 : requestsPerDay(item.interval, item.feed.activeHoursPerDay)), 0);
+  const total = () => state.reduce((sum, item) => sum + (item.interval === null ? 0 : requestsPerDay(item.interval, item.feed.activeHoursPerDay, item.feed.requestsPerPoll)), 0);
 
   for (const priority of [3, 2, 1] as const) {
     const group = state.filter((item) => item.feed.priority === priority && item.interval !== null);
@@ -81,7 +84,7 @@ export function planPolling(feeds: FeedPollSpec[], quota: QuotaSpec): PollingPla
   const planned = state.map(({ feed, interval }) => ({
     id: feed.id,
     intervalSeconds: interval,
-    requestsPerDay: interval === null ? 0 : requestsPerDay(interval, feed.activeHoursPerDay),
+    requestsPerDay: interval === null ? 0 : requestsPerDay(interval, feed.activeHoursPerDay, feed.requestsPerPoll),
     status: interval === null ? ('DROPPED' as const) : interval === Math.max(feed.desiredIntervalSeconds, feed.minIntervalSeconds) ? ('AS_DESIRED' as const) : ('STRETCHED' as const),
   }));
   const plannedTotal = planned.reduce((sum, feed) => sum + feed.requestsPerDay, 0);

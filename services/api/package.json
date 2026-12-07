@@ -1,0 +1,31 @@
+{
+  "name": "@moveau/api",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "dev": "tsx watch src/main.ts",
+    "start": "tsx src/main.ts"
+  },
+  "dependencies": {
+    "@fastify/cors": "^11.4.3",
+    "@fastify/rate-limit": "^11.3.0",
+    "@fastify/static": "^11.0.0",
+    "@fastify/swagger": "^9.9.5",
+    "@moveau/configuration": "*",
+    "@moveau/cost-engine": "*",
+    "@moveau/database": "*",
+    "@moveau/fuel": "*",
+    "@moveau/ingestion-worker": "*",
+    "@moveau/journey-planner": "*",
+    "@moveau/parking": "*",
+    "@moveau/provider-adapters": "*",
+    "@moveau/shared-types": "*",
+    "@moveau/traffic": "*",
+    "decimal.js": "^10.6.0",
+    "fastify": "^5.12.8"
+  }
+}

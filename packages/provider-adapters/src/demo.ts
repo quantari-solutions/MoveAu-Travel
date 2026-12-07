@@ -318,6 +318,7 @@ export function createDemoAdapter(): ProviderAdapter {
     async fetchParking(context: AdapterContext) { return ok(demoParking(context.now()), context.now()); },
     async fetchFuel(context: AdapterContext) { return ok(demoFuel(context.now()), context.now()); },
     async fetchIncidents(context: AdapterContext) { return ok(demoIncidents(context.now()), context.now()); },
+    async fetchTrafficFlow(context: AdapterContext) { return ok(demoTrafficSegments(context.now()), context.now()); },
     async fetchTransport(context: AdapterContext): Promise<FetchResult<TransportSnapshot>> { return ok({ vehicles: demoVehicles(context.now()), alerts: demoAlerts(context.now()) }, context.now()); },
   };
 }

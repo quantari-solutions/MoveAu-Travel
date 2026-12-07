@@ -1,5 +1,6 @@
 import type { IncidentCategory, ProviderDescriptor, SourceInfo, TrafficIncident } from '@moveau/shared-types';
 import { RequestBudget } from '@moveau/cost-engine';
+import type { SharedBudget } from './shared-budget';
 import { arr, australianLngLat, numOf, obj, requestJson, text, ProviderHttpError } from './http';
 import { statusFromConfig, type AdapterContext, type FetchResult, type ProviderAdapter } from './types';
 
@@ -123,7 +124,7 @@ export function normaliseHazards(document: unknown, fetchedAt: number, type: Haz
   return { incidents: [...byId.values()], rejected };
 }
 
-export function createTfnswHazardsAdapter(options: { types?: HazardType[]; dailyLimit?: number } = {}): ProviderAdapter {
+export function createTfnswHazardsAdapter(options: { types?: HazardType[]; dailyLimit?: number; budget?: SharedBudget } = {}): ProviderAdapter {
   const types = options.types ?? ['incident', 'roadwork', 'flood', 'fire', 'majorevent'];
   let budget: RequestBudget | null = null;
   let backoffUntil = 0;
@@ -135,7 +136,7 @@ export function createTfnswHazardsAdapter(options: { types?: HazardType[]; daily
       const { status, reason } = this.configuredStatus(context.config);
       if (status !== 'CONNECTED') return { ok: false, error: reason, fetchedAt: now, retryAfterMs: null };
       if (now < backoffUntil) return { ok: false, error: 'Backing off after a provider error.', fetchedAt: now, retryAfterMs: backoffUntil - now };
-      budget ??= new RequestBudget(options.dailyLimit ?? context.config.TFNSW_DAILY_REQUEST_LIMIT, 24 * 3600_000, now);
+      budget ??= options.budget && options.dailyLimit === undefined ? options.budget.get(context) : new RequestBudget(options.dailyLimit ?? context.config.TFNSW_DAILY_REQUEST_LIMIT, 24 * 3600_000, now);
       const incidents: TrafficIncident[] = [];
       const notes: string[] = [];
       let rejected = 0;

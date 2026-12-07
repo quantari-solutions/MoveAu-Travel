@@ -1,6 +1,7 @@
 import type { ParkingFacility, ParkingOccupancy, ProviderDescriptor, SourceInfo } from '@moveau/shared-types';
 import { classifyAvailability, deriveCounts } from '@moveau/parking';
 import { RequestBudget } from '@moveau/cost-engine';
+import type { SharedBudget } from './shared-budget';
 import { wallTime } from '@moveau/transport';
 import { arr, australianLngLat, intOf, numOf, obj, requestJson, text, ProviderHttpError } from './http';
 import { statusFromConfig, type AdapterContext, type FetchResult, type ParkingSnapshot, type ProviderAdapter } from './types';
@@ -128,7 +129,7 @@ export function parseFacilityList(document: unknown): Array<{ id: string; name: 
   return entries.filter((entry): entry is { id: string; name: string } => /^\d+$/.test(entry.id) && entry.name !== null && !/historical only/i.test(entry.name));
 }
 
-export function createTfnswCarparkAdapter(options: { facilityIds?: string[]; dailyLimit?: number } = {}): ProviderAdapter {
+export function createTfnswCarparkAdapter(options: { facilityIds?: string[]; dailyLimit?: number; budget?: SharedBudget } = {}): ProviderAdapter {
   const facilityIds = options.facilityIds ?? DEFAULT_FACILITY_IDS;
   let budget: RequestBudget | null = null;
   let backoffUntil = 0;
@@ -141,7 +142,7 @@ export function createTfnswCarparkAdapter(options: { facilityIds?: string[]; dai
       const { status, reason } = this.configuredStatus(context.config);
       if (status !== 'CONNECTED') return { ok: false, error: reason, fetchedAt: now, retryAfterMs: null };
       if (now < backoffUntil) return { ok: false, error: 'Backing off after a provider error.', fetchedAt: now, retryAfterMs: backoffUntil - now };
-      budget ??= new RequestBudget(options.dailyLimit ?? context.config.TFNSW_DAILY_REQUEST_LIMIT, 24 * 3600_000, now);
+      budget ??= options.budget && options.dailyLimit === undefined ? options.budget.get(context) : new RequestBudget(options.dailyLimit ?? context.config.TFNSW_DAILY_REQUEST_LIMIT, 24 * 3600_000, now);
 
       const facilities: ParkingFacility[] = [];
       const occupancy: ParkingOccupancy[] = [];

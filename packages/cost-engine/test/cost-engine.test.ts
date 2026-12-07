@@ -149,6 +149,14 @@ describe('quota-aware polling', () => {
     expect(plan.feeds[0]!.intervalSeconds).toBeGreaterThanOrEqual(1012);
   });
 
+  it('counts every request a poll makes (12 Car Park facilities per poll)', () => {
+    expect(requestsPerDay(120, 20, 12)).toBe(7_200);
+    const plan = planPolling([{ id: 'carpark', priority: 2, desiredIntervalSeconds: 60, minIntervalSeconds: 60, maxIntervalSeconds: 900, activeHoursPerDay: 20, requestsPerPoll: 12 }], { limit: 10_000, period: 'day' });
+    expect(plan.feeds[0]!.status).toBe('STRETCHED');
+    expect(plan.plannedRequestsPerDay).toBeLessThanOrEqual(8_000);
+    expect(() => requestsPerDay(60, 24, 0)).toThrow();
+  });
+
   it('drops the lowest-priority feed when stretching is not enough', () => {
     const plan = planPolling(
       [

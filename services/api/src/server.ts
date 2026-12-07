@@ -1,0 +1,114 @@
+import { existsSync } from 'node:fs';
+import cors from '@fastify/cors';
+import rateLimit from '@fastify/rate-limit';
+import fastifyStatic from '@fastify/static';
+import swagger from '@fastify/swagger';
+import Fastify, { type FastifyInstance } from 'fastify';
+import { corsOrigins, type AppConfig } from '@moveau/configuration';
+import type { DataStore } from '@moveau/database';
+import { createAdapters, type ProviderAdapter } from '@moveau/provider-adapters';
+import { ApiError, envelope, type AppContext } from './http';
+import { adminRoutes } from './routes/admin';
+import { costRoutes } from './routes/costs';
+import { fuelRoutes } from './routes/fuel';
+import { journeyRoutes } from './routes/journeys';
+import { parkingRoutes } from './routes/parking';
+import { providerRoutes } from './routes/providers';
+import { trafficRoutes } from './routes/traffic';
+import { transportRoutes } from './routes/transport';
+
+export const API_VERSION = '0.2.0';
+
+export interface ServerOptions {
+  config: AppConfig;
+  store: DataStore;
+  storeNotices?: string[];
+  adapters?: ProviderAdapter[];
+  now?: () => number;
+  logger?: boolean;
+  /** Built web app to serve at /, when present. */
+  webRoot?: string | null;
+  rateLimitPerMinute?: number;
+}
+
+export async function buildServer(options: ServerOptions): Promise<FastifyInstance> {
+  const context: AppContext = {
+    config: options.config,
+    store: options.store,
+    adapters: options.adapters ?? createAdapters(),
+    now: options.now ?? Date.now,
+    storeNotices: options.storeNotices ?? [],
+  };
+  const app = Fastify({
+    logger: options.logger ? { level: 'info', redact: ['req.headers.authorization'] } : false,
+    bodyLimit: 256 * 1024,
+    trustProxy: options.config.APP_ENV === 'production',
+    ajv: { customOptions: { removeAdditional: false, coerceTypes: 'array', useDefaults: true, allErrors: false } },
+  });
+
+  await app.register(cors, { origin: corsOrigins(options.config), methods: ['GET', 'POST'], maxAge: 600 });
+  await app.register(rateLimit, { max: options.rateLimitPerMinute ?? 300, timeWindow: '1 minute' });
+  await app.register(swagger, {
+    openapi: {
+      openapi: '3.1.0',
+      info: {
+        title: 'MoveAU API',
+        version: API_VERSION,
+        description: 'Australian transport, parking, traffic and fuel data. Every response says whether it contains demonstration data. Unknown values are null, never zero.',
+      },
+      servers: [{ url: '/' }],
+      components: { securitySchemes: { bearerAuth: { type: 'http', scheme: 'bearer' } } },
+    },
+  });
+
+  app.addHook('onSend', async (_request, reply, payload) => {
+    reply.header('X-Content-Type-Options', 'nosniff');
+    reply.header('Referrer-Policy', 'no-referrer');
+    reply.header('X-Frame-Options', 'DENY');
+    return payload;
+  });
+
+  app.setErrorHandler((error: Error & { statusCode?: number; validation?: unknown; code?: string }, request, reply) => {
+    if (error instanceof ApiError) return reply.status(error.statusCode).send({ error: { code: error.code, message: error.message } });
+    if (error.validation) return reply.status(400).send({ error: { code: 'BAD_REQUEST', message: error.message } });
+    if (error.statusCode === 429) return reply.status(429).send({ error: { code: 'RATE_LIMITED', message: 'Too many requests. Try again shortly.' } });
+    if (error.statusCode && error.statusCode >= 400 && error.statusCode < 500) return reply.status(error.statusCode).send({ error: { code: error.code ?? 'BAD_REQUEST', message: error.message } });
+    request.log.error(error);
+    return reply.status(500).send({ error: { code: 'INTERNAL', message: 'Something went wrong on our side.' } });
+  });
+
+  await app.register(
+    async (api) => {
+      api.get('/health', { schema: { tags: ['meta'], summary: 'Liveness' } }, async () => ({ status: 'ok', version: API_VERSION }));
+      api.get('/meta', { schema: { tags: ['meta'], summary: 'Deployment mode, storage and notices' } }, async () =>
+        envelope(
+          context,
+          { version: API_VERSION, dataMode: context.config.DATA_MODE, store: context.store.kind, environment: context.config.APP_ENV },
+          context.config.DATA_MODE === 'live' ? [] : ['This deployment serves demonstration data, labelled in every response that contains it.'],
+        ),
+      );
+      api.get('/openapi.json', { schema: { hide: true } }, async () => app.swagger());
+      transportRoutes(api, context);
+      parkingRoutes(api, context);
+      trafficRoutes(api, context);
+      fuelRoutes(api, context);
+      journeyRoutes(api, context);
+      providerRoutes(api, context);
+      costRoutes(api, context);
+      await api.register(async (admin) => adminRoutes(admin, context));
+    },
+    { prefix: '/api/v1' },
+  );
+
+  if (options.webRoot && existsSync(options.webRoot)) {
+    await app.register(fastifyStatic, { root: options.webRoot, prefix: '/', wildcard: false });
+    // Client-side routes fall back to the app shell.
+    app.setNotFoundHandler((request, reply) => {
+      if (request.method === 'GET' && !request.url.startsWith('/api/')) return reply.sendFile('index.html');
+      return reply.status(404).send({ error: { code: 'NOT_FOUND', message: 'Not found.' } });
+    });
+  } else {
+    app.setNotFoundHandler((_request, reply) => reply.status(404).send({ error: { code: 'NOT_FOUND', message: 'Not found.' } }));
+  }
+  return app;
+}

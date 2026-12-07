@@ -8,6 +8,8 @@ import {
   createDemoAdapter,
   createFuelcheckAdapter,
   createTfnswCarparkAdapter,
+  createTfnswHazardsAdapter,
+  sharedTfnswBudget,
   demoFuel,
   demoJourneyOptions,
   demoParking,
@@ -102,6 +104,19 @@ describe('TfNSW Car Park adapter behaviour', () => {
     const result = await adapter.fetchParking!({ config: base, now: () => Date.now(), fetch: fakeFetch(() => { calls++; return Response.json(TFNSW_SAMPLE); }) });
     expect(calls).toBe(2);
     expect(result.ok && result.notes.join(' ')).toMatch(/cap reached/);
+  });
+
+  it('shares one TfNSW daily budget across the Car Park and hazards adapters', async () => {
+    const shared = sharedTfnswBudget();
+    const config = loadConfig({ DATA_MODE: 'live', ENABLE_TFNSW_CARPARK: 'true', ENABLE_TFNSW_HAZARDS: 'true', TFNSW_API_KEY: 'test-key', TFNSW_DAILY_REQUEST_LIMIT: '3' });
+    let calls = 0;
+    const fetcher = fakeFetch((url) => { calls++; return url.includes('hazards') ? Response.json({ type: 'FeatureCollection', features: [] }) : Response.json(TFNSW_SAMPLE); });
+    const context: AdapterContext = { config, now: () => Date.now(), fetch: fetcher };
+    await createTfnswCarparkAdapter({ facilityIds: ['26', '27'], budget: shared }).fetchParking!(context);
+    const hazards = await createTfnswHazardsAdapter({ types: ['incident', 'roadwork'], budget: shared }).fetchIncidents!(context);
+    expect(calls).toBe(3);
+    expect(hazards.ok && hazards.notes.join(' ')).toMatch(/cap reached/);
+    expect(shared.get(context).snapshot().remaining).toBe(0);
   });
 
   it('backs off after a 403 over-quota response without leaking the body', async () => {

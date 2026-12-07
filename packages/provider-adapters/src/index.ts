@@ -7,3 +7,4 @@ export * from './tfnsw-hazards';
 export * from './tfnsw-vehicles';
 export * from './nsw-fuelcheck';
 export * from './melbourne-parking';
+export * from './shared-budget';

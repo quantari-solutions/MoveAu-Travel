@@ -3,6 +3,7 @@ import type { Capability, Jurisdiction, ProviderDescriptor, ProviderStatus } fro
 import { JURISDICTIONS } from '@moveau/shared-types';
 import { createDemoAdapter } from './demo';
 import { createMelbourneParkingAdapter } from './melbourne-parking';
+import { sharedTfnswBudget } from './shared-budget';
 import { createFuelcheckAdapter } from './nsw-fuelcheck';
 import { createTfnswCarparkAdapter } from './tfnsw-carpark';
 import { createTfnswHazardsAdapter } from './tfnsw-hazards';
@@ -42,8 +43,17 @@ export const PLANNED_PROVIDERS: ProviderDescriptor[] = [
   planned('satellite-imagery', 'Satellite imagery (Planet, Vantor, Airbus, SkyFi)', 'commercial', [...JURISDICTIONS], ['imagery.basemap', 'imagery.tasking'], 'https://www.planet.com/pricing/satellite-tasking/', 'Phase 6. Disabled by default; no order without approval. Cannot see underground parking.', { credentialEnvVars: ['PLANET_API_KEY', 'SATELLITE_PROVIDER_API_KEY'], enableFlag: 'ENABLE_SATELLITE_TASKING', paid: true }),
 ];
 
+/** Builds every implemented adapter. The TfNSW adapters share one daily request budget, as they share one key quota. */
 export function createAdapters(): ProviderAdapter[] {
-  return [createDemoAdapter(), createTfnswCarparkAdapter(), createTfnswHazardsAdapter(), createTfnswVehiclesAdapter(), createFuelcheckAdapter(), createMelbourneParkingAdapter()];
+  const tfnsw = sharedTfnswBudget();
+  return [
+    createDemoAdapter(),
+    createTfnswCarparkAdapter({ budget: tfnsw }),
+    createTfnswHazardsAdapter({ budget: tfnsw }),
+    createTfnswVehiclesAdapter({ budget: tfnsw }),
+    createFuelcheckAdapter(),
+    createMelbourneParkingAdapter(),
+  ];
 }
 
 export interface RegistryEntry {
