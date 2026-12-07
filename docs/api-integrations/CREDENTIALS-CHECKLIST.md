@@ -4,13 +4,15 @@ All keys go in the server's environment (`.env` locally, the host's secret store
 
 To get them, paste the [API keys prompt](GET-API-KEYS-PROMPT.md) into Claude or another assistant that can browse with you. It walks through every sign-up below without the keys passing through the chat.
 
+To test the keys before a server exists, add them as GitHub repository secrets (Settings > Secrets and variables > Actions) with the same names. The **Live feed check** workflow (`.github/workflows/live-feeds.yml`) then calls each provider through MoveAU's adapters and reports the results without printing the keys. The City of Melbourne sensors need no key and are checked on every run.
+
 ## Needed for Phase 1 live data
 
 | Variable | Provider | How to get it | Cost | Status |
 | --- | --- | --- | --- | --- |
-| `TFNSW_API_KEY` | Transport for NSW Open Data | Register at opendata.transport.nsw.gov.au, create an application, create a key, subscribe to Car Park, Live Traffic hazards and GTFS-Realtime | Free (60,000 requests/day per key) | ☐ Not yet provided |
-| `NSW_FUELCHECK_API_KEY`, `NSW_FUELCHECK_API_SECRET` | NSW FuelCheck via API.NSW | Register at api.nsw.gov.au, subscribe to the Fuel API (product 22) on the free plan | Free (2,500 calls/month) | ☐ Not yet provided |
-| None | City of Melbourne parking sensors | Open data, no registration | Free | ☐ Just set `ENABLE_MELBOURNE_PARKING_SENSORS=true` |
+| `TFNSW_API_KEY` | Transport for NSW Open Data | Register at opendata.transport.nsw.gov.au, create an application, create a key, subscribe to Car Park, Live Traffic hazards and GTFS-Realtime | Free (60,000 requests/day per key) | Key created by the owner and kept in their password manager. ☐ Not yet on a server. |
+| `NSW_FUELCHECK_API_KEY`, `NSW_FUELCHECK_API_SECRET` | NSW FuelCheck via API.NSW | Register at api.nsw.gov.au, subscribe to the Fuel API (product 22) on the free plan | Free (2,500 calls/month) | Key and secret created by the owner and kept in their password manager. ☐ Not yet on a server. |
+| None | City of Melbourne parking sensors | Open data, no registration | Free | Dataset and CC BY 4.0 licence confirmed by the owner on 7 Dec 2026. ☐ Just set `ENABLE_MELBOURNE_PARKING_SENSORS=true` on the server. |
 
 ## Needed to run the service
 

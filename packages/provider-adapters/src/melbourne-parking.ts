@@ -21,11 +21,11 @@ export const melbourneDescriptor: ProviderDescriptor = {
   docsUrl: 'https://data.melbourne.vic.gov.au/explore/dataset/on-street-parking-bay-sensors/information/',
   pricingUrl: null,
   licence: 'CC BY 4.0',
-  attribution: 'City of Melbourne, On-street Parking Bay Sensors (CC BY)',
+  attribution: 'Data: City of Melbourne (CC BY 4.0)',
   refreshSeconds: 120,
   quota: null,
   verification: 'VERIFIED_LIVE',
-  notes: 'A real response retrieved on 7 Dec 2026 is a test fixture and parses correctly. That response showed bays whose status had not changed for months, so statuses older than 72 hours are shown as stale. Sensors report presence only: price, time limits and rules are not in this feed. The app server itself has not yet called the endpoint (blocked by this build environment\'s network).',
+  notes: 'Licence (CC BY 4.0) and dataset confirmed by the owner on 7 Dec 2026. The council says sensors do not operate on public holidays, a bay blocked by works can show as free, and updates travel over network relays that can drop out, so the feed\'s lastupdated time is checked on every reading. A real response retrieved on 7 Dec 2026 is a test fixture and parses correctly. That response showed bays whose status had not changed for months, so statuses older than 72 hours are shown as stale. Sensors report presence only: price, time limits and rules are not in this feed. The app server itself has not yet called the endpoint (blocked by this build environment\'s network).',
 };
 
 const ENDPOINT = (() => {
@@ -94,7 +94,7 @@ export function normaliseMelbourneSensors(
       id, providerId: melbourneDescriptor.id, providerFacilityId: String(bay), name: `Street bay ${bay}`, category: 'street_paid',
       operator: 'City of Melbourne', address: text(row.zone_number) ? `Zone ${text(row.zone_number)}` : null, location: point,
       linkedStopId: null, totalSpaces: 1, accessibleSpaces: null, evSpaces: null, maxHeightMetres: null, openingHours: null,
-      restrictions: 'Check the signs: fees and time limits are not in the sensor feed.', eligibility: null, bookingUrl: null,
+      restrictions: 'Check the signs: fees and time limits are not in the sensor feed. Sensors do not run on public holidays, and a bay blocked by works can show as free.', eligibility: null, bookingUrl: null,
       prices: { hourlyCents: null, dailyMaxCents: null, earlyBirdCents: null, weekendCents: null, overnightCents: null, confirmedFree: false },
       source,
     });

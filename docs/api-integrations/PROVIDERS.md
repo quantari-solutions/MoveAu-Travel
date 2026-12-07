@@ -126,9 +126,11 @@ Demo data covers Sydney only. "Built" means an adapter exists but is switched of
 
 ### City of Melbourne parking sensors
 
-1. No key is needed. The data is CC BY 4.0. Show "City of Melbourne, On-street Parking Bay Sensors (CC BY)" wherever it appears.
+1. No key is needed. The data is CC BY 4.0 (licence confirmed on 7 Dec 2026). No attribution wording is set by the council, so the app shows "Data: City of Melbourne (CC BY 4.0)" with the licence link https://creativecommons.org/licenses/by/4.0/ wherever it appears.
 2. Set `ENABLE_MELBOURNE_PARKING_SENSORS=true`.
 3. Sensor readings that have not changed for over 72 hours are shown as out of date. Some bays in the 7 Dec 2026 sample had not changed for months.
+4. The council's own caveats, shown on each bay: sensors do not operate on public holidays, and a bay blocked by works can show as free. Updates travel over network relays that can drop out, so every reading's `lastupdated` time is checked; readings more than 15 minutes old are shown as out of date.
+5. Two related datasets can be joined later: On-street Parking Bays (by `marker_id`) and On-street Car Park Bay Restrictions (by `bay_id`), which would add time limits and rules. Yearly history files (2017 onwards) are published separately, also CC BY.
 
 ### Adding a new provider
 

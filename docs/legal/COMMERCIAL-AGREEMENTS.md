@@ -7,8 +7,8 @@
 | Item | TfNSW Open Data | API.NSW FuelCheck | City of Melbourne |
 | --- | --- | --- | --- |
 | Accept the developer terms when registering | ☐ | ☐ | n/a (open data portal) |
-| Confirm the data licence and any restrictions on commercial use | ☐ | ☐ | ☐ CC BY 4.0 |
-| Confirm the attribution wording and where it must appear | ☐ "Data: Transport for NSW" (in the app) | ☐ "Fuel prices: NSW Government FuelCheck" (in the app) | ☐ "City of Melbourne, On-street Parking Bay Sensors (CC BY)" (in the app) |
+| Confirm the data licence and any restrictions on commercial use | ☐ | ☐ | ☑ CC BY 4.0, confirmed 7 Dec 2026 |
+| Confirm the attribution wording and where it must appear | ☐ "Data: Transport for NSW" (in the app) | ☐ "Fuel prices: NSW Government FuelCheck" (in the app) | ☑ "Data: City of Melbourne (CC BY 4.0)" with a licence link (in the app); the council sets no wording |
 | Confirm quota (60,000/day vs 2,500/month) and how to request more | ☐ | ☐ | ☐ No published limit |
 | Confirm whether TfNSW car park counts may be shown as numbers (the app shows "~" estimates, as TfNSW recommends) | ☐ | | |
 | Confirm that redistribution through the MoveAU API to MoveAU apps is allowed | ☐ | ☐ | ☐ |
