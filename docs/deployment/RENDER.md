@@ -30,7 +30,7 @@ Names only; the values are in the service's **Environment** tab on Render. Keys 
 | `ENABLE_MELBOURNE_PARKING_SENSORS` | `true` (no key) |
 | `ENABLE_PAID_APIS`, `ENABLE_AI_ASSISTANT` | `false` |
 | `ENABLE_ROUTING` | `true` (the default): directions, through the public Valhalla server (`VALHALLA_URL`, default `https://valhalla1.openstreetmap.de`) and the Photon place search (`GEOCODER_URL`, default `https://photon.komoot.io`). Both are free, run by volunteers and rate-limited; see [navigation and reports](../mobile/NAVIGATION-AND-REPORTS.md) |
-| `GITHUB_REPORTS_TOKEN` | **Not set yet.** Secret: a fine-grained GitHub token with **Issues: read and write** on `quantari-solutions/MoveAu-Travel` only. With it, "Send report" in the app files a GitHub issue; without it, reports are only written to the Render log (search it for `app-report`) |
+| `GITHUB_REPORTS_TOKEN` | **Not set yet.** Secret: a fine-grained GitHub token with **Issues: read and write** on `quantari-solutions/MoveAu-Travel` only. With it, "Send report" in the app files a GitHub issue; without it, reports are only written to the Render log (search it for `app-report`). How to make it: [GitHub token prompt](../api-integrations/GITHUB-REPORTS-TOKEN-PROMPT.md) |
 | `GITHUB_REPORTS_REPO` | `quantari-solutions/MoveAu-Travel` (the default). Also where the server reads the newest phone builds for in-app updates |
 | `DATABASE_URL` | Secret: the Supabase **session pooler** connection string, followed by `?sslmode=verify-full&sslrootcert=/opt/render/project/src/database/certs/supabase-root-2021.crt` |
 
