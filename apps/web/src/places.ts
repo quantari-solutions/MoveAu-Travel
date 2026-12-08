@@ -13,13 +13,13 @@ const cache = new Map<string, Promise<Place[]>>();
 const MAX_CACHED = 300;
 
 /** The position to rank by: the one passed, else the latest the phone has given. Following starts if it has not. */
-function positionFor(fix: Fix | null | undefined): { lng: number; lat: number } | null {
+function positionFor(fix: Pick<Fix, 'lng' | 'lat'> | null | undefined): { lng: number; lat: number } | null {
   const latest = fix ?? getLocation().fix;
   if (!latest) void startLocation();
   return latest ? { lng: latest.lng, lat: latest.lat } : null;
 }
 
-export function searchPlaces(query: string, fix: Fix | null | undefined): Promise<Place[]> {
+export function searchPlaces(query: string, fix: Pick<Fix, 'lng' | 'lat'> | null | undefined): Promise<Place[]> {
   const q = query.trim();
   const near = positionFor(fix);
   // Rounded as the server rounds it, so moving a few metres does not empty the cache.

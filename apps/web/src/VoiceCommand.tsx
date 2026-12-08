@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { mergeFood } from '@moveau/assistant';
 import { api } from './api';
-import { localCommand, sendCommand, type Command } from './commands';
+import { localCommand, sendCommand } from './commands';
 import { Icon } from './components';
 import { recordProblem } from './diagnostics';
 import { useLocation } from './location';
@@ -9,6 +9,7 @@ import { requestDirections } from './mapFocus';
 import { tap } from './native';
 import { searchPlaces } from './places';
 import { foodToSend, opalCardToSend, type Settings } from './settings';
+import type { Travel } from './ways';
 import { useSpeech, useVoiceInput } from './voice';
 
 /**
@@ -41,7 +42,7 @@ export function VoiceCommand({ settings, update, navigating }: { settings: Setti
 
   /** Finds the place that was named and starts directions to it. */
   const goTo = useCallback(
-    async (query: string, heard: string, travel?: Command extends { travel?: infer T } ? T : never) => {
+    async (query: string, heard: string, travel?: Travel) => {
       setToast({ heard, said: null, busy: true });
       try {
         const places = await searchPlaces(query, fixRef.current);
