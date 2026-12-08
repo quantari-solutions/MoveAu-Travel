@@ -334,19 +334,25 @@ export function fuelOnTheWay(from: LngLat, to: LngLat, records: FuelRecordLike[]
 // Food
 // ---------------------------------------------------------------------------
 
-function judge(place: FoodPlace, preferences: FoodPreferences | null): { ok: boolean; why: string[]; liked: boolean } {
+/**
+ * Whether a place suits the traveller, and how much. `rank` is where its best
+ * cuisine sits in their likes (0 for their favourite), or Infinity when they
+ * like none of its cuisines: liked cuisines are suggested in the order given.
+ */
+function judge(place: FoodPlace, preferences: FoodPreferences | null): { ok: boolean; why: string[]; liked: boolean; rank: number } {
   const why: string[] = [];
-  if (!preferences) return { ok: true, why: place.cuisines.slice(0, 2).map((cuisine) => CUISINE_LABELS[cuisine]), liked: false };
+  if (!preferences) return { ok: true, why: place.cuisines.slice(0, 2).map((cuisine) => CUISINE_LABELS[cuisine]), liked: false, rank: Infinity };
   for (const diet of preferences.diets) {
-    if (place.diets[diet] !== true) return { ok: false, why, liked: false };
+    if (place.diets[diet] !== true) return { ok: false, why, liked: false, rank: Infinity };
     why.push(DIET_LABELS[diet]);
   }
-  if (place.cuisines.some((cuisine) => preferences.avoid.includes(cuisine))) return { ok: false, why, liked: false };
-  if (preferences.maxPriceLevel !== null && place.priceLevel !== null && place.priceLevel > preferences.maxPriceLevel) return { ok: false, why, liked: false };
-  const liked = place.cuisines.filter((cuisine) => preferences.likes.includes(cuisine));
-  if (liked.length) why.unshift(`${liked.map((cuisine) => CUISINE_LABELS[cuisine]).join(' and ')}, which you like`);
+  if (place.cuisines.some((cuisine) => preferences.avoid.includes(cuisine))) return { ok: false, why, liked: false, rank: Infinity };
+  if (preferences.maxPriceLevel !== null && place.priceLevel !== null && place.priceLevel > preferences.maxPriceLevel) return { ok: false, why, liked: false, rank: Infinity };
+  const liked = preferences.likes.filter((cuisine) => place.cuisines.includes(cuisine));
+  const rank = liked.length ? preferences.likes.indexOf(liked[0]!) : Infinity;
+  if (liked.length) why.unshift(`${liked.map((cuisine) => CUISINE_LABELS[cuisine]).join(' and ')}, ${rank === 0 && preferences.likes.length > 1 ? 'your first choice' : 'which you like'}`);
   else why.unshift(place.cuisines.slice(0, 2).map((cuisine) => CUISINE_LABELS[cuisine]).join(', '));
-  return { ok: true, why, liked: liked.length > 0 };
+  return { ok: true, why, liked: liked.length > 0, rank };
 }
 
 function describe(place: FoodPlace, why: string[]): string[] {
@@ -357,13 +363,14 @@ function describe(place: FoodPlace, why: string[]): string[] {
 }
 
 function pickFood(candidates: Array<{ place: FoodPlace; distanceMetres: number; at: number; passAt: number | null }>, preferences: FoodPreferences | null): FoodPick[] {
-  const picks: FoodPick[] = [];
+  const picks: Array<FoodPick & { rank: number }> = [];
   for (const candidate of candidates) {
     const verdict = judge(candidate.place, preferences);
     if (!verdict.ok) continue;
     const hours = openAt(candidate.place.openingHours, candidate.at);
     if (hours.open === false) continue;
     picks.push({
+      rank: verdict.rank,
       place: candidate.place,
       why: describe(candidate.place, verdict.why),
       open: hours.open ? 'open' : 'unknown',
@@ -373,9 +380,12 @@ function pickFood(candidates: Array<{ place: FoodPlace; distanceMetres: number; 
       liked: verdict.liked,
     });
   }
+  // The favourite cuisine first, then the other liked ones in order, then the rest; open before unknown; then nearest.
+  const byRank = (a: number, b: number) => (a === b ? 0 : a < b ? -1 : 1);
   return picks
-    .sort((a, b) => Number(b.liked) - Number(a.liked) || Number(b.open === 'open') - Number(a.open === 'open') || a.distanceMetres - b.distanceMetres)
-    .slice(0, 3);
+    .sort((a, b) => byRank(a.rank, b.rank) || Number(b.open === 'open') - Number(a.open === 'open') || a.distanceMetres - b.distanceMetres)
+    .slice(0, 3)
+    .map(({ rank: _rank, ...pick }) => pick);
 }
 
 /** Places a driver passes between a quarter and nine tenths of the way, open when they pass. */

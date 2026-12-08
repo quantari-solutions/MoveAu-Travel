@@ -188,6 +188,16 @@ function FoodCard({ settings, update }: { settings: Settings; update: (patch: Pa
     else setFood({ likes: [...food.likes, cuisine] });
   };
   const stateOf = (cuisine: Cuisine) => (food.likes.includes(cuisine) ? 'like' : food.avoid.includes(cuisine) ? 'avoid' : 'none');
+  const favourite = settings.favouriteCuisine;
+  // The first choice is not also an "other" like or an avoid.
+  const chooseFavourite = (value: string) => {
+    const picked = (CUISINES as readonly string[]).includes(value) ? (value as Cuisine) : null;
+    update({
+      favouriteCuisine: picked,
+      food: picked ? { ...food, likes: food.likes.filter((item) => item !== picked), avoid: food.avoid.filter((item) => item !== picked) } : food,
+    });
+  };
+  const byName = [...CUISINES].sort((a, b) => CUISINE_LABELS[a].localeCompare(CUISINE_LABELS[b]));
   const budgets: Array<[PriceLevel | null, string]> = [[null, 'Any'], [1, '$'], [2, '$$'], [3, '$$$']];
   return (
     <Card title="Food on your trips">
@@ -211,10 +221,24 @@ function FoodCard({ settings, update }: { settings: Settings; update: (patch: Pa
           <p className="faint">Only places that say they cater for every diet you pick are suggested. A place that doesn't say is left out.</p>
         </div>
         <div>
-          <p className="field-label">Cuisines</p>
+          <label className="field food-favourite">
+            <span className="field-label">First choice</span>
+            <select value={favourite ?? ''} onChange={(event) => chooseFavourite(event.target.value)}>
+              <option value="">No first choice</option>
+              {byName.map((cuisine) => (
+                <option key={cuisine} value={cuisine}>
+                  {CUISINE_LABELS[cuisine]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <p className="faint">Places serving your first choice are suggested first, then the other cuisines you like.</p>
+        </div>
+        <div>
+          <p className="field-label">Other cuisines you like</p>
           <p className="faint">Tap once if you like it, twice to avoid it, again to clear.</p>
           <div className="chips">
-            {CUISINES.map((cuisine) => {
+            {CUISINES.filter((cuisine) => cuisine !== favourite).map((cuisine) => {
               const state = stateOf(cuisine);
               return (
                 <button
@@ -244,9 +268,9 @@ function FoodCard({ settings, update }: { settings: Settings; update: (patch: Pa
         <p className="faint">
           Kept on this device. It goes with a trip request only to pick suggestions, and MoveAU does not store it. You can also tell Ask MoveAU, for example “I'm vegetarian and I love Thai”.
         </p>
-        {food.diets.length || food.likes.length || food.avoid.length || food.maxPriceLevel !== null ? (
+        {favourite || food.diets.length || food.likes.length || food.avoid.length || food.maxPriceLevel !== null ? (
           <div>
-            <button type="button" className="btn-outline" onClick={() => update({ food: NO_FOOD_PREFERENCES })}>
+            <button type="button" className="btn-outline" onClick={() => update({ food: NO_FOOD_PREFERENCES, favouriteCuisine: null })}>
               Clear food preferences
             </button>
           </div>

@@ -116,6 +116,18 @@ describe('extras', () => {
     expect(picks[0]!.passAt).toBeGreaterThan(NOW);
   });
 
+  it('suggests the first choice first, then the other liked cuisines in order', () => {
+    const near = (id: string, cuisines: FoodPlace['cuisines'], metres: number) =>
+      place(id, { cuisines, location: { lng: CHATSWOOD.lng + metres / 92_000, lat: CHATSWOOD.lat } });
+    const places = [near('thai-close', ['thai'], 100), near('pizza-closest', ['pizza'], 50), near('indian-further', ['indian'], 600)];
+    const picks = foodNearDestination(CHATSWOOD, places, { diets: [], likes: ['indian', 'thai'], avoid: [], maxPriceLevel: null }, NOW);
+    expect(picks.map((pick) => pick.place.id)).toEqual(['indian-further', 'thai-close', 'pizza-closest']);
+    expect(picks[0]!.why[0]).toBe('Indian, your first choice');
+    expect(picks[1]!.why[0]).toBe('Thai, which you like');
+    const thaiFirst = foodNearDestination(CHATSWOOD, places, { diets: [], likes: ['thai', 'indian'], avoid: [], maxPriceLevel: null }, NOW);
+    expect(thaiFirst.map((pick) => pick.place.id)).toEqual(['thai-close', 'indian-further', 'pizza-closest']);
+  });
+
   it('respects dislikes and the budget, and finds places near the destination', () => {
     const at = { lng: CHATSWOOD.lng + 0.002, lat: CHATSWOOD.lat };
     const places = [place('thai', { location: at }), place('fancy', { location: at, cuisines: ['italian'], priceLevel: 4 }), place('far', { location: CASTLE_HILL })];

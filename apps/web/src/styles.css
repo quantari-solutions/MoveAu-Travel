@@ -580,6 +580,11 @@ select:focus {
   gap: 8px;
   margin-top: 12px;
 }
+.food-favourite select {
+  width: 100%;
+  min-width: 0;
+}
+
 .voice-row {
   display: flex;
   flex-wrap: wrap;

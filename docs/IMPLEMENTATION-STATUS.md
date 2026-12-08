@@ -37,7 +37,7 @@ These were run, and passed, on 7 December 2026:
 | Journey comparison and commute cost | Yes | Unit tests | n/a |
 | Trip briefing, `POST /api/v1/trips/plan`: every mode with times and costs, delays on the way, fuel on the way, food, destination parking, depart or arrive by | Yes | 18 unit tests and 5 HTTP tests | Demo network and demo places only; driving uses distance estimates |
 | Trips screen: plan a trip (places, "My location", leave now, leave at, arrive by) and the full briefing | Yes | Browser checks (see above) | Demo data only |
-| Food preferences (diets, cuisines, budget), set in Profile or by telling Ask MoveAU | Yes | Parser and HTTP tests; browser check | Kept on the device |
+| Food preferences (diets, a first-choice cuisine picked from a list, other liked and avoided cuisines, budget), set in Profile or by telling Ask MoveAU. Suggestions put the first choice first, then the other liked cuisines in order | Yes | Parser, ranking and HTTP tests; browser check at 375 px (Indian as first choice, then Thai and Japanese: the trip's food suggestions list the Indian places first) | Kept on the device |
 | iOS and Android apps (Capacitor 9): native speech, location, haptics, status bar, keyboard, splash, back button | iOS builds; Android project generated | **Not run on a phone yet** | n/a |
 | iOS test builds for SideStore, with updates through a SideStore source | Yes | 7 unit tests for the source; workflow run checked | Demo build only |
 | Cost engine: pricing register, quota plans, projections | Yes | Unit tests | Generated CSV and JSON in `docs/financials` |

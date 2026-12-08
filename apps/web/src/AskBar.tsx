@@ -113,7 +113,12 @@ export function AskBar({ settings, update, go }: { settings: Settings; update: (
         if (ticket !== latest.current) return;
         setResult(answer);
         // Food preferences the traveller just said are kept on this device, like the rest of their settings.
-        if (answer.data.preferences) update({ food: mergeFood(settings.food, answer.data.preferences) ?? settings.food });
+        if (answer.data.preferences) {
+          const food = mergeFood(settings.food, answer.data.preferences) ?? settings.food;
+          // Saying you don't want your first choice any more clears it; saying you like it keeps it first.
+          const favourite = settings.favouriteCuisine && food.avoid.includes(settings.favouriteCuisine) ? null : settings.favouriteCuisine;
+          update({ food: { ...food, likes: food.likes.filter((cuisine) => cuisine !== favourite) }, favouriteCuisine: favourite });
+        }
         if (settings.speakAnswers === 'always' || (settings.speakAnswers === 'voice' && how.spoken)) speech.speak(answer.data.speech);
       } catch (failure) {
         if (ticket !== latest.current) return;

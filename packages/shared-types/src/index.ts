@@ -389,6 +389,7 @@ export interface FoodPlace {
 export interface FoodPreferences {
   /** Hard requirements: a place must say it caters for every one. */
   diets: Diet[];
+  /** In order of preference: the first is the favourite, and places serving it are suggested first. */
   likes: Cuisine[];
   avoid: Cuisine[];
   maxPriceLevel: PriceLevel | null;

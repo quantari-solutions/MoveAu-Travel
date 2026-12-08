@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { FoodPreferences, FuelType } from '@moveau/shared-types';
+import type { Cuisine, FoodPreferences, FuelType } from '@moveau/shared-types';
 import { setStatusBar } from './native';
 
 export type ThemeChoice = 'dark' | 'light' | 'system';
@@ -16,15 +16,23 @@ export interface Settings {
   voice: string | null;
   /** What the traveller eats and likes, for food suggestions on trips. Kept on this device. */
   food: FoodPreferences;
+  /** The cuisine picked as first choice in Profile, or null. Places serving it are suggested before the other liked cuisines. */
+  favouriteCuisine: Cuisine | null;
   suggestFood: boolean;
 }
 
 export const NO_FOOD_PREFERENCES: FoodPreferences = { diets: [], likes: [], avoid: [], maxPriceLevel: null };
-const DEFAULTS: Settings = { theme: 'dark', fuelType: 'U91', consumption: 8, litres: 50, speakAnswers: 'voice', voice: null, food: NO_FOOD_PREFERENCES, suggestFood: true };
+const DEFAULTS: Settings = {
+  theme: 'dark', fuelType: 'U91', consumption: 8, litres: 50, speakAnswers: 'voice', voice: null, food: NO_FOOD_PREFERENCES, favouriteCuisine: null, suggestFood: true,
+};
 
-/** The preferences to send with a trip, or null when none are set (the server then suggests without filtering). */
-export function foodToSend(settings: Settings): FoodPreferences | null {
-  const food = settings.food;
+/**
+ * The preferences to send with a trip, or null when none are set (the server then suggests without filtering).
+ * Liked cuisines go in order of preference: the first choice, then the others in the order they were picked.
+ */
+export function foodToSend(settings: Pick<Settings, 'food' | 'favouriteCuisine'>): FoodPreferences | null {
+  const favourite = settings.favouriteCuisine && !settings.food.avoid.includes(settings.favouriteCuisine) ? settings.favouriteCuisine : null;
+  const food = favourite ? { ...settings.food, likes: [favourite, ...settings.food.likes.filter((cuisine) => cuisine !== favourite)] } : settings.food;
   return food.diets.length || food.likes.length || food.avoid.length || food.maxPriceLevel !== null ? food : null;
 }
 const KEY = 'moveau.settings.v1';

@@ -128,6 +128,7 @@ const TEMPLATES: Template[] = [
   { label: 'Greek Kitchen', cuisines: ['greek'], diets: ['vegetarian', 'halal'], price: 2, hours: 'day', takeaway: true },
   { label: 'Salad Bar', cuisines: ['healthy', 'cafe'], diets: ['vegetarian', 'vegan', 'gluten_free'], price: 2, hours: 'day', takeaway: true },
   { label: 'Deli', cuisines: ['cafe'], diets: ['kosher', 'vegetarian'], price: 2, hours: 'day', takeaway: true },
+  { label: 'Thali Cafe', cuisines: ['indian', 'cafe'], diets: ['vegetarian', 'vegan', 'gluten_free'], price: 1, hours: 'day', takeaway: true },
 ];
 
 const HOURS: Record<Template['hours'], OpeningPeriod[]> = {
