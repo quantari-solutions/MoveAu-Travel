@@ -15,7 +15,7 @@ import type { LngLat } from '@moveau/shared-types';
  *   "Opal fares from 14 July 2025").
  * - Distance: metro and train use the shortest track distance between the
  *   two stations, from TfNSW's "Opal Distance Tables" (Open Data Hub,
- *   CC BY 4.0). Bus, light rail and ferry use the straight line between tap
+ *   CC BY 4.0; see opal-distances.ts). Bus, light rail and ferry use the straight line between tap
  *   on and tap off (transportnsw.info "How Opal fares work"; IPART
  *   determination 2025–2028).
  * - Peak: Monday to Thursday except public holidays, 6:30–10am and 3–7pm,

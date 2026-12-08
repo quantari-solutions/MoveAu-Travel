@@ -28,11 +28,13 @@ TfNSW publishes, for developers, everything its fare engine uses: the fare value
 
 ## Track distances
 
-The server downloads TfNSW's "Open Data Opal Distance Tables and Opal Fare Values" spreadsheet (Opal Fares dataset, CC BY 4.0, version of 17 June 2026). It downloads it at start-up and then weekly. It reads only the rail track distance grid: one row and one column per station, keyed by station number (TSN).
+The exact train and Metro distances are in TfNSW's "Open Data Opal Distance Tables and Opal Fare Values" spreadsheet (Opal Fares dataset, CC BY 4.0, version of 17 June 2026). It holds one row and one column per station, keyed by station number (TSN). MoveAU reads only the rail track distance grid.
 
-The URL is the `OPAL_DISTANCES_URL` setting. The Open Data Hub page says "Login to download". If the server is refused, its log says `opal-distances … failure: login_required` and fares fall back as described below.
+**The Open Data Hub asks for a login to download it.** On 8 Dec 2026 the server's download got HTTP 403 and a login page (Render log `opal-distances … failure: login_required`). So the server reads a copy kept at `services/api/data/opal-distance-tables.xlsx` first. It downloads from `OPAL_DISTANCES_URL` only when there is no copy, and tries again every 6 hours. `services/api/data/README.md` says how to get the file with a free Open Data Hub account. **No copy is committed yet.**
 
-While the table isn't loaded, a train fare uses the length of the line the planner's route follows. The shortest track can't be longer than that, or shorter than the straight line. If those limits fall in different fare bands, the fare is shown as a range, for example **$5.38–$6.20**. The trip's explanation says which method was used.
+The live check showed that the Trip Planner names each station by that same 6-digit number: a platform's parent stop. So the copy will match by number, with the station name as a fallback.
+
+Until the copy is there, a train fare uses the length of the line the planner's route follows. The shortest track can't be longer than that, or shorter than the straight line. If those limits fall in different fare bands, the fare is shown as a range, for example **$5.38–$6.20**. The trip's explanation says which method was used.
 
 ## What MoveAU won't guess
 
@@ -50,7 +52,13 @@ While the table isn't loaded, a train fare uses the length of the line the plann
 
 At start-up the server logs two lines. They carry counts, fixed words and field names only, never prices, places or stop ids:
 
-- `opal-distances`: whether the download worked, its HTTP status, content type, size, sheet names, and the rail grid's station and pair counts.
+- `opal-distances`: where the table came from (`file` or `download`), whether that worked, the HTTP status and content type, size, sheet names, and the rail grid's station and pair counts.
+
+  First live result, 8 Dec 2026: download refused (403, login page), no copy in the repository.
+- `provider-check` `opal-fares`, first live result on 8 Dec 2026, for the Central to Parramatta check trip at 6:36pm:
+  - 5 journeys, all priced: 2 exact and 3 ranges, from the route length near the 7pm end of the peak;
+  - every station id read as platform (7 digits), then station (6 digits), then area;
+  - an Intercity train ("NSW Trains", line BMT) recognised by its operator.
 - `provider-check` with `check: "opal-fares"`, for the Central to Parramatta check trip:
   - how many journeys got an exact fare, a range or none (with the fixed reason);
   - whether the planner's stations were found in the track table by station number or by name;

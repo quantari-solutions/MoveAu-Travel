@@ -1,7 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import { loadConfig } from '@moveau/configuration';
 import { IngestionWorker, openStore } from '@moveau/ingestion-worker';
-import { createOpalDistances } from './opal-distances';
+import { createOpalDistances, OPAL_DISTANCES_FILE } from './opal-distances';
 import { checkProviders, summariseVehicles } from './provider-check';
 import { USER_AGENT } from './routing';
 import { buildServer } from './server';
@@ -13,7 +13,7 @@ const webRoot = fileURLToPath(new URL('../../../apps/web/dist', import.meta.url)
 // TfNSW's station track distances for Opal fares: downloaded once now, then weekly. The log line is set once the server's logger exists.
 let logDistances: (event: Record<string, unknown>) => void = () => undefined;
 const opalDistances = config.ENABLE_OPAL_FARE_ESTIMATES
-  ? createOpalDistances({ fetch, url: config.OPAL_DISTANCES_URL, now: Date.now, userAgent: USER_AGENT, log: (event) => logDistances(event) })
+  ? createOpalDistances({ fetch, url: config.OPAL_DISTANCES_URL, file: OPAL_DISTANCES_FILE, now: Date.now, userAgent: USER_AGENT, log: (event) => logDistances(event) })
   : null;
 const app = await buildServer({ config, store, storeNotices: notices, logger: true, webRoot, opalDistances });
 logDistances = (event) => app.log.info(event);

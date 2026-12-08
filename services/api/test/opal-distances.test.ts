@@ -1,3 +1,6 @@
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { deflateRawSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { createOpalDistances, railTableFrom, readWorkbook, stationKey } from '../src/opal-distances';
@@ -96,7 +99,7 @@ describe('TfNSW’s Opal distance table', () => {
     let now = 0;
     const distances = createOpalDistances({ fetch: fakeFetch, url: 'https://opendata.example/table.xlsx', now: () => now, userAgent: 'test', log: (event) => events.push(event) });
 
-    expect(await distances.load()).toMatchObject({ ok: false, failure: 'login_required', contentType: 'text/html' });
+    expect(await distances.load()).toMatchObject({ ok: false, from: 'download', failure: 'login_required', contentType: 'text/html' });
     expect(distances.table()).toBeNull();
     expect(calls).toBe(1); // not retried straight away
 
@@ -108,5 +111,22 @@ describe('TfNSW’s Opal distance table', () => {
     expect(events.at(-1)).toMatchObject({ event: 'opal-distances', ok: true, sheets: ['Ferry Distance', 'Rail Track Distance'], grid: { stations: 3, pairs: 3 } });
     // Field names, counts and status only.
     expect(JSON.stringify(events)).not.toMatch(/Central|Wynyard|Town Hall/);
+  });
+
+  it('reads a copy kept in the repository before trying to download', async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'opal-'));
+    const file = join(folder, 'opal-distance-tables.xlsx');
+    writeFileSync(file, WORKBOOK);
+    let calls = 0;
+    const fakeFetch = (async () => {
+      calls++;
+      return new Response('no', { status: 403 });
+    }) as typeof fetch;
+    const distances = createOpalDistances({ fetch: fakeFetch, url: 'https://opendata.example/table.xlsx', file, now: () => 0, userAgent: 'test', log: () => undefined });
+    expect(await distances.load()).toMatchObject({ ok: true, from: 'file', grid: { stations: 3 } });
+    expect(calls).toBe(0);
+    // Without the copy, it downloads.
+    const missing = createOpalDistances({ fetch: fakeFetch, url: 'https://opendata.example/table.xlsx', file: join(folder, 'missing.xlsx'), now: () => 0, userAgent: 'test', log: () => undefined });
+    expect(await missing.load()).toMatchObject({ ok: false, from: 'download', failure: 'login_required', status: 403 });
   });
 });

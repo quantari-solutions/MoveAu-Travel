@@ -1,12 +1,14 @@
+import { readFile } from 'node:fs/promises';
 import { inflateRawSync } from 'node:zlib';
 import type { FareStop, RailDistances } from './opal-fares';
 
 /**
  * Transport for NSW's "Opal Distance Tables" (Opal Fares dataset, Open Data
  * Hub, CC BY 4.0): the shortest track distance between every pair of metro
- * and train stations, which is what Opal charges by. The server downloads
- * the spreadsheet itself and reads only the rail table. Until it has the
- * table (or if TfNSW stops offering it), fares fall back to the distance
+ * and train stations, which is what Opal charges by. The server reads a copy
+ * kept in the repository (services/api/data), or else tries to download it;
+ * on 8 Dec 2026 TfNSW refused the download without a login. It reads only
+ * the rail table. Until it has the table, fares fall back to the distance
  * along the planned route and say so.
  *
  * The table is a grid: a header row with "TSN" (the station number),
@@ -241,8 +243,17 @@ export function railTableFrom(sheets: Sheet[]): RailTable | null {
 
 export type DistanceFailure = 'login_required' | 'http_error' | 'unreachable' | 'too_big' | 'bad_file' | 'no_rail_table';
 
+/**
+ * Where the spreadsheet is kept in the repository. TfNSW's Open Data Hub asks
+ * for a login to download it, so a copy downloaded by hand (free account) is
+ * read from here first; the server only downloads it when there's no copy.
+ */
+export const OPAL_DISTANCES_FILE = new URL('../data/opal-distance-tables.xlsx', import.meta.url);
+
 export interface DistanceStatus {
   ok: boolean;
+  /** 'file': the copy in the repository; 'download': TfNSW's Open Data Hub. */
+  from: 'file' | 'download';
   failure: DistanceFailure | null;
   status: number | null;
   contentType: string | null;
@@ -263,6 +274,8 @@ export interface OpalDistances {
 export interface OpalDistanceOptions {
   fetch: typeof fetch;
   url: string;
+  /** A copy of the spreadsheet to read instead of downloading; skipped when it isn't there. */
+  file?: URL | string | null;
   now: () => number;
   userAgent: string;
   log: (event: Record<string, unknown>) => void;
@@ -280,9 +293,28 @@ export function createOpalDistances(options: OpalDistanceOptions): OpalDistances
   let triedAt = 0;
   let loading: Promise<DistanceStatus> | null = null;
 
+  function read(buffer: Buffer, result: (fields: Partial<DistanceStatus>) => DistanceStatus, fields: Partial<DistanceStatus>): DistanceStatus {
+    let sheets: Sheet[];
+    try {
+      sheets = readWorkbook(buffer);
+    } catch {
+      return result({ ...fields, failure: 'bad_file', bytes: buffer.length });
+    }
+    const names = sheets.map((sheet) => sheet.name.slice(0, 40)).slice(0, 20);
+    const found = railTableFrom(sheets);
+    if (!found) return result({ ...fields, failure: 'no_rail_table', bytes: buffer.length, sheets: names });
+    table = found;
+    return result({ ...fields, ok: true, bytes: buffer.length, sheets: names, grid: found.grid });
+  }
+
   async function attempt(): Promise<DistanceStatus> {
     const started = options.now();
-    const result = (fields: Partial<DistanceStatus>): DistanceStatus => ({ ok: false, failure: null, status: null, contentType: null, bytes: null, sheets: [], grid: null, ms: options.now() - started, ...fields });
+    const base = (from: DistanceStatus['from']) => (fields: Partial<DistanceStatus>): DistanceStatus => ({ ok: false, from, failure: null, status: null, contentType: null, bytes: null, sheets: [], grid: null, ms: options.now() - started, ...fields });
+    if (options.file) {
+      const copy = await readFile(options.file).catch(() => null);
+      if (copy && copy.length <= maxBytes) return read(copy, base('file'), {});
+    }
+    const result = base('download');
     let response: Response;
     try {
       response = await options.fetch(options.url, {
@@ -302,17 +334,7 @@ export function createOpalDistances(options: OpalDistanceOptions): OpalDistances
     if (declared > maxBytes) return result({ failure: 'too_big', status: response.status, contentType, bytes: declared });
     const buffer = Buffer.from(await response.arrayBuffer());
     if (buffer.length > maxBytes) return result({ failure: 'too_big', status: response.status, contentType, bytes: buffer.length });
-    let sheets: Sheet[];
-    try {
-      sheets = readWorkbook(buffer);
-    } catch {
-      return result({ failure: 'bad_file', status: response.status, contentType, bytes: buffer.length });
-    }
-    const names = sheets.map((sheet) => sheet.name.slice(0, 40)).slice(0, 20);
-    const found = railTableFrom(sheets);
-    if (!found) return result({ failure: 'no_rail_table', status: response.status, contentType, bytes: buffer.length, sheets: names });
-    table = found;
-    return result({ ok: true, status: response.status, contentType, bytes: buffer.length, sheets: names, grid: found.grid });
+    return read(buffer, result, { status: response.status, contentType });
   }
 
   async function load(): Promise<DistanceStatus> {
