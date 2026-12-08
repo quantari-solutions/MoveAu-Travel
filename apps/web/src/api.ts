@@ -166,6 +166,8 @@ export interface Projection {
 }
 
 export type TravelMode = 'drive' | 'walk' | 'cycle';
+/** What the router optimises: the quickest route by its estimate, or the fewest kilometres. */
+export type RoutePreference = 'fastest' | 'shortest';
 
 /** One manoeuvre of a route, with the words to show and speak. */
 export interface RouteStep {
@@ -188,6 +190,32 @@ export interface RouteIncident {
   metresFromRoute: number;
 }
 
+export type CameraKind = 'fixed' | 'red_light';
+
+/** A fixed speed or red-light speed camera from Transport for NSW's list. */
+export interface SpeedCamera {
+  id: string;
+  kind: CameraKind;
+  road: string;
+  suburb: string;
+  schoolZone: boolean;
+  location: { lng: number; lat: number };
+}
+
+export interface RouteCamera {
+  camera: SpeedCamera;
+  metresAlongRoute: number;
+  metresFromRoute: number;
+}
+
+/** A stretch of the route on a road where TfNSW says mobile speed cameras operate. */
+export interface RouteCameraRoad {
+  street: string;
+  suburbs: string[];
+  metresAlongRoute: number;
+  lengthMetres: number;
+}
+
 export interface Route {
   mode: TravelMode;
   distanceMetres: number;
@@ -197,6 +225,10 @@ export interface Route {
   steps: RouteStep[];
   /** Live incidents on or next to the route. */
   incidents: RouteIncident[];
+  /** Speed and red-light cameras on the route, in the order they are reached (drivers only). */
+  cameras: RouteCamera[];
+  /** Roads on the route where mobile speed cameras operate (drivers only). */
+  cameraRoads: RouteCameraRoad[];
 }
 
 export interface Place {
@@ -297,8 +329,8 @@ export const api = {
   planTrip: (body: TripPlanBody) => request<TripBriefing>('/trips/plan', { method: 'POST', body: JSON.stringify(body) }),
   assistant: (body: { text: string; near?: { lng: number; lat: number }; defaults?: { fuelType: FuelType; litres: number; consumption: number }; food?: import('@moveau/shared-types').FoodPreferences; suggestFood?: boolean; opalCard?: import('@moveau/shared-types').OpalCard }) =>
     request<AssistantAnswer>('/assistant/query', { method: 'POST', body: JSON.stringify(body) }),
-  /** Routes from A to B with turn-by-turn steps and the live incidents on the way. */
-  directions: (body: { from: { lng: number; lat: number }; to: { lng: number; lat: number }; mode: TravelMode; alternatives?: boolean }) =>
+  /** Routes from A to B with turn-by-turn steps, the live incidents and the cameras on the way. `avoid` keeps the route away from closures. */
+  directions: (body: { from: { lng: number; lat: number }; to: { lng: number; lat: number }; mode: TravelMode; alternatives?: boolean; preference?: RoutePreference; avoid?: Array<{ lng: number; lat: number }> }) =>
     request<{ routes: Route[] }>('/directions', { method: 'POST', body: JSON.stringify(body) }),
   /** Places and addresses in Australia. `near` ranks nearby results first; the server rounds it to about 1 km. */
   places: (q: string, near?: { lng: number; lat: number } | null) =>

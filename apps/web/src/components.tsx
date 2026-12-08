@@ -100,6 +100,7 @@ const ICONS: Record<string, ReactNode> = {
   food: <path d="M7 3v8a2 2 0 0 0 4 0V3M9 11v10M17 21V3c-2 1-3 4-3 7s1 4 3 4" />,
   parking: <path d="M4 4h16v16H4zM9 17V7h4a3 3 0 0 1 0 6H9" />,
   alert: <path d="M12 4 2.5 20h19zM12 10v4m0 3h.01" />,
+  camera: <path d="M4 8h3l2-3h6l2 3h3v11H4zM12 17a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z" />,
   chevron: <path d="m9 6 6 6-6 6" />,
   swap: <path d="M7 4v16m0 0-3-3m3 3 3-3M17 20V4m0 0-3 3m3-3 3 3" />,
   locate: <path d="M12 2v3m0 14v3M2 12h3m14 0h3M12 18a6 6 0 1 0 0-12 6 6 0 0 0 0 12zm0-3.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z" />,

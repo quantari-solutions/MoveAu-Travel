@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { Route } from './api';
-import { advance, announcement, announcer, circle, incidentsAhead, metresBetween, shortDistance, spokenDistance, track, turnSymbol } from './nav';
+import type { Route, RouteIncident } from './api';
+import { advance, announcement, announcer, cameraRoadHere, cameraWarnDistance, cameraWords, camerasAhead, canRecheck, circle, closuresAhead, cumulative, incidentsAhead, metresBetween, offerWords, recheckDelay, sameCourse, shortDistance, spokenDistance, track, turnSymbol, worthOffering } from './nav';
 
 // East along a street for about 930 m, then north for about 560 m.
 const ROUTE: Route = {
@@ -19,6 +19,8 @@ const ROUTE: Route = {
     { instruction: 'You have arrived at your destination.', spokenBefore: 'You have arrived at your destination.', spokenAlert: 'You will arrive at your destination.', spokenAfter: null, type: 4, streetNames: [], distanceMetres: 0, durationSeconds: 0, startIndex: 3, endIndex: 3 },
   ],
   incidents: [],
+  cameras: [],
+  cameraRoads: [],
 };
 
 describe('turn-by-turn guidance', () => {
@@ -94,5 +96,89 @@ describe('turn-by-turn guidance', () => {
     const ring = circle([151, -33.8], 100);
     expect(ring[0]).toEqual(ring.at(-1));
     for (const point of ring) expect(metresBetween([151, -33.8], point)).toBeCloseTo(100, -1);
+  });
+});
+
+describe('speed camera warnings', () => {
+  const camera = (id: string, metresAlongRoute: number, kind: 'fixed' | 'red_light' = 'fixed', schoolZone = false) => ({
+    camera: { id, kind, road: 'Church Street', suburb: 'Parramatta', schoolZone, location: { lng: 151, lat: -33.8 } },
+    metresAlongRoute,
+    metresFromRoute: 5,
+  });
+
+  it('warns 12 seconds ahead, never under 150 m or over 600 m, and not when stopped', () => {
+    expect(cameraWarnDistance(null)).toBeNull();
+    expect(cameraWarnDistance(1)).toBeNull();
+    expect(cameraWarnDistance(5)).toBe(150);
+    expect(cameraWarnDistance(25)).toBe(300);
+    expect(cameraWarnDistance(60)).toBe(600);
+  });
+
+  it('lists the cameras ahead in order and forgets the ones passed', () => {
+    const ahead = camerasAhead([camera('far', 1000), camera('near', 400), camera('passed', 100)], 300, 600);
+    expect(ahead.map((item) => item.camera.id)).toEqual(['near']);
+    expect(camerasAhead([camera('just', 280)], 300, 600).map((item) => item.camera.id)).toEqual(['just']);
+  });
+
+  it('says what kind of camera it is and whether it is a school zone', () => {
+    expect(cameraWords(camera('a', 400, 'fixed', true), 380)).toBe('Speed camera ahead, in 400 metres. School zone.');
+    expect(cameraWords(camera('b', 400, 'red_light'), 220)).toBe('Red-light speed camera ahead, in 200 metres.');
+  });
+
+  it('knows when the driver is on a mobile camera road', () => {
+    const roads = [{ street: 'Pacific Highway', suburbs: ['Wahroonga'], metresAlongRoute: 1000, lengthMetres: 2000 }];
+    expect(cameraRoadHere(roads, 500)).toBeNull();
+    expect(cameraRoadHere(roads, 800)?.street).toBe('Pacific Highway');
+    expect(cameraRoadHere(roads, 2500)?.street).toBe('Pacific Highway');
+    expect(cameraRoadHere(roads, 3100)).toBeNull();
+  });
+});
+
+describe('faster-route checks', () => {
+  it('spaces checks about two minutes apart with some jitter', () => {
+    expect(recheckDelay(() => 0)).toBe(90_000);
+    expect(recheckDelay(() => 1)).toBe(150_000);
+  });
+
+  it('checks only on the route, away from the destination, with a good fix', () => {
+    const tracker = track(ROUTE);
+    const progress = advance(tracker, [151.002, -33.81505]);
+    expect(canRecheck(progress, 10)).toBe(false); // the whole route is under 1.5 km
+    expect(canRecheck({ ...progress, metresLeft: 5000 }, 10)).toBe(true);
+    expect(canRecheck({ ...progress, metresLeft: 5000 }, 45)).toBe(false);
+    expect(canRecheck({ ...progress, metresLeft: 5000, offRoute: true }, 10)).toBe(false);
+  });
+
+  it('tells the same roads from a different way round', () => {
+    const along = cumulative(ROUTE.geometry);
+    const same: Array<[number, number]> = [
+      [151.002, -33.815],
+      [151.006, -33.8151],
+      [151.01, -33.815],
+      [151.01, -33.811],
+    ];
+    const other: Array<[number, number]> = [
+      [151.002, -33.815],
+      [151.002, -33.81],
+      [151.01, -33.81],
+    ];
+    expect(sameCourse(ROUTE.geometry, along, same, 0)).toBe(true);
+    expect(sameCourse(ROUTE.geometry, along, other, 0)).toBe(false);
+  });
+
+  it('offers a route only for a real saving and never a suspiciously short one', () => {
+    expect(worthOffering(1200, 1100)).toBe(true);
+    expect(worthOffering(1200, 1150)).toBe(false);
+    expect(worthOffering(1200, 300)).toBe(false);
+  });
+
+  it('turns closures ahead into points to avoid and finds the words', () => {
+    const closure = { incident: { id: 'c', isClosure: true, location: { lng: 151.005, lat: -33.815 } } as unknown as RouteIncident['incident'], metresAlongRoute: 500, metresFromRoute: 3 };
+    const crash = { ...closure, incident: { ...closure.incident, id: 'x', isClosure: false }, metresAlongRoute: 700 };
+    expect(closuresAhead([closure, crash], 100)).toEqual([{ lng: 151.005, lat: -33.815 }]);
+    expect(closuresAhead([closure], 600)).toEqual([]);
+    expect(offerWords(250, false)).toBe('A faster route is available, saving 4 minutes.');
+    expect(offerWords(30, true)).toBe('A route around the road closure is available.');
+    expect(offerWords(130, true)).toBe('A route around the road closure is available, saving 2 minutes.');
   });
 });

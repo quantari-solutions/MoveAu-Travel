@@ -1,4 +1,5 @@
 import type { LngLat, TrafficIncident } from '@moveau/shared-types';
+import type { RouteCamera, RouteCameraRoad } from './cameras';
 
 /**
  * Routes and turn-by-turn directions from a Valhalla routing server, and place
@@ -8,6 +9,9 @@ import type { LngLat, TrafficIncident } from '@moveau/shared-types';
  */
 
 export type TravelMode = 'drive' | 'walk' | 'cycle';
+/** What the router optimises: the quickest route by its own estimate, or the fewest kilometres. */
+export type RoutePreference = 'fastest' | 'shortest';
+export const ROUTE_PREFERENCES: RoutePreference[] = ['fastest', 'shortest'];
 
 /** Identifies the app to the routing and geocoding servers, as their usage policies ask. */
 export const USER_AGENT = 'MoveAU/0.2 (travel app; test build)';
@@ -51,6 +55,10 @@ export interface Route {
   steps: RouteStep[];
   /** Live incidents (crashes, closures, roadworks, hazards) on or next to this route. */
   incidents: RouteIncident[];
+  /** Fixed speed and red-light speed cameras on this route (TfNSW list), in the order they are reached. Empty for walking and cycling. */
+  cameras: RouteCamera[];
+  /** Stretches of this route on roads where TfNSW says mobile speed cameras operate. */
+  cameraRoads: RouteCameraRoad[];
 }
 
 export interface Place {
@@ -188,21 +196,38 @@ export interface ValhallaResponse {
   error_code?: number;
 }
 
+export interface RouteOptions {
+  /** 'shortest' asks Valhalla for the fewest kilometres instead of the least time. */
+  preference?: RoutePreference;
+  /** Points the route must keep away from, e.g. live road closures ahead (Valhalla's exclude_locations). */
+  avoid?: LngLat[];
+}
+
 /** The Valhalla request for a route from A to B. Lengths come back in kilometres. */
-export function valhallaRequest(from: LngLat, to: LngLat, mode: TravelMode, alternates: number): Record<string, unknown> {
+export function valhallaRequest(from: LngLat, to: LngLat, mode: TravelMode, alternates: number, options: RouteOptions = {}): Record<string, unknown> {
+  const costing = COSTING[mode];
   return {
     locations: [
       { lat: from.lat, lon: from.lng },
       { lat: to.lat, lon: to.lng },
     ],
-    costing: COSTING[mode],
+    costing,
+    ...(options.preference === 'shortest' ? { costing_options: { [costing]: { shortest: true } } } : {}),
+    ...(options.avoid?.length ? { exclude_locations: options.avoid.slice(0, 20).map((point) => ({ lat: point.lat, lon: point.lng })) } : {}),
     directions_options: { units: 'kilometers', language: 'en-US' },
     ...(alternates > 0 ? { alternates } : {}),
   };
 }
 
+/** Cumulative distance from the start of the line to each of its points. */
+export function cumulativeAlong(line: Array<[number, number]>): number[] {
+  const out = [0];
+  for (let i = 1; i < line.length; i++) out.push(out[i - 1]! + metresBetween(line[i - 1]!, line[i]!));
+  return out;
+}
+
 /** Turns one Valhalla trip into a MoveAU route (incidents are added separately). */
-export function routeFromTrip(trip: ValhallaTrip, mode: TravelMode): Omit<Route, 'incidents'> {
+export function routeFromTrip(trip: ValhallaTrip, mode: TravelMode): Omit<Route, 'incidents' | 'cameras' | 'cameraRoads'> {
   const geometry: Array<[number, number]> = [];
   const steps: RouteStep[] = [];
   for (const leg of trip.legs) {
@@ -253,6 +278,9 @@ export interface PhotonResponse {
   features?: PhotonFeature[];
 }
 
+/** OpenStreetMap place values that are suburbs or towns to a traveller. */
+const SUBURB_VALUES = new Set(['suburb', 'locality', 'town', 'village', 'hamlet', 'city', 'neighbourhood', 'quarter']);
+
 const STATE_SHORT: Record<string, string> = {
   'New South Wales': 'NSW',
   Victoria: 'VIC',
@@ -274,12 +302,16 @@ export function placesFromPhoton(response: PhotonResponse): Place[] {
     const name = p.name ?? (street || p.city || p.locality || p.district);
     if (!name) continue;
     const area = p.district ?? p.locality ?? p.city ?? p.county;
-    const address = [street !== name ? street : null, area !== name ? area : null, p.state ? (STATE_SHORT[p.state] ?? p.state) : null, p.postcode].filter(Boolean).join(', ');
+    const state = p.state ? (STATE_SHORT[p.state] ?? p.state) : null;
+    // The way other apps write it: "Bennelong Point, Sydney NSW 2000"; a suburb is "NSW 2000".
+    const locality = [area !== name ? area : null, [state, p.postcode].filter(Boolean).join(' ') || null].filter(Boolean).join(' ');
+    const address = [street !== name && street ? street : null, locality || null].filter(Boolean).join(', ');
     const [lng, lat] = feature.geometry.coordinates;
     const key = `${name}|${address}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    places.push({ name, address, location: { lng, lat }, kind: p.osm_value ?? null });
+    const kind = p.osm_value ?? null;
+    places.push({ name, address, location: { lng, lat }, kind: kind && SUBURB_VALUES.has(kind) ? 'suburb' : kind });
   }
   return places;
 }

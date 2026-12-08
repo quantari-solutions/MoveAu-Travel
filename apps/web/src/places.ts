@@ -1,0 +1,86 @@
+import { api, type Place } from './api';
+import { getLocation, startLocation, type Fix } from './location';
+
+/**
+ * Place search shared by every place picker (Directions, Trips From and To):
+ * the same query is asked of the server once per visit, results come back
+ * the way other apps write them ("Schofields, NSW 2762"), and the
+ * traveller's position always goes with the query so the nearest places
+ * rank first.
+ */
+
+const cache = new Map<string, Promise<Place[]>>();
+const MAX_CACHED = 300;
+
+/** The position to rank by: the one passed, else the latest the phone has given. Following starts if it has not. */
+function positionFor(fix: Fix | null | undefined): { lng: number; lat: number } | null {
+  const latest = fix ?? getLocation().fix;
+  if (!latest) void startLocation();
+  return latest ? { lng: latest.lng, lat: latest.lat } : null;
+}
+
+export function searchPlaces(query: string, fix: Fix | null | undefined): Promise<Place[]> {
+  const q = query.trim();
+  const near = positionFor(fix);
+  // Rounded as the server rounds it, so moving a few metres does not empty the cache.
+  const key = `${q.toLowerCase()}|${near ? `${near.lng.toFixed(2)},${near.lat.toFixed(2)}` : ''}`;
+  const hit = cache.get(key);
+  if (hit) return hit;
+  const pending = api.places(q, near).then(
+    (answer) => answer.data,
+    (error: unknown) => {
+      cache.delete(key);
+      throw error;
+    },
+  );
+  if (cache.size >= MAX_CACHED) cache.delete(cache.keys().next().value!);
+  cache.set(key, pending);
+  return pending;
+}
+
+/** How long to wait after the last keystroke before asking. */
+export const SEARCH_DEBOUNCE_MS = 150;
+
+const KIND_LABELS: Record<string, string> = {
+  suburb: 'Suburb',
+  station: 'Station',
+  stop: 'Stop',
+  street: 'Street',
+  address: 'Address',
+  place: 'Place',
+  city: 'City',
+  town: 'Town',
+  village: 'Village',
+  locality: 'Locality',
+  arts_centre: 'Arts centre',
+  university: 'University',
+  hospital: 'Hospital',
+  school: 'School',
+  park: 'Park',
+  airport: 'Airport',
+  aerodrome: 'Airport',
+  beach: 'Beach',
+  attraction: 'Attraction',
+  shopping: 'Shopping',
+  mall: 'Shopping centre',
+  supermarket: 'Supermarket',
+  restaurant: 'Restaurant',
+  cafe: 'Cafe',
+  bus_stop: 'Bus stop',
+  ferry_terminal: 'Ferry wharf',
+  halt: 'Station',
+  tram_stop: 'Light rail stop',
+  parking: 'Car park',
+  fuel: 'Fuel station',
+};
+
+/** "Suburb", "Station", "Arts centre": the kind of place, in words. */
+export function kindLabel(kind: string | null): string {
+  if (!kind) return 'Place';
+  return KIND_LABELS[kind] ?? kind.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
+}
+
+/** "Schofields, NSW 2762": the place's name with its address, as one line. */
+export function placeLine(place: Pick<Place, 'name' | 'address'>): string {
+  return place.address ? `${place.name}, ${place.address}` : place.name;
+}

@@ -2599,3 +2599,114 @@ button.row:active {
   background: transparent !important;
   border-color: var(--text-faint);
 }
+
+/* Driving: route preference, cameras and better-route offers */
+.dir-pref {
+  margin-top: -4px;
+}
+.dir-route-labels {
+  display: block;
+  color: var(--accent-text);
+  font-weight: 700;
+  font-size: 12px;
+  letter-spacing: 0.02em;
+}
+.dir-route-tags {
+  display: grid;
+  gap: 4px;
+  justify-items: end;
+}
+.tag.camera {
+  background: rgba(240, 196, 76, 0.18);
+  color: var(--accent-text);
+}
+.dir-cameras {
+  display: grid;
+  gap: 6px;
+}
+.dir-camera {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  font-size: 13px;
+}
+.dir-camera > svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  margin-top: 2px;
+  color: var(--accent-text);
+}
+.dir-camera > span {
+  display: grid;
+  gap: 2px;
+}
+.dir-camera .tag {
+  justify-self: start;
+}
+.nav-camera {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: #f0c44c;
+  color: #1a1200;
+  font-size: 15px;
+  font-weight: 600;
+  box-shadow: var(--shadow);
+  animation: nav-card-in 0.3s ease-out;
+}
+.nav-camera svg {
+  width: 22px;
+  height: 22px;
+  flex: none;
+}
+.nav-offer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--card);
+  color: var(--text);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow);
+  animation: nav-card-in 0.3s ease-out;
+}
+.nav-offer > div {
+  display: grid;
+  gap: 2px;
+  font-size: 14px;
+}
+.nav-offer .faint {
+  font-size: 12px;
+}
+.nav-offer .btn-primary,
+.nav-offer .btn-outline {
+  padding: 8px 14px;
+  font-size: 14px;
+}
+@keyframes nav-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* Place results: "Schofields, NSW 2762" on one line, the kind of place below */
+.place-line {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

@@ -1,9 +1,15 @@
 import type { FastifyInstance } from 'fastify';
 import { ApiError, envelope, latSchema, lngSchema, type AppContext } from '../http';
-import { boundsOf, incidentsAlong, placesFromPhoton, routeFromTrip, USER_AGENT, valhallaRequest, type Place, type PhotonResponse, type Route, type TravelMode, type ValhallaResponse } from '../routing';
+import { CAMERA_NOTICE, camerasAlong, mobileRoadsAlong, type Cameras } from '../cameras';
+import { boundsOf, cumulativeAlong, incidentsAlong, placesFromPhoton, ROUTE_PREFERENCES, routeFromTrip, USER_AGENT, valhallaRequest, type Place, type PhotonResponse, type Route, type RoutePreference, type TravelMode, type ValhallaResponse } from '../routing';
 import { networkCode, placesFromStopFinder, stopFinderParams, TfnswError, type TfnswClient } from '../tfnsw';
+import type { SuburbIndex } from '../suburbs';
 const ROUTE_NOTICE = 'Route and directions: © OpenStreetMap contributors, routed by Valhalla. Travel times do not include live traffic; incidents are live.';
-const PLACES_NOTICE = 'Places: Transport for NSW, and © OpenStreetMap contributors (Photon).';
+const AVOID_LIMIT = 20;
+const PLACES_NOTICE = 'Places: Transport for NSW, © OpenStreetMap contributors (Photon), and the Australian Postcodes table (matthewproctor.com).';
+/** How long place search waits for the outside services before answering with what it has (suburbs answer at once). */
+const PLACES_BUDGET_MS = 2_500;
+const sleep = (ms: number) => new Promise<null>((resolve) => setTimeout(() => resolve(null), ms));
 
 const point = { type: 'object', required: ['lng', 'lat'], additionalProperties: false, properties: { lng: lngSchema, lat: latSchema } } as const;
 
@@ -32,6 +38,23 @@ export interface DirectionsDeps {
   fetch: typeof fetch;
   /** Transport for NSW place finder; null when no key is set. */
   tfnsw?: TfnswClient | null;
+  /** Speed and red-light camera lists; null when not loaded on this server. */
+  cameras?: Cameras | null;
+  /** Every Australian suburb with its postcode, for instant suburb search; null when not loaded. */
+  suburbs?: SuburbIndex | null;
+}
+
+/** Adds the postcode to a TfNSW place when the suburb table knows it: "Rouse Hill, NSW" becomes "Rouse Hill NSW 2155"; a suburb's "NSW" becomes "NSW 2762". */
+export function withPostcode(place: Place, suburbs: SuburbIndex | null | undefined): Place {
+  if (!suburbs) return place;
+  if (place.kind === 'suburb' && place.address === 'NSW') {
+    const found = suburbs.find(place.name, 'NSW', place.location);
+    return found ? { ...place, address: `NSW ${found.postcode}` } : place;
+  }
+  const match = /^(.*), NSW$/.exec(place.address);
+  if (!match) return place;
+  const found = suburbs.find(match[1]!, 'NSW', place.location);
+  return { ...place, address: found ? `${match[1]} NSW ${found.postcode}` : `${match[1]} NSW` };
 }
 
 /** Merges two result lists, the first one's places first, skipping a later place with the same name within 300 m. */
@@ -62,10 +85,10 @@ async function getJson<T>(deps: DirectionsDeps, url: string, what: string, timeo
 }
 
 export function directionsRoutes(app: FastifyInstance, context: AppContext, deps: DirectionsDeps): void {
-  const routeCache = new TtlCache<Array<Omit<Route, 'incidents'>>>(60_000, 200);
+  const routeCache = new TtlCache<Array<Omit<Route, 'incidents' | 'cameras' | 'cameraRoads'>>>(60_000, 200);
   const placeCache = new TtlCache<ReturnType<typeof placesFromPhoton>>(10 * 60_000, 500);
 
-  app.post<{ Body: { from: { lng: number; lat: number }; to: { lng: number; lat: number }; mode?: TravelMode; alternatives?: boolean } }>(
+  app.post<{ Body: { from: { lng: number; lat: number }; to: { lng: number; lat: number }; mode?: TravelMode; alternatives?: boolean; preference?: RoutePreference; avoid?: Array<{ lng: number; lat: number }> } }>(
     '/directions',
     {
       config: { rateLimit: { max: 40, timeWindow: '1 minute' } },
@@ -76,7 +99,14 @@ export function directionsRoutes(app: FastifyInstance, context: AppContext, deps
           type: 'object',
           required: ['from', 'to'],
           additionalProperties: false,
-          properties: { from: point, to: point, mode: { type: 'string', enum: ['drive', 'walk', 'cycle'], default: 'drive' }, alternatives: { type: 'boolean', default: true } },
+          properties: {
+            from: point,
+            to: point,
+            mode: { type: 'string', enum: ['drive', 'walk', 'cycle'], default: 'drive' },
+            alternatives: { type: 'boolean', default: true },
+            preference: { type: 'string', enum: ROUTE_PREFERENCES, default: 'fastest', description: "'fastest' by the router's estimate (no live traffic), or 'shortest' by distance." },
+            avoid: { type: 'array', maxItems: AVOID_LIMIT, items: point, description: 'Points to route away from, such as live road closures ahead.' },
+          },
         },
       },
     },
@@ -85,12 +115,14 @@ export function directionsRoutes(app: FastifyInstance, context: AppContext, deps
       const { from, to } = request.body;
       const mode = request.body.mode ?? 'drive';
       const alternates = request.body.alternatives === false || mode !== 'drive' ? 0 : 2;
+      const preference: RoutePreference = request.body.preference ?? 'fastest';
+      const avoid = (request.body.avoid ?? []).slice(0, AVOID_LIMIT);
       const now = context.now();
       // Rounded to about a metre, so repeated requests while navigating reuse the answer.
-      const key = [from.lng, from.lat, to.lng, to.lat].map((value) => value.toFixed(5)).join(',') + `|${mode}|${alternates}`;
+      const key = [from.lng, from.lat, to.lng, to.lat, ...avoid.flatMap((p) => [p.lng, p.lat])].map((value) => value.toFixed(5)).join(',') + `|${mode}|${alternates}|${preference}`;
       let routes = routeCache.get(key, now);
       if (!routes) {
-        const url = `${context.config.VALHALLA_URL.replace(/\/$/, '')}/route?json=${encodeURIComponent(JSON.stringify(valhallaRequest(from, to, mode, alternates)))}`;
+        const url = `${context.config.VALHALLA_URL.replace(/\/$/, '')}/route?json=${encodeURIComponent(JSON.stringify(valhallaRequest(from, to, mode, alternates, { preference, avoid })))}`;
         const { status, body } = await getJson<ValhallaResponse>(deps, url, 'routing');
         if (!body.trip) {
           // Valhalla answers 400 with an error code when it cannot route between the points (e.g. no road nearby).
@@ -104,15 +136,23 @@ export function directionsRoutes(app: FastifyInstance, context: AppContext, deps
       const all = routes.flatMap((route) => route.geometry);
       const box = boundsOf(all, 0.01);
       const incidents = await context.store.incidents({ bbox: box });
-      const withIncidents: Route[] = routes.map((route) => ({ ...route, incidents: incidentsAlong(route.geometry, incidents, mode === 'drive' ? 150 : 60) }));
-      return envelope(context, { routes: withIncidents }, [ROUTE_NOTICE]);
+      // Cameras matter to drivers only; the lists are NSW's, so other states' routes simply have none.
+      const cameras = mode === 'drive' ? (deps.cameras?.cameras() ?? []) : [];
+      const mobileRoads = mode === 'drive' ? (deps.cameras?.mobileRoads() ?? []) : [];
+      const full: Route[] = routes.map((route) => ({
+        ...route,
+        incidents: incidentsAlong(route.geometry, incidents, mode === 'drive' ? 150 : 60),
+        cameras: camerasAlong(route.geometry, cameras),
+        cameraRoads: mobileRoadsAlong(route.steps, cumulativeAlong(route.geometry), mobileRoads),
+      }));
+      return envelope(context, { routes: full }, mode === 'drive' && deps.cameras ? [ROUTE_NOTICE, CAMERA_NOTICE] : [ROUTE_NOTICE]);
     },
   );
 
   app.get<{ Querystring: { q: string; lng?: number; lat?: number } }>(
     '/places/search',
     {
-      config: { rateLimit: { max: 60, timeWindow: '1 minute' } },
+      config: { rateLimit: { max: 150, timeWindow: '1 minute' } },
       schema: {
         tags: ['directions'],
         summary: 'Find a place or address in Australia',
@@ -130,6 +170,8 @@ export function directionsRoutes(app: FastifyInstance, context: AppContext, deps
       const near = request.query.lng !== undefined && request.query.lat !== undefined ? { lng: Number(request.query.lng.toFixed(2)), lat: Number(request.query.lat.toFixed(2)) } : null;
       const key = `${q.toLowerCase()}|${near ? `${near.lng},${near.lat}` : ''}`;
       const now = context.now();
+      // Suburbs come from the server's own table, at once and nearest first.
+      const suburbs = deps.suburbs?.search(q, near, 4) ?? [];
       let places = placeCache.get(key, now);
       if (!places) {
         // Transport for NSW's place finder (suburbs, stations, streets, landmarks in NSW) and
@@ -145,20 +187,31 @@ export function directionsRoutes(app: FastifyInstance, context: AppContext, deps
           if (status !== 200) throw new ApiError(502, 'UPSTREAM_ERROR', `The place search service could not answer (HTTP ${status}).`);
           return placesFromPhoton(body);
         });
-        const [tfnswResult, photonResult] = await Promise.allSettled([fromTfnsw, fromPhoton]);
-        const failed = (result: PromiseSettledResult<Place[]>) => (result.status === 'rejected' ? (result.reason as Error) : null);
-        for (const [source, error] of [['tfnsw-stop-finder', failed(tfnswResult)], ['photon', failed(photonResult)]] as const) {
-          // The search words are never logged.
-          if (error) request.log.warn({ event: 'place-search-source-failed', source, failure: error instanceof TfnswError ? error.failure : (error as ApiError).code, status: error instanceof TfnswError ? error.status : null, code: error instanceof TfnswError ? error.cause_code : ((error as { networkCode?: string | null }).networkCode ?? null) });
-        }
-        if (tfnswResult.status === 'rejected' && photonResult.status === 'rejected') {
-          throw new ApiError(502, 'UPSTREAM_UNREACHABLE', 'Place search is not answering just now. Try again in a moment.');
-        }
-        // At most 7 from TfNSW, which can be all stations and stops, so suburbs and streets from OpenStreetMap still fit.
-        places = mergePlaces(tfnswResult.status === 'fulfilled' ? tfnswResult.value : [], photonResult.status === 'fulfilled' ? photonResult.value : [], 12);
-        placeCache.set(key, places, now);
+        const settled = Promise.allSettled([fromTfnsw, fromPhoton]).then(([tfnswResult, photonResult]) => {
+          const failed = (result: PromiseSettledResult<Place[]>) => (result.status === 'rejected' ? (result.reason as Error) : null);
+          for (const [source, error] of [['tfnsw-stop-finder', failed(tfnswResult)], ['photon', failed(photonResult)]] as const) {
+            // The search words are never logged.
+            if (error) request.log.warn({ event: 'place-search-source-failed', source, failure: error instanceof TfnswError ? error.failure : (error as ApiError).code, status: error instanceof TfnswError ? error.status : null, code: error instanceof TfnswError ? error.cause_code : ((error as { networkCode?: string | null }).networkCode ?? null) });
+          }
+          if (tfnswResult.status === 'rejected' && photonResult.status === 'rejected') return null;
+          // At most 7 from TfNSW, which can be all stations and stops, so streets and places from OpenStreetMap still fit.
+          const merged = mergePlaces(
+            (tfnswResult.status === 'fulfilled' ? tfnswResult.value : []).map((place) => withPostcode(place, deps.suburbs)),
+            photonResult.status === 'fulfilled' ? photonResult.value : [],
+            12,
+          );
+          placeCache.set(key, merged, context.now());
+          return merged;
+        });
+        // The answer goes back within the budget with whatever has arrived; a late answer still fills the cache for the next request.
+        const outcome = await Promise.race([settled, sleep(PLACES_BUDGET_MS)]);
+        if (outcome === null && suburbs.length === 0) {
+          const final = await settled.catch(() => null);
+          if (final === null) throw new ApiError(502, 'UPSTREAM_UNREACHABLE', 'Place search is not answering just now. Try again in a moment.');
+          places = final;
+        } else places = outcome ?? [];
       }
-      return envelope(context, places, [PLACES_NOTICE]);
+      return envelope(context, mergePlaces(suburbs, places, 12), [PLACES_NOTICE]);
     },
   );
 }

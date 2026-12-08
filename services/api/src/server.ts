@@ -24,6 +24,8 @@ import { directionsRoutes } from './routes/directions';
 import { reportRoutes } from './routes/reports';
 import { appUpdateRoutes } from './routes/app-updates';
 import type { OpalDistances } from './opal-distances';
+import type { Cameras } from './cameras';
+import type { SuburbIndex } from './suburbs';
 import { createTfnswClient } from './tfnsw';
 
 export const API_VERSION = '0.2.0';
@@ -48,6 +50,10 @@ export interface ServerOptions {
   assistantUnderstander?: Understander | null;
   /** TfNSW's station track distances for Opal fares; without it fares use the route's length. */
   opalDistances?: OpalDistances | null;
+  /** Speed and red-light camera lists for route warnings; null or absent when not loaded. */
+  cameras?: Cameras | null;
+  /** Australian suburbs with postcodes for instant suburb search; null or absent when not loaded. */
+  suburbs?: SuburbIndex | null;
 }
 
 export async function buildServer(options: ServerOptions): Promise<FastifyInstance> {
@@ -137,7 +143,7 @@ export async function buildServer(options: ServerOptions): Promise<FastifyInstan
           ...(options.opalDistances ? { rail: () => options.opalDistances!.table() } : {}),
         },
       });
-      directionsRoutes(api, context, { fetch: upstreamFetch, tfnsw });
+      directionsRoutes(api, context, { fetch: upstreamFetch, tfnsw, cameras: options.cameras ?? null, suburbs: options.suburbs ?? null });
       reportRoutes(api, context, { fetch: upstreamFetch });
       appUpdateRoutes(api, context, { fetch: upstreamFetch });
       providerRoutes(api, context);

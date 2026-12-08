@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
-import { PLACES, type Place } from '@moveau/assistant';
+import { PLACES } from '@moveau/assistant';
 import { api, ApiRequestError, type Journey, type Place as FoundPlace, type SavingsResult, type TripBriefing } from '../api';
+import { kindLabel, SEARCH_DEBOUNCE_MS, searchPlaces } from '../places';
 import { Card, DemoTag, ErrorNote, Icon, Loading, Notices, ScreenTitle } from '../components';
 import { clock, duration, journeyLabel, money, priceText } from '../format';
 import { useTripFocus } from '../mapFocus';
-import { currentPosition, getLocation, LocationError, useLocation } from '../location';
+import { currentPosition, getLocation, LocationError, startLocation, useLocation } from '../location';
 import { tap } from '../native';
 import { onRefresh, trackRefresh } from '../refresh';
 import { foodToSend, opalCardToSend, type Settings } from '../settings';
@@ -166,7 +167,6 @@ interface Spot {
 }
 type When = 'now' | 'depart' | 'arrive';
 const HERE = 'My location';
-const KIND_LABEL: Record<Place['kind'], string> = { station: 'Station', suburb: 'Suburb', city: 'City' };
 const byName = (name: string): Spot | null => {
   const place = PLACES.find((entry) => entry.name === name);
   return place ? { name: place.name, location: place.location } : null;
@@ -180,17 +180,19 @@ const localValue = (epochMs: number) => {
 interface Suggestion {
   key: string;
   name: string;
+  /** "NSW 2762", "Galston NSW 2159": shown after the name, the way other apps write a place. */
+  address?: string;
   detail: string;
   location: { lng: number; lat: number } | null;
   here?: boolean;
 }
 
 /**
- * A place field that searches as you type: "Sch" offers Schofields and the
- * stations, streets and places starting with it, from Transport for NSW's
- * place search (with OpenStreetMap as a fallback) on the MoveAU server. Well
- * known stations and suburbs show at once, before the server answers. What is
- * typed is not stored or logged.
+ * A place field that searches as you type: "Sch" offers Schofields (NSW
+ * 2762, from the server's own suburb table, at once) and the stations,
+ * streets and places starting with it, from Transport for NSW's place search
+ * and OpenStreetMap on the MoveAU server, nearest first. What is typed is
+ * not stored or logged.
  */
 function PlaceField({ label, value, onPick, onHere }: { label: string; value: Spot; onPick: (spot: Spot) => void; onHere: () => void }) {
   const [text, setText] = useState(value.name);
@@ -221,22 +223,21 @@ function PlaceField({ label, value, onPick, onHere }: { label: string; value: Sp
     let cancelled = false;
     setSearching(true);
     const timer = setTimeout(() => {
-      api
-        .places(query, fix)
+      searchPlaces(query, fix)
         .then((answer) => {
           if (cancelled) return;
-          setFound(answer.data);
+          setFound(answer);
           setNote(null);
         })
         .catch((error: Error) => {
           if (cancelled) return;
           setFound([]);
-          setNote(error instanceof ApiRequestError && error.status === 0 ? 'Connecting to MoveAU… keep typing or try again in a moment.' : "Place search isn't answering just now. The places below are from MoveAU's own list.");
+          setNote(error instanceof ApiRequestError && error.status === 0 ? 'Connecting to MoveAU… keep typing or try again in a moment.' : "Place search isn't answering just now. Try again in a moment.");
         })
         .finally(() => {
           if (!cancelled) setSearching(false);
         });
-    }, 250);
+    }, SEARCH_DEBOUNCE_MS);
     return () => {
       cancelled = true;
       clearTimeout(timer);
@@ -245,13 +246,9 @@ function PlaceField({ label, value, onPick, onHere }: { label: string; value: Sp
   }, [query, typing]);
 
   const lower = query.toLowerCase();
-  const local: Suggestion[] = (typing ? PLACES.filter((place) => place.name.toLowerCase().startsWith(lower)) : PLACES.filter((place) => place.kind !== 'city'))
-    .slice(0, typing ? 4 : 8)
-    .map((place) => ({ key: `local:${place.name}`, name: place.name, detail: `${KIND_LABEL[place.kind]} · NSW`, location: place.location }));
-  const seen = new Set(local.map((item) => item.name.toLowerCase()));
-  const remote: Suggestion[] = (typing ? (found ?? []) : [])
-    .filter((place) => !seen.has(place.name.toLowerCase()))
-    .map((place) => ({ key: `found:${place.name}|${place.location.lng},${place.location.lat}`, name: place.name, detail: place.address, location: place.location }));
+  // Every suburb, station, street and place comes from the server (suburbs answer at once, with their postcode); nothing is made up locally.
+  const local: Suggestion[] = [];
+  const remote: Suggestion[] = (typing ? (found ?? []) : []).map((place) => ({ key: `found:${place.name}|${place.location.lng},${place.location.lat}`, name: place.name, address: place.address, detail: kindLabel(place.kind), location: place.location }));
   const hereItem: Suggestion[] = !typing || 'my location'.startsWith(lower) ? [{ key: 'here', name: HERE, detail: fix ? 'Where you are now' : 'Uses your phone’s location', location: null, here: true }] : [];
   const suggestions = [...hereItem, ...local, ...remote].slice(0, 12);
 
@@ -291,6 +288,8 @@ function PlaceField({ label, value, onPick, onHere }: { label: string; value: Sp
         onFocus={(event) => {
           setOpen(true);
           event.currentTarget.select();
+          // The phone's position ranks the nearest places first.
+          void startLocation();
         }}
         onBlur={() => setTimeout(close, 150)}
         onChange={(event) => {
@@ -329,7 +328,7 @@ function PlaceField({ label, value, onPick, onHere }: { label: string; value: Sp
                 <Icon name={item.here ? 'locate' : 'pin'} />
               </span>
               <span>
-                <strong>{item.name}</strong>
+                <span className="place-line"><strong>{item.name}</strong>{item.address ? `, ${item.address}` : ''}</span>
                 <span className="faint">{item.detail}</span>
               </span>
             </button>

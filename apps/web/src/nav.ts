@@ -1,4 +1,4 @@
-import type { Route, RouteIncident, RouteStep } from './api';
+import type { Route, RouteCamera, RouteCameraRoad, RouteIncident, RouteStep } from './api';
 
 /**
  * Turn-by-turn guidance worked out on the phone from a route and the latest
@@ -222,4 +222,94 @@ export function circle(centre: Point, radiusMetres: number, steps = 48): Point[]
 /** Arrival time as shown, e.g. "3:42 pm". */
 export function arrivalTime(secondsLeft: number, now = Date.now()): string {
   return new Date(now + secondsLeft * 1000).toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit' });
+}
+
+// ---------------------------------------------------------------------------
+// Speed cameras
+// ---------------------------------------------------------------------------
+
+/**
+ * How far ahead a camera is announced: 12 seconds of travel at the current
+ * speed, at least 150 m and at most 600 m (the timing Vela, an open-source
+ * navigator, settled on). Nothing is said while stopped or crawling.
+ */
+export function cameraWarnDistance(speed: number | null): number | null {
+  if (speed === null || !(speed >= 2)) return null;
+  return Math.min(600, Math.max(150, speed * 12));
+}
+
+/** Cameras still ahead within `within` metres, nearest first. A camera just passed (up to 40 m behind) is not ahead. */
+export function camerasAhead(cameras: RouteCamera[], metresAlong: number, within: number): RouteCamera[] {
+  return cameras.filter((item) => item.metresAlongRoute >= metresAlong - 40 && item.metresAlongRoute - metresAlong <= within).sort((a, b) => a.metresAlongRoute - b.metresAlongRoute);
+}
+
+export function cameraName(camera: RouteCamera['camera']): string {
+  return camera.kind === 'red_light' ? 'Red-light speed camera' : 'Speed camera';
+}
+
+/** "Speed camera ahead, in 400 metres. School zone." */
+export function cameraWords(item: RouteCamera, metresAhead: number): string {
+  return `${cameraName(item.camera)} ahead, in ${spokenDistance(Math.max(0, metresAhead))}.${item.camera.schoolZone ? ' School zone.' : ''}`;
+}
+
+/** The mobile-camera road the driver is on, or joins within 300 m, if any. */
+export function cameraRoadHere(roads: RouteCameraRoad[], metresAlong: number): RouteCameraRoad | null {
+  return roads.find((road) => metresAlong >= road.metresAlongRoute - 300 && metresAlong <= road.metresAlongRoute + road.lengthMetres) ?? null;
+}
+
+// ---------------------------------------------------------------------------
+// Faster routes while driving
+// ---------------------------------------------------------------------------
+
+/** Base interval between checks for a better route; jittered ±25% so phones do not all ask at once. */
+export const RECHECK_MS = 120_000;
+export const MIN_SAVING_SECONDS = 90;
+/** No checks this close to the destination: a change would not be worth the distraction. */
+const NEAR_DESTINATION = 1_500;
+
+export function recheckDelay(random: () => number = Math.random): number {
+  return Math.round(RECHECK_MS * (0.75 + 0.5 * random()));
+}
+
+/** Whether to look for a better route now: on the route, not nearly there, with a fix good enough to trust. */
+export function canRecheck(progress: Progress, accuracy: number): boolean {
+  return !progress.offRoute && !progress.arrived && progress.metresLeft > NEAR_DESTINATION && accuracy <= 30;
+}
+
+/**
+ * Whether a candidate follows the same roads as the rest of the current
+ * route: every point of its first `lookMetres` is within `within` metres of
+ * the current line. Such a candidate is the same route re-estimated, not an
+ * alternative worth offering.
+ */
+export function sameCourse(current: Point[], along: number[], candidate: Point[], fromSegment: number, within = 250, lookMetres = 3_000): boolean {
+  if (candidate.length < 2) return true;
+  let travelled = 0;
+  const from = Math.max(0, fromSegment - 3);
+  for (let i = 0; i < candidate.length; i++) {
+    if (i > 0) travelled += metresBetween(candidate[i - 1]!, candidate[i]!);
+    if (travelled > lookMetres) break;
+    if (snapToLine(current, along, candidate[i]!, from).metresFromLine > within) return false;
+  }
+  return true;
+}
+
+/** A new route is offered only when it saves at least a minute and a half and is not absurdly short (a sign the estimate is off). */
+export function worthOffering(secondsLeft: number, candidateSeconds: number): boolean {
+  return secondsLeft - candidateSeconds >= MIN_SAVING_SECONDS && candidateSeconds >= 0.4 * secondsLeft;
+}
+
+/** Road closures still ahead on the route, as points for the router to keep away from. */
+export function closuresAhead(incidents: RouteIncident[], metresAlong: number): Array<{ lng: number; lat: number }> {
+  return incidentsAhead(incidents, metresAlong, 50_000)
+    .filter((item) => item.incident.isClosure)
+    .map((item) => item.incident.location)
+    .slice(0, 20);
+}
+
+/** "A faster route is available, saving 4 minutes." */
+export function offerWords(savingSeconds: number, avoidsClosure: boolean): string {
+  const minutes = Math.max(1, Math.round(savingSeconds / 60));
+  if (avoidsClosure) return `A route around the road closure is available${savingSeconds >= MIN_SAVING_SECONDS ? `, saving ${minutes} minute${minutes === 1 ? '' : 's'}` : ''}.`;
+  return `A faster route is available, saving ${minutes} minute${minutes === 1 ? '' : 's'}.`;
 }

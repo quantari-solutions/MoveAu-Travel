@@ -4,6 +4,8 @@ import type { TrafficIncident } from '@moveau/shared-types';
 import { loadConfig } from '@moveau/configuration';
 import { MemoryStore } from '@moveau/database';
 import { buildServer } from '../src/index';
+import type { Cameras } from '../src/cameras';
+import { SuburbIndex } from '../src/suburbs';
 import { decodePolyline, incidentsAlong, metresBetween, nearestOnLine, placesFromPhoton, routeFromTrip, valhallaRequest } from '../src/routing';
 
 const NOW = Date.parse('2026-12-07T22:00:00.000Z');
@@ -139,6 +141,12 @@ describe('routing helpers', () => {
     expect(valhallaRequest({ lng: 151, lat: -33.8 }, { lng: 151.1, lat: -33.9 }, 'drive', 2)).toMatchObject({ costing: 'auto', alternates: 2 });
   });
 
+  it('asks for the shortest route and routes away from closures when told to', () => {
+    const request = valhallaRequest({ lng: 151, lat: -33.8 }, { lng: 151.1, lat: -33.9 }, 'drive', 2, { preference: 'shortest', avoid: [{ lng: 151.05, lat: -33.85 }] });
+    expect(request).toMatchObject({ costing: 'auto', costing_options: { auto: { shortest: true } }, exclude_locations: [{ lat: -33.85, lon: 151.05 }] });
+    expect(valhallaRequest({ lng: 151, lat: -33.8 }, { lng: 151.1, lat: -33.9 }, 'drive', 2, { preference: 'fastest' })).not.toHaveProperty('costing_options');
+  });
+
   it('reads Photon places, keeps Australian ones and shortens state names', () => {
     const places = placesFromPhoton({
       features: [
@@ -149,8 +157,8 @@ describe('routing helpers', () => {
       ],
     });
     expect(places).toEqual([
-      { name: 'Sydney Opera House', address: 'Bennelong Point, Sydney, NSW, 2000', location: { lng: 151.2153, lat: -33.8568 }, kind: 'arts_centre' },
-      { name: '12 Smith Street', address: 'Parramatta, NSW', location: { lng: 151.0, lat: -33.8 }, kind: null },
+      { name: 'Sydney Opera House', address: 'Bennelong Point, Sydney NSW 2000', location: { lng: 151.2153, lat: -33.8568 }, kind: 'arts_centre' },
+      { name: '12 Smith Street', address: 'Parramatta NSW', location: { lng: 151.0, lat: -33.8 }, kind: null },
     ]);
   });
 });
@@ -169,7 +177,22 @@ describe('directions and place search endpoints', () => {
   beforeAll(async () => {
     store = new MemoryStore({ now: () => NOW });
     await store.saveIncidents('test-traffic', [incident('on-route', 151.005, -33.8151), incident('elsewhere', 151.2, -33.9)]);
-    app = await buildServer({ config: loadConfig({ DATA_MODE: 'live' }), store, now: () => NOW, assistantUnderstander: null, fetch: fakeFetch });
+    // A camera on the eastbound street, one well off the route, and Church Street as a mobile camera road.
+    const cameras: Cameras = {
+      cameras: () => [
+        { id: 'fixed:1', kind: 'fixed', road: 'Church Street, between A and B', suburb: 'Parramatta', schoolZone: true, location: { lng: 151.003, lat: -33.8151 } },
+        { id: 'red_light:2', kind: 'red_light', road: 'Elsewhere', suburb: 'Sydney', schoolZone: false, location: { lng: 151.2, lat: -33.9 } },
+      ],
+      mobileRoads: () => [{ street: 'Church St', suburbs: ['Parramatta'] }],
+      load: async () => ({ from: { fixed: 'file', red_light: 'file', mobile: 'file' }, fixed: 1, redLight: 1, mobileRoads: 1, failures: [], ms: 0 }),
+      status: () => null,
+    };
+    const suburbs = new SuburbIndex([
+      { name: 'Schofields', state: 'NSW', postcode: '2762', location: { lng: 150.8801, lat: -33.7006 } },
+      { name: 'Scholz', state: 'SA', postcode: '5000', location: { lng: 138.6, lat: -34.9 } },
+      { name: 'Parramatta', state: 'NSW', postcode: '2150', location: { lng: 151.0, lat: -33.815 } },
+    ]);
+    app = await buildServer({ config: loadConfig({ DATA_MODE: 'live' }), store, now: () => NOW, assistantUnderstander: null, fetch: fakeFetch, cameras, suburbs });
   });
   afterAll(async () => app.close());
 
@@ -188,12 +211,35 @@ describe('directions and place search endpoints', () => {
     expect(body.meta.notices.join(' ')).toMatch(/OpenStreetMap/);
     const request = JSON.parse(new URL(calls[0]!).searchParams.get('json')!);
     expect(request).toMatchObject({ costing: 'auto', alternates: 2 });
+    expect(request).not.toHaveProperty('costing_options');
+    // The speed camera on the way, and the stretch on a mobile camera road, with the TfNSW credit.
+    expect(body.data.routes[0].cameras).toHaveLength(1);
+    expect(body.data.routes[0].cameras[0]).toMatchObject({ camera: { id: 'fixed:1', schoolZone: true }, metresAlongRoute: expect.any(Number) });
+    expect(body.data.routes[0].cameraRoads).toEqual([{ street: 'Church St', suburbs: ['Parramatta'], metresAlongRoute: 0, lengthMetres: expect.any(Number) }]);
+    expect(body.meta.notices.join(' ')).toMatch(/Transport for NSW/);
 
     // A new incident shows up on the next request even though the route itself comes from the cache.
     await store.saveIncidents('test-traffic', [incident('on-route', 151.005, -33.8151), incident('new', 151.0095, -33.8125)]);
     const again = (await directions(payload)).json();
     expect(calls).toHaveLength(1);
     expect(again.data.routes[0].incidents.map((item: { incident: TrafficIncident }) => item.incident.id)).toEqual(['on-route', 'new']);
+  });
+
+  it('routes by distance when asked, keeps closures out, and gives walkers no camera warnings', async () => {
+    calls.length = 0;
+    answer = () => Response.json({ trip: TRIP });
+    const shortest = await directions({ from: { lng: 151.0, lat: -33.815 }, to: { lng: 151.01, lat: -33.81 }, preference: 'shortest', avoid: [{ lng: 151.0075, lat: -33.815 }] });
+    expect(shortest.statusCode).toBe(200);
+    const request = JSON.parse(new URL(calls[0]!).searchParams.get('json')!);
+    expect(request).toMatchObject({ costing_options: { auto: { shortest: true } }, exclude_locations: [{ lat: -33.815, lon: 151.0075 }] });
+
+    const walk = (await directions({ from: { lng: 151.0, lat: -33.815 }, to: { lng: 151.01, lat: -33.81 }, mode: 'walk' })).json();
+    expect(walk.data.routes[0].cameras).toEqual([]);
+    expect(walk.data.routes[0].cameraRoads).toEqual([]);
+    expect(walk.meta.notices.join(' ')).not.toMatch(/cameras/);
+
+    const bad = await directions({ from: { lng: 151.0, lat: -33.815 }, to: { lng: 151.01, lat: -33.81 }, preference: 'scenic' });
+    expect(bad.statusCode).toBe(400);
   });
 
   it('says plainly when there is no route', async () => {
@@ -223,12 +269,43 @@ describe('directions and place search endpoints', () => {
     answer = () => Response.json({ features: [{ geometry: { type: 'Point', coordinates: [151.0, -33.8] }, properties: { name: 'Parramatta Station', city: 'Parramatta', state: 'New South Wales', countrycode: 'AU', osm_value: 'station' } }] });
     const response = await app.inject({ method: 'GET', url: '/api/v1/places/search?q=parramatta%20station&lng=151.00123&lat=-33.81789' });
     expect(response.statusCode).toBe(200);
-    expect(response.json().data).toEqual([{ name: 'Parramatta Station', address: 'Parramatta, NSW', location: { lng: 151.0, lat: -33.8 }, kind: 'station' }]);
+    expect(response.json().data).toEqual([{ name: 'Parramatta Station', address: 'Parramatta NSW', location: { lng: 151.0, lat: -33.8 }, kind: 'station' }]);
     const sent = new URL(calls[0]!);
     expect(sent.pathname).toBe('/api/');
     expect(sent.searchParams.get('lon')).toBe('151');
     expect(sent.searchParams.get('lat')).toBe('-33.82');
     expect(sent.searchParams.get('bbox')).toBe('112,-44.5,154.5,-9');
+  });
+
+  it('answers suburbs from its own table at once, nearest first, with the postcode', async () => {
+    calls.length = 0;
+    // The outside services never answer: the suburbs still come back within the budget.
+    answer = () => new Promise(() => undefined) as unknown as Response;
+    const started = Date.now();
+    const response = await app.inject({ method: 'GET', url: '/api/v1/places/search?q=sch&lng=151.0&lat=-33.8' });
+    expect(Date.now() - started).toBeLessThan(4_000);
+    expect(response.statusCode).toBe(200);
+    expect(response.json().data).toEqual([
+      { name: 'Schofields', address: 'NSW 2762', location: { lng: 150.8801, lat: -33.7006 }, kind: 'suburb' },
+      { name: 'Scholz', address: 'SA 5000', location: { lng: 138.6, lat: -34.9 }, kind: 'suburb' },
+    ]);
+    // A postcode search works too.
+    const byCode = await app.inject({ method: 'GET', url: '/api/v1/places/search?q=2150' });
+    expect(byCode.json().data[0]).toMatchObject({ name: 'Parramatta', address: 'NSW 2150' });
+  }, 10_000);
+
+  it('adds postcodes to Transport for NSW places and shows the TfNSW suburb only once', async () => {
+    answer = (url) =>
+      url.includes('stop_finder')
+        ? Response.json({ locations: [{ id: 's', name: 'Schofields Station, Schofields', disassembledName: 'Schofields Station', type: 'stop', productClasses: [1], coord: [-33.6966, 150.8697], matchQuality: 900, parent: { name: 'Schofields' } }, { id: '2762', name: 'Schofields', type: 'suburb', coord: [-33.7, 150.88], matchQuality: 1000, isBest: true }] })
+        : Response.json({ features: [] });
+    const withKey = await buildServer({ config: loadConfig({ DATA_MODE: 'live', TFNSW_API_KEY: 'test-key' }), store, now: () => NOW, assistantUnderstander: null, fetch: fakeFetch, suburbs: new SuburbIndex([{ name: 'Schofields', state: 'NSW', postcode: '2762', location: { lng: 150.8801, lat: -33.7006 } }]) });
+    const response = await withKey.inject({ method: 'GET', url: '/api/v1/places/search?q=schofields' });
+    expect(response.json().data).toEqual([
+      { name: 'Schofields', address: 'NSW 2762', location: { lng: 150.8801, lat: -33.7006 }, kind: 'suburb' },
+      { name: 'Schofields Station', address: 'Schofields NSW 2762', location: { lng: 150.8697, lat: -33.6966 }, kind: 'station' },
+    ]);
+    await withKey.close();
   });
 
   it('is switched off with ENABLE_ROUTING=false', async () => {

@@ -1498,6 +1498,40 @@
                   "alternatives": {
                     "type": "boolean",
                     "default": true
+                  },
+                  "preference": {
+                    "type": "string",
+                    "enum": [
+                      "fastest",
+                      "shortest"
+                    ],
+                    "default": "fastest",
+                    "description": "'fastest' by the router's estimate (no live traffic), or 'shortest' by distance."
+                  },
+                  "avoid": {
+                    "type": "array",
+                    "maxItems": 20,
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "lng",
+                        "lat"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "lng": {
+                          "type": "number",
+                          "minimum": 112,
+                          "maximum": 154.5
+                        },
+                        "lat": {
+                          "type": "number",
+                          "minimum": -44.5,
+                          "maximum": -9
+                        }
+                      }
+                    },
+                    "description": "Points to route away from, such as live road closures ahead."
                   }
                 }
               }

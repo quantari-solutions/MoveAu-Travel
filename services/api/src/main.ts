@@ -1,10 +1,12 @@
 import { fileURLToPath } from 'node:url';
 import { loadConfig } from '@moveau/configuration';
 import { IngestionWorker, openStore } from '@moveau/ingestion-worker';
+import { CAMERA_FILES, CAMERA_URLS, createCameras } from './cameras';
 import { createOpalDistances, OPAL_DISTANCES_FILE } from './opal-distances';
 import { checkProviders, summariseVehicles } from './provider-check';
 import { USER_AGENT } from './routing';
 import { buildServer } from './server';
+import { loadSuburbs } from './suburbs';
 import { createTfnswClient } from './tfnsw';
 
 const config = loadConfig(process.env);
@@ -15,8 +17,16 @@ let logDistances: (event: Record<string, unknown>) => void = () => undefined;
 const opalDistances = config.ENABLE_OPAL_FARE_ESTIMATES
   ? createOpalDistances({ fetch, url: config.OPAL_DISTANCES_URL, file: OPAL_DISTANCES_FILE, now: Date.now, userAgent: USER_AGENT, log: (event) => logDistances(event) })
   : null;
-const app = await buildServer({ config, store, storeNotices: notices, logger: true, webRoot, opalDistances });
+// TfNSW's speed and red-light camera lists for route warnings: the repository copies now, refreshed weekly from the Open Data Hub.
+let logCameras: (event: Record<string, unknown>) => void = () => undefined;
+const cameras = config.ENABLE_ROUTING ? createCameras({ fetch, urls: CAMERA_URLS, files: CAMERA_FILES, now: Date.now, userAgent: USER_AGENT, log: (event) => logCameras(event) }) : null;
+// Every Australian suburb with its postcode, so suburb search answers at once. Without the file, suburbs come from the outside services only.
+const suburbs = config.ENABLE_ROUTING ? await loadSuburbs().catch(() => null) : null;
+const app = await buildServer({ config, store, storeNotices: notices, logger: true, webRoot, opalDistances, cameras, suburbs });
+if (config.ENABLE_ROUTING) app.log.info({ event: 'suburbs', loaded: suburbs?.size ?? 0 });
 logDistances = (event) => app.log.info(event);
+logCameras = (event) => app.log.info(event);
+void cameras?.load();
 const distancesLoaded = opalDistances?.load() ?? Promise.resolve(null);
 
 let worker: IngestionWorker | null = null;

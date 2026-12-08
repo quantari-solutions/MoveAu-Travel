@@ -1,19 +1,54 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { LngLatBounds, Marker, type ExpressionSpecification, type GeoJSONSource, type Map as MapLibreMap, type MapLayerMouseEvent } from 'maplibre-gl';
 import type { FeatureCollection } from 'geojson';
-import { api, ApiRequestError, type Place, type Route, type RouteIncident, type TravelMode } from '../api';
+import { api, ApiRequestError, type Place, type Route, type RouteCamera, type RouteIncident, type RoutePreference, type TravelMode } from '../api';
 import { Icon } from '../components';
 import { recordProblem } from '../diagnostics';
 import { age, dayTime, duration } from '../format';
-import { retryLocation, useLocation } from '../location';
-import { advance, announcement, announcer, arrivalTime, cumulative, incidentsAhead, shortDistance, snapToLine, spokenDistance, track, turnSymbol, type Announcer, type Progress, type Tracker } from '../nav';
+import { retryLocation, startLocation, useLocation } from '../location';
+import {
+  advance,
+  announcement,
+  announcer,
+  arrivalTime,
+  cameraName,
+  cameraRoadHere,
+  cameraWarnDistance,
+  cameraWords,
+  camerasAhead,
+  canRecheck,
+  closuresAhead,
+  cumulative,
+  incidentsAhead,
+  offerWords,
+  recheckDelay,
+  sameCourse,
+  shortDistance,
+  snapToLine,
+  spokenDistance,
+  track,
+  turnSymbol,
+  worthOffering,
+  type Announcer,
+  type Progress,
+  type Tracker,
+} from '../nav';
 import { onBack, tap } from '../native';
+import { kindLabel, SEARCH_DEBOUNCE_MS, searchPlaces } from '../places';
 import type { Settings } from '../settings';
 import { useSpeech } from '../voice';
 
 type Stage = 'search' | 'preview' | 'navigate';
 
 const MODE_KEY = 'moveau.travelMode.v1';
+const PREFERENCE_KEY = 'moveau.routePreference.v1';
+const PREFERENCES: Array<{ id: RoutePreference; label: string; hint: string }> = [
+  { id: 'fastest', label: 'Fastest', hint: 'Least time by the router\u2019s estimate' },
+  { id: 'shortest', label: 'Shortest', hint: 'Fewest kilometres' },
+];
+/** How long a camera card and a route offer stay on screen. */
+const CAMERA_CARD_MS = 8_000;
+const OFFER_MS = 30_000;
 const MODES: Array<{ id: TravelMode; label: string; icon: string }> = [
   { id: 'drive', label: 'Drive', icon: 'drive' },
   { id: 'walk', label: 'Walk', icon: 'walk' },
@@ -25,6 +60,26 @@ const LAYERS = ['route-alt', 'route-casing', 'route-main'];
 const NEAR_ROUTE = { drive: 150, walk: 60, cycle: 60 } as const;
 
 const minutes = (seconds: number) => duration(Math.max(1, Math.round(seconds / 60)));
+
+function readPreference(): RoutePreference {
+  try {
+    return localStorage.getItem(PREFERENCE_KEY) === 'shortest' ? 'shortest' : 'fastest';
+  } catch {
+    return 'fastest';
+  }
+}
+
+/** Which route is the quickest and which the shortest, for the labels on the route cards. */
+function routeLabels(routes: Route[]): Map<number, string[]> {
+  const labels = new Map<number, string[]>();
+  if (routes.length < 2) return labels;
+  const add = (index: number, label: string) => labels.set(index, [...(labels.get(index) ?? []), label]);
+  add(routes.reduce((best, item, index) => (item.durationSeconds < routes[best]!.durationSeconds ? index : best), 0), 'Fastest');
+  add(routes.reduce((best, item, index) => (item.distanceMetres < routes[best]!.distanceMetres ? index : best), 0), 'Shortest');
+  const fewest = routes.reduce((best, item, index) => (item.cameras.length < routes[best]!.cameras.length ? index : best), 0);
+  if (routes.some((item) => item.cameras.length !== routes[fewest]!.cameras.length)) add(fewest, routes[fewest]!.cameras.length ? 'Fewest cameras' : 'No cameras');
+  return labels;
+}
 
 function readMode(): TravelMode {
   try {
@@ -127,6 +182,7 @@ export function Directions({
   const [results, setResults] = useState<Place[] | null>(null);
   const [searchNote, setSearchNote] = useState<string | null>(null);
   const [mode, setMode] = useState<TravelMode>(readMode);
+  const [preference, setPreference] = useState<RoutePreference>(readPreference);
   const [routes, setRoutes] = useState<Route[] | null>(null);
   const [selected, setSelected] = useState(0);
   const [loading, setLoading] = useState(false);
@@ -137,6 +193,10 @@ export function Directions({
   const [voiceOn, setVoiceOn] = useState(settings.navVoice);
   const [paused, setPaused] = useState(false);
   const [rerouting, setRerouting] = useState(false);
+  /** The camera being warned about, shown for a few seconds. */
+  const [cameraCard, setCameraCard] = useState<{ item: RouteCamera; at: number } | null>(null);
+  /** A better route found while driving, waiting for the driver's choice. */
+  const [offer, setOffer] = useState<{ route: Route; saving: number; avoidsClosure: boolean; at: number } | null>(null);
   const speech = useSpeech(settings.voice);
   const voiceRef = useRef(voiceOn);
   voiceRef.current = voiceOn;
@@ -148,10 +208,21 @@ export function Directions({
   );
   const input = useRef<HTMLInputElement>(null);
   const panel = useRef<HTMLDivElement>(null);
-  const nav = useRef<{ tracker: Tracker; announcer: Announcer; lastReroute: number; heard: Set<string>; along: number[] } | null>(null);
+  const nav = useRef<{ tracker: Tracker; announcer: Announcer; lastReroute: number; heard: Set<string>; warned: Set<string>; along: number[]; cameras: RouteCamera[]; cameraRoads: Route['cameraRoads']; checking: boolean } | null>(null);
   const destinationMarker = useRef<Marker | null>(null);
   const origin = useRef<{ lng: number; lat: number } | null>(null);
   const route = routes?.[selected] ?? null;
+  // The latest values for the timers, which must not restart on every position.
+  const fixRef = useRef(fix);
+  fixRef.current = fix;
+  const progressRef = useRef(progress);
+  progressRef.current = progress;
+  const routeRef = useRef(route);
+  routeRef.current = route;
+  const offerRef = useRef(offer);
+  offerRef.current = offer;
+  const liveIncidentsRef = useRef(liveIncidents);
+  liveIncidentsRef.current = liveIncidents;
 
   // ── Search ────────────────────────────────────────────────────────────
   useEffect(() => {
@@ -168,25 +239,29 @@ export function Directions({
     }
     let cancelled = false;
     const timer = setTimeout(() => {
-      api
-        .places(q, fix)
+      searchPlaces(q, fix)
         .then((found) => {
           if (cancelled) return;
-          setResults(found.data);
-          setSearchNote(found.data.length ? null : 'No places found in Australia. Try a street address, suburb or the name of a place.');
+          setResults(found);
+          setSearchNote(found.length ? null : 'No places found in Australia. Try a street address, suburb or the name of a place.');
         })
         .catch((error: Error) => {
           if (cancelled) return;
           setResults([]);
           setSearchNote(error instanceof ApiRequestError && error.status === 0 ? 'Connecting to MoveAU… try again in a moment.' : "Place search isn't answering just now. Try again in a moment.");
         });
-    }, 300);
+    }, SEARCH_DEBOUNCE_MS);
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
     // The position only ranks results; a new fix does not repeat the search.
   }, [query]);
+
+  // Searching starts the phone's location if it is not already being followed, so the nearest places rank first.
+  useEffect(() => {
+    if (stage === 'search') void startLocation();
+  }, [stage]);
 
   const choose = (place: Place) => {
     tap();
@@ -207,7 +282,7 @@ export function Directions({
       setRouteNote(null);
       origin.current = begin;
       try {
-        const answer = await api.directions({ from: begin, to: end.location, mode: travel, alternatives: true });
+        const answer = await api.directions({ from: begin, to: end.location, mode: travel, alternatives: true, preference: travel === 'drive' ? preference : 'fastest' });
         setRoutes(answer.data.routes);
         setSelected(0);
       } catch (error) {
@@ -228,13 +303,21 @@ export function Directions({
         setLoading(false);
       }
     },
-    [],
+    [preference],
   );
   useEffect(() => {
     if (stage !== 'preview' || !to || !haveStart) return;
     void loadRoutes(start!, to, mode);
     // A new position does not reload the preview; the route starts where the traveller was when it was asked for.
   }, [stage, to, from, mode, haveStart, retry, loadRoutes]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(PREFERENCE_KEY, preference);
+    } catch {
+      // Remembered for this visit only.
+    }
+  }, [preference]);
 
   useEffect(() => {
     try {
@@ -308,8 +391,10 @@ export function Directions({
   const beginNavigation = () => {
     if (!route) return;
     tap();
-    nav.current = { tracker: track(route), announcer: announcer(), lastReroute: 0, heard: new Set(), along: cumulative(route.geometry) };
+    nav.current = { tracker: track(route), announcer: announcer(), lastReroute: 0, heard: new Set(), warned: new Set(), along: cumulative(route.geometry), cameras: route.cameras, cameraRoads: route.cameraRoads, checking: false };
     setLiveIncidents(route.incidents);
+    setCameraCard(null);
+    setOffer(null);
     setArrived(false);
     setPaused(false);
     setRoutes([route]);
@@ -324,6 +409,8 @@ export function Directions({
     speech.cancel();
     nav.current = null;
     setProgress(null);
+    setCameraCard(null);
+    setOffer(null);
     setStage('preview');
     onNavigating(false);
     if (map) map.easeTo({ padding: { top: 0, bottom: 0, left: 0, right: 0 }, pitch: 0, bearing: 0, duration: 500 });
@@ -339,21 +426,35 @@ export function Directions({
       setRerouting(true);
       say('Rerouting.');
       try {
-        const answer = await api.directions({ from: here, to: to.location, mode, alternatives: false });
+        const answer = await api.directions({ from: here, to: to.location, mode, alternatives: false, preference: mode === 'drive' ? preference : 'fastest' });
         const next = answer.data.routes[0];
         if (!next || !nav.current) return;
-        nav.current = { ...nav.current, tracker: track(next), announcer: announcer(), along: cumulative(next.geometry) };
-        setRoutes([next]);
-        setSelected(0);
-        setLiveIncidents(next.incidents);
+        follow(next);
       } catch (error) {
         if (!(error instanceof ApiRequestError && error.status === 0)) recordProblem('reroute', (error as Error).message, { report: true });
       } finally {
         setRerouting(false);
       }
     },
-    [to, mode, say],
+    [to, mode, preference, say],
   );
+
+  /** Guidance continues on a new route (after a reroute, or when the driver takes a better route). Cameras already warned about stay warned. */
+  const follow = (next: Route) => {
+    if (!nav.current) return;
+    nav.current = { ...nav.current, tracker: track(next), announcer: announcer(), along: cumulative(next.geometry), cameras: next.cameras, cameraRoads: next.cameraRoads };
+    setRoutes([next]);
+    setSelected(0);
+    setLiveIncidents(next.incidents);
+    setOffer(null);
+  };
+
+  const takeOffer = () => {
+    if (!offer) return;
+    tap();
+    say('Taking the new route.');
+    follow(offer.route);
+  };
 
   // Every new position moves the guidance on.
   useEffect(() => {
@@ -376,6 +477,17 @@ export function Directions({
         state.heard.add(item.incident.id);
         say(`${item.incident.isClosure ? 'Road closure' : item.incident.title} reported ahead, in ${spokenDistance(item.metresAlongRoute - now.snap.metresAlong)}.`);
         break;
+      }
+      // A speed or red-light camera is warned about once, 12 s ahead at the current speed (150–600 m). Cameras within 40 m of each other share one warning.
+      const warnAt = route.mode === 'drive' ? cameraWarnDistance(fix.speed) : null;
+      if (warnAt !== null) {
+        const ahead = camerasAhead(state.cameras, now.snap.metresAlong, warnAt).filter((item) => !state.warned.has(item.camera.id));
+        const first = ahead[0];
+        if (first) {
+          for (const item of ahead) if (item.metresAlongRoute - first.metresAlongRoute <= 40) state.warned.add(item.camera.id);
+          say(cameraWords(first, first.metresAlongRoute - now.snap.metresAlong));
+          setCameraCard({ item: first, at: Date.now() });
+        }
       }
     }
     if (map && !paused) {
@@ -421,6 +533,70 @@ export function Directions({
       clearInterval(timer);
     };
   }, [stage, route]);
+
+  // Every two minutes or so while driving, a fresh route from here is compared with the rest of this one. A route that
+  // saves 90 s or more, or that gets around a closure ahead, is offered; the driver chooses. Without live traffic speeds
+  // the estimates are the router's, so most checks find nothing new; a closure reported ahead is what changes them.
+  useEffect(() => {
+    if (stage !== 'navigate' || !route || route.mode !== 'drive' || !to || arrived) return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const check = async () => {
+      const state = nav.current;
+      const here = fixRef.current;
+      const now = progressRef.current;
+      if (!state || !here || !now || state.checking || offerRef.current || !canRecheck(now, here.accuracy)) return;
+      state.checking = true;
+      try {
+        const avoid = closuresAhead(liveIncidentsRef.current, now.snap.metresAlong);
+        const answer = await api.directions({ from: { lng: here.lng, lat: here.lat }, to: to.location, mode: 'drive', alternatives: true, preference, avoid });
+        if (cancelled || !nav.current) return;
+        const current = routeRef.current;
+        if (!current) return;
+        const closuresNow = closuresAhead(liveIncidentsRef.current, now.snap.metresAlong).length;
+        let best: { route: Route; saving: number; avoidsClosure: boolean } | null = null;
+        for (const candidate of answer.data.routes) {
+          if (sameCourse(current.geometry, state.along, candidate.geometry, state.tracker.segment)) continue;
+          const saving = now.secondsLeft - candidate.durationSeconds;
+          const avoidsClosure = closuresNow > 0 && candidate.incidents.filter((item) => item.incident.isClosure).length < closuresNow;
+          if (!avoidsClosure && !worthOffering(now.secondsLeft, candidate.durationSeconds)) continue;
+          if (!best || saving > best.saving) best = { route: candidate, saving, avoidsClosure };
+        }
+        if (best) {
+          setOffer({ ...best, at: Date.now() });
+          say(offerWords(best.saving, best.avoidsClosure));
+        }
+      } catch {
+        // Nothing to offer this time; the next check tries again.
+      } finally {
+        if (nav.current) nav.current.checking = false;
+      }
+    };
+    const schedule = () => {
+      timer = setTimeout(() => {
+        void check().finally(() => {
+          if (!cancelled) schedule();
+        });
+      }, recheckDelay());
+    };
+    schedule();
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [stage, route?.mode, to, arrived, preference, say]);
+
+  // Cards and offers leave the screen on their own.
+  useEffect(() => {
+    if (!cameraCard) return;
+    const timer = setTimeout(() => setCameraCard(null), CAMERA_CARD_MS);
+    return () => clearTimeout(timer);
+  }, [cameraCard]);
+  useEffect(() => {
+    if (!offer) return;
+    const timer = setTimeout(() => setOffer(null), OFFER_MS);
+    return () => clearTimeout(timer);
+  }, [offer]);
 
   // The screen stays on while navigating.
   useEffect(() => {
@@ -472,6 +648,7 @@ export function Directions({
     [stage, endNavigation, onClose, initialDestination],
   );
 
+  const labels = useMemo(() => routeLabels(routes ?? []), [routes]);
   const incidentsOnRoute = useMemo(() => (stage === 'navigate' ? liveIncidents : (route?.incidents ?? [])), [stage, liveIncidents, route]);
 
   // ── Views ─────────────────────────────────────────────────────────────
@@ -479,6 +656,7 @@ export function Directions({
     const next = progress?.next ?? route.steps[1] ?? null;
     const ahead = progress ? incidentsAhead(incidentsOnRoute, progress.snap.metresAlong, 5_000) : incidentsOnRoute.slice(0, 1);
     const secondsLeft = progress?.secondsLeft ?? route.durationSeconds;
+    const cameraRoad = progress ? cameraRoadHere(nav.current?.cameraRoads ?? route.cameraRoads, progress.snap.metresAlong) : null;
     return (
       <>
         <div className="nav-banner" role="status" aria-live="polite">
@@ -499,9 +677,40 @@ export function Directions({
               </div>
             </div>
           )}
+          {!arrived && cameraCard && progress ? (
+            <div className="nav-camera" role="alert">
+              <Icon name="camera" />
+              <span>
+                <strong>{cameraName(cameraCard.item.camera)}</strong> · {shortDistance(Math.max(0, cameraCard.item.metresAlongRoute - progress.snap.metresAlong))} ahead
+                {cameraCard.item.camera.schoolZone ? ' · school zone' : ''}
+              </span>
+            </div>
+          ) : null}
           {!arrived && ahead[0] && progress ? (
             <div className={`nav-incident${ahead[0].incident.isClosure ? ' closure' : ''}`}>
               <Icon name="alert" /> {ahead[0].incident.title} · {shortDistance(Math.max(0, ahead[0].metresAlongRoute - progress.snap.metresAlong))} ahead
+            </div>
+          ) : null}
+          {!arrived && !cameraCard && progress && cameraRoad ? (
+            <div className="nav-incident calm">
+              <Icon name="camera" /> Mobile speed cameras operate on {cameraRoad.street}
+            </div>
+          ) : null}
+          {offer && !arrived ? (
+            <div className="nav-offer" role="dialog" aria-label="A better route">
+              <div>
+                <strong>{offer.avoidsClosure ? 'Route around the closure' : 'Faster route'}</strong>
+                <span className="faint">
+                  {offer.saving >= 60 ? `Saves ${minutes(offer.saving)}` : offer.avoidsClosure ? 'Avoids the reported road closure' : 'A little quicker'} · {minutes(offer.route.durationSeconds)} · {shortDistance(offer.route.distanceMetres)}
+                  {offer.route.cameras.length ? ` · ${offer.route.cameras.length} camera${offer.route.cameras.length === 1 ? '' : 's'}` : ''}
+                </span>
+              </div>
+              <button type="button" className="btn-primary" onClick={takeOffer}>
+                Switch
+              </button>
+              <button type="button" className="btn-outline" onClick={() => { tap(); setOffer(null); }}>
+                Keep
+              </button>
             </div>
           ) : null}
           {locationStatus !== 'on' ? <div className="nav-incident calm">Waiting for your position…</div> : null}
@@ -584,8 +793,8 @@ export function Directions({
             <button key={`${place.name}|${place.location.lng},${place.location.lat}`} type="button" className="dir-result" onClick={() => choose(place)}>
               <span className="cell-icon"><Icon name="pin" /></span>
               <span>
-                <strong>{place.name}</strong>
-                <span className="faint">{place.address}</span>
+                <span className="place-line"><strong>{place.name}</strong>{place.address ? `, ${place.address}` : ''}</span>
+                <span className="faint">{kindLabel(place.kind)}</span>
               </span>
             </button>
           ))}
@@ -613,6 +822,15 @@ export function Directions({
           </button>
         ))}
       </div>
+      {mode === 'drive' ? (
+        <div className="segmented dir-modes dir-pref" role="radiogroup" aria-label="Which route first">
+          {PREFERENCES.map((item) => (
+            <button key={item.id} type="button" role="radio" aria-checked={preference === item.id} title={item.hint} onClick={() => { tap(); setPreference(item.id); }}>
+              {item.label}
+            </button>
+          ))}
+        </div>
+      ) : null}
       {!haveStart ? (
         <div className="notice calm" role="status">
           {locationStatus === 'denied' ? (
@@ -633,14 +851,19 @@ export function Directions({
             {routes.map((item, index) => {
               const road = via(item);
               const count = item.incidents.length;
+              const cameras = item.cameras.length;
               return (
                 <button key={index} type="button" role="option" aria-selected={index === selected} className="dir-route" onClick={() => { tap(); setSelected(index); }}>
                   <span className="dir-route-time">{minutes(item.durationSeconds)}</span>
                   <span className="dir-route-info">
                     {shortDistance(item.distanceMetres)}
                     {road ? ` · via ${road}` : ''}
+                    {labels.get(index)?.length ? <span className="dir-route-labels">{labels.get(index)!.join(' · ')}</span> : null}
                   </span>
-                  {count ? <span className="tag bad">{count} incident{count === 1 ? '' : 's'}</span> : <span className="tag good">No incidents</span>}
+                  <span className="dir-route-tags">
+                    {count ? <span className="tag bad">{count} incident{count === 1 ? '' : 's'}</span> : <span className="tag good">No incidents</span>}
+                    {mode === 'drive' && cameras ? <span className="tag camera">{cameras} camera{cameras === 1 ? '' : 's'}</span> : null}
+                  </span>
                 </button>
               );
             })}
@@ -652,7 +875,34 @@ export function Directions({
               ))}
             </div>
           ) : null}
-          <p className="faint dir-note">Times are estimates without live traffic. Incidents are live from the traffic authority. Route: © OpenStreetMap contributors.</p>
+          {route && mode === 'drive' && (route.cameras.length || route.cameraRoads.length) ? (
+            <div className="dir-cameras">
+              {route.cameras.slice(0, 5).map((item) => (
+                <div key={item.camera.id} className="dir-camera">
+                  <Icon name="camera" />
+                  <span>
+                    <strong>{cameraName(item.camera)}</strong>
+                    {item.camera.schoolZone ? <span className="tag camera">school zone</span> : null}
+                    <span className="faint">
+                      {item.camera.road}
+                      {item.camera.suburb ? `, ${item.camera.suburb}` : ''} · {shortDistance(item.metresAlongRoute)} along
+                    </span>
+                  </span>
+                </div>
+              ))}
+              {route.cameras.length > 5 ? <p className="faint dir-note">And {route.cameras.length - 5} more. You will be warned before each one.</p> : null}
+              {route.cameraRoads.length ? (
+                <p className="faint dir-note">
+                  Mobile speed cameras operate on {route.cameraRoads.slice(0, 3).map((road) => road.street).join(', ')}
+                  {route.cameraRoads.length > 3 ? ` and ${route.cameraRoads.length - 3} more road${route.cameraRoads.length - 3 === 1 ? '' : 's'}` : ''} (TfNSW list; not a live sighting).
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+          <p className="faint dir-note">
+            Times are the router\u2019s estimates without live traffic. Incidents are live from the traffic authority. While you drive, MoveAU checks for a better route every two minutes and warns before each camera on TfNSW\u2019s list. Police
+            sightings aren\u2019t available: Waze and Google don\u2019t share theirs. Route: © OpenStreetMap contributors.
+          </p>
           {from ? (
             <button type="button" className="btn-outline dir-start" onClick={() => setFrom(null)}>
               Guidance starts from where you are: use your location

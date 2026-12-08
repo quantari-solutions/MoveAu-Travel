@@ -159,8 +159,8 @@ export function placesFromStopFinder(body: unknown, limit = 10): Place[] {
     const classes = arr(item.productClasses).map(num).filter((value): value is number => value !== null);
     const known = KIND_OF_TYPE[type] ?? { kind: 'place', label: 'Place' };
     const kind = type === 'stop' && classes.length && !classes.some((value) => STATION_CLASSES.has(value)) ? 'stop' : known.kind;
-    const label = kind === 'station' ? 'Station' : kind === 'stop' ? 'Stop' : known.label;
-    const address = [label, area && area !== name ? `${area}, NSW` : 'NSW'].join(' · ');
+    // "Rouse Hill, NSW" (the server adds the postcode when it knows it); a suburb's own address is just "NSW".
+    const address = area && area !== name ? `${area}, NSW` : 'NSW';
     const key = `${name.toLowerCase()}|${kind}`;
     if (seen.has(key)) continue;
     seen.add(key);
