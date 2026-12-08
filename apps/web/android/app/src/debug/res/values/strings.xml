@@ -1,0 +1,6 @@
+<?xml version='1.0' encoding='utf-8'?>
+<!-- Names for the Android test build, which installs next to the real app. -->
+<resources>
+    <string name="app_name">MoveAU Test</string>
+    <string name="title_activity_main">MoveAU Test</string>
+</resources>

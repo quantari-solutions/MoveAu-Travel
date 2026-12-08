@@ -13,8 +13,9 @@ android {
     defaultConfig {
         applicationId "dev.moveau.integration"
         minSdkVersion rootProject.ext.minSdkVersion
-        versionCode 2
-        versionName "0.2.0"
+        // The Android test build sets these from its build number (.github/workflows/android-apk.yml).
+        versionCode((project.findProperty('moveauVersionCode') ?: '2') as Integer)
+        versionName((project.findProperty('moveauVersionName') ?: '0.2.0') as String)
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -23,6 +24,12 @@ android {
         }
     }
     buildTypes {
+        // The test build has its own ID and name ("MoveAU Test", src/debug/res), so it
+        // installs next to the 0.1.0 app, whose signing key is kept for real releases.
+        debug {
+            applicationIdSuffix ".test"
+            versionNameSuffix "-test"
+        }
         release {
             minifyEnabled true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'

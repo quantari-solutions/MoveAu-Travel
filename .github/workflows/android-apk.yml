@@ -1,0 +1,131 @@
+name: Android test APK
+
+# Builds an Android test app (APK) and publishes it on the "android-test"
+# pre-release, so it can be downloaded and installed on a phone directly.
+# See docs/mobile/ANDROID-TEST.md.
+#
+# It is a debug build with its own ID, dev.moveau.integration.test, shown as
+# "MoveAU Test". It installs next to the 0.1.0 app instead of replacing it,
+# because that app's signing key stays on the original PC and is kept for real
+# releases. Like the iPhone test builds, it gets its data from the MoveAU test
+# server on Render: live where a provider is connected, demonstration data
+# labelled DEMO otherwise.
+
+on:
+  push:
+    branches: [main, claude/zen-hopper-ijicfx]
+    paths:
+      - 'apps/web/**'
+      - 'packages/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/android-apk.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write # to publish the APK as a file of the "android-test" release
+
+concurrency:
+  group: android-apk
+  cancel-in-progress: false
+
+env:
+  MOVEAU_API_BASE: https://moveau-api.onrender.com/api/v1
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      RELEASE_TAG: android-test
+      APK: MoveAU-Test.apk
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24 # the Capacitor command-line tool needs Node 24
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - run: npm ci
+
+      - name: Version
+        run: |
+          base=$(node -p "require('./apps/web/package.json').version.split('.').slice(0, 2).join('.')")
+          echo "VERSION=$base.$GITHUB_RUN_NUMBER" >> "$GITHUB_ENV"
+          echo "BUILD=$GITHUB_RUN_NUMBER" >> "$GITHUB_ENV"
+
+      # Android installs an update only if it is signed with the same key as the
+      # installed app. The test key is kept in GitHub's cache (never in the
+      # repository) so each build can update the last one. GitHub drops a cache
+      # that goes unused for 7 days; the next build then makes a new key, and the
+      # test app has to be uninstalled once before installing it.
+      - name: Restore the test signing key
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: moveau-android-test-key-v1
+
+      - name: Make a test signing key if there is none
+        run: |
+          if [ ! -f ~/.android/debug.keystore ]; then
+            mkdir -p ~/.android
+            keytool -genkeypair -keystore ~/.android/debug.keystore -storepass android -keypass android \
+              -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=MoveAU Test, O=Quantari Solutions, C=AU"
+            echo "Made a new test signing key: uninstall MoveAU Test once before installing this build." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          keytool -list -keystore ~/.android/debug.keystore -storepass android -alias androiddebugkey | grep -i "fingerprint" || true
+
+      - name: Build the web layer and copy it into the Android project
+        working-directory: apps/web
+        env:
+          VITE_API_BASE: ${{ env.MOVEAU_API_BASE }}
+        run: |
+          npm run build:app
+          npx cap sync android
+
+      - name: Build the APK
+        working-directory: apps/web/android
+        run: ./gradlew --no-daemon assembleDebug -PmoveauVersionCode="$BUILD" -PmoveauVersionName="$VERSION"
+
+      - name: Check the APK
+        run: |
+          apk=apps/web/android/app/build/outputs/apk/debug/app-debug.apk
+          test -f "$apk"
+          cp "$apk" "$APK"
+          aapt=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
+          "$aapt" dump badging "$APK" | grep -E "^package:|^application-label:|uses-permission" | tee -a "$GITHUB_STEP_SUMMARY"
+          unzip -p "$APK" 'assets/public/assets/*.js' | grep -q "moveau-api.onrender.com" && echo "Uses the MoveAU test server." | tee -a "$GITHUB_STEP_SUMMARY"
+          sha256sum "$APK" | tee -a "$GITHUB_STEP_SUMMARY"
+          ls -l "$APK"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MoveAU-Test-${{ env.VERSION }}
+          path: ${{ env.APK }}
+          retention-days: 30
+
+      - name: Publish on the android-test release
+        run: |
+          subject=$(git log -1 --format=%s)
+          cat > "$RUNNER_TEMP/notes.md" <<EOF
+          **MoveAU Test $VERSION** (Android), build $BUILD from commit ${GITHUB_SHA::7} on ${GITHUB_REF_NAME}: $subject
+
+          Download **$APK** below on the phone and open it. It installs as "MoveAU Test", next to any other MoveAU app. Android asks once to allow installs from the browser or Files app.
+
+          It gets live parking, fuel, traffic and transport data from the MoveAU test server where a provider is connected. Everything else is demonstration data, labelled DEMO in the app. It is a test build, so don't rely on it for travel decisions. See docs/mobile/ANDROID-TEST.md.
+          EOF
+          if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release create "$RELEASE_TAG" --prerelease --target "$GITHUB_SHA" --title "MoveAU Test for Android" --notes-file "$RUNNER_TEMP/notes.md"
+          fi
+          gh release upload "$RELEASE_TAG" "$APK" --clobber
+          gh release edit "$RELEASE_TAG" --notes-file "$RUNNER_TEMP/notes.md"
+          echo "Download: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG/$APK" | tee -a "$GITHUB_STEP_SUMMARY"
