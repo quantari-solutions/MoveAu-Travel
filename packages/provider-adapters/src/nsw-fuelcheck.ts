@@ -51,7 +51,7 @@ export function parseFuelcheckTime(value: unknown): number | null {
   }
 }
 
-export function normaliseFuelcheck(document: unknown, fetchedAt: number): FuelSnapshot & { rejected: number; rejectedShapes: string[] } {
+export function normaliseFuelcheck(document: unknown, fetchedAt: number): FuelSnapshot & { rejected: number; rejectedShapes: string[]; skipped: string[] } {
   const root = obj(document);
   if (!root || !Array.isArray(root.prices)) throw new Error('Unexpected FuelCheck schema.');
   const ingestedAt = new Date(fetchedAt).toISOString();
@@ -85,6 +85,10 @@ export function normaliseFuelcheck(document: unknown, fetchedAt: number): FuelSn
     });
   }
   const prices: FuelPrice[] = [];
+  // Why prices were left out, counted: fuel types MoveAU doesn't show, prices out of range, unknown stations.
+  const otherFuels = new Map<string, number>();
+  let badPrices = 0;
+  let unknownStations = 0;
   for (const raw of root.prices) {
     const price = obj(raw);
     const code = idOf(price?.stationcode, 30);
@@ -93,7 +97,13 @@ export function normaliseFuelcheck(document: unknown, fetchedAt: number): FuelSn
     const normalised = value === null ? null : normaliseFuelPrice(value, 'cents_per_litre');
     const reportedAt = parseFuelcheckTime(price?.lastupdated);
     if (!code || !fuelType || !normalised?.ok || !stations.has(code)) {
-      if (rejectedShapes.length < 2 && !rejectedShapes.some((shape) => shape.startsWith('price'))) {
+      const sentType = text(price?.fueltype, 10);
+      if (code && sentType && !fuelType) otherFuels.set(sentType, (otherFuels.get(sentType) ?? 0) + 1);
+      else if (code && fuelType && !normalised?.ok) badPrices++;
+      else if (code && !stations.has(code)) unknownStations++;
+      // The shape is reported only when the record itself is not understood (no station code, fuel type or number).
+      const unreadable = !code || !sentType || value === null;
+      if (unreadable && rejectedShapes.length < 2 && !rejectedShapes.some((shape) => shape.startsWith('price'))) {
         rejectedShapes.push(`price ${shapeOf(raw)}${code && !stations.has(code) ? ' (its station is not in the load)' : ''}`);
       }
       rejected++;
@@ -105,7 +115,12 @@ export function normaliseFuelcheck(document: unknown, fetchedAt: number): FuelSn
       state: classifyFuelPrice(reportedAt, fetchedAt), source: baseSource(reportedAt),
     });
   }
-  return { stations: [...stations.values()], prices, rejected, rejectedShapes };
+  const skipped = [
+    otherFuels.size ? `Fuel types MoveAU doesn't show: ${[...otherFuels].sort((a, b) => b[1] - a[1]).map(([type, n]) => `${type} ${n}`).join(', ')}.` : null,
+    badPrices ? `${badPrices} prices outside the believable range.` : null,
+    unknownStations ? `${unknownStations} prices for stations not in the load.` : null,
+  ].filter((line): line is string => line !== null);
+  return { stations: [...stations.values()], prices, rejected, rejectedShapes, skipped };
 }
 
 function fuelcheckTimestamp(now: number): string {
@@ -165,7 +180,7 @@ export function createFuelcheckAdapter(): ProviderAdapter {
         });
         const result = normaliseFuelcheck(document, context.now());
         if (full) lastFullLoadDay = today;
-        return { ok: true, data: { stations: result.stations, prices: result.prices }, fetchedAt: now, rejected: result.rejected, notes: [full ? 'Full price load.' : 'Incremental "new prices" load.', ...result.rejectedShapes.map((shape) => `Did not parse: ${shape}`)] };
+        return { ok: true, data: { stations: result.stations, prices: result.prices }, fetchedAt: now, rejected: result.rejected, notes: [full ? 'Full price load.' : 'Incremental "new prices" load.', ...result.skipped, ...result.rejectedShapes.map((shape) => `Did not parse: ${shape}`)] };
       } catch (error) {
         if (error instanceof ProviderHttpError && error.status === 401) token = null;
         const retry = error instanceof ProviderHttpError ? error.retryAfterMs ?? 5 * 60_000 : 5 * 60_000;

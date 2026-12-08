@@ -200,6 +200,7 @@ describe('NSW FuelCheck normaliser', () => {
     expect(result.prices).toHaveLength(1);
     expect(result.prices[0]).toMatchObject({ fuelType: 'U91', centsPerLitre: 189.9, state: 'REPORTED' });
     expect(result.rejected).toBe(3);
+    expect(result.skipped).toEqual(["Fuel types MoveAU doesn't show: XYZ 1.", '1 prices outside the believable range.', '1 prices for stations not in the load.']);
   });
   it('accepts station codes sent as numbers', () => {
     const result = normaliseFuelcheck({
