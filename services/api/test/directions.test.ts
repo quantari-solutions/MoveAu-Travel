@@ -6,6 +6,7 @@ import { MemoryStore } from '@moveau/database';
 import { buildServer } from '../src/index';
 import type { Cameras } from '../src/cameras';
 import { SuburbIndex } from '../src/suburbs';
+import { mergePlaces, withPostcode } from '../src/routes/directions';
 import { decodePolyline, incidentsAlong, metresBetween, nearestOnLine, placesFromPhoton, routeFromTrip, valhallaRequest } from '../src/routing';
 
 const NOW = Date.parse('2026-12-07T22:00:00.000Z');
@@ -293,6 +294,15 @@ describe('directions and place search endpoints', () => {
     const byCode = await app.inject({ method: 'GET', url: '/api/v1/places/search?q=2150' });
     expect(byCode.json().data[0]).toMatchObject({ name: 'Parramatta', address: 'NSW 2150' });
   }, 10_000);
+
+  it('shows a suburb once however many sources name it, and writes ACT places as ACT', () => {
+    const table = { name: 'Schofields', address: 'NSW 2762', location: { lng: 150.8801, lat: -33.7006 }, kind: 'suburb' };
+    const photon = { name: 'Schofields', address: 'Sydney NSW 2762', location: { lng: 150.8712, lat: -33.6972 }, kind: 'suburb' };
+    const street = { name: 'Schofields', address: 'Rouse Hill NSW', location: { lng: 150.88, lat: -33.7 }, kind: 'street' };
+    expect(mergePlaces([table], [photon, street]).map((p) => p.kind)).toEqual(['suburb', 'street']);
+    const index = new SuburbIndex([{ name: 'Nicholls', state: 'ACT', postcode: '2913', location: { lng: 149.097, lat: -35.193 } }]);
+    expect(withPostcode({ name: 'Schow Pl', address: 'Nicholls (ACT), NSW', location: { lng: 149.097, lat: -35.193 }, kind: 'street' }, index).address).toBe('Nicholls ACT 2913');
+  });
 
   it('adds postcodes to Transport for NSW places and shows the TfNSW suburb only once', async () => {
     answer = (url) =>

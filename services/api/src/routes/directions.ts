@@ -51,17 +51,23 @@ export function withPostcode(place: Place, suburbs: SuburbIndex | null | undefin
     const found = suburbs.find(place.name, 'NSW', place.location);
     return found ? { ...place, address: `NSW ${found.postcode}` } : place;
   }
-  const match = /^(.*), NSW$/.exec(place.address);
+  const match = /^(.*?)(?: \((ACT)\))?, NSW$/.exec(place.address);
   if (!match) return place;
-  const found = suburbs.find(match[1]!, 'NSW', place.location);
-  return { ...place, address: found ? `${match[1]} NSW ${found.postcode}` : `${match[1]} NSW` };
+  // TfNSW writes Canberra's suburbs as "Nicholls (ACT)".
+  const state = match[2] ?? 'NSW';
+  const found = suburbs.find(match[1]!, state, place.location);
+  return { ...place, address: found ? `${match[1]} ${state} ${found.postcode}` : `${match[1]} ${state}` };
 }
 
-/** Merges two result lists, the first one's places first, skipping a later place with the same name within 300 m. */
+/** Merges two result lists, the first one's places first, skipping a later place with the same name within 300 m (a suburb of the same name within 10 km: each source puts its centre somewhere else). */
 export function mergePlaces(first: Place[], second: Place[], limit = 10): Place[] {
   const merged = [...first];
   for (const place of second) {
-    const duplicate = merged.some((other) => other.name.toLowerCase() === place.name.toLowerCase() && Math.abs(other.location.lat - place.location.lat) < 0.003 && Math.abs(other.location.lng - place.location.lng) < 0.003);
+    const duplicate = merged.some((other) => {
+      if (other.name.toLowerCase() !== place.name.toLowerCase()) return false;
+      const reach = other.kind === 'suburb' && place.kind === 'suburb' ? 0.1 : 0.003;
+      return Math.abs(other.location.lat - place.location.lat) < reach && Math.abs(other.location.lng - place.location.lng) < reach;
+    });
     if (!duplicate) merged.push(place);
   }
   return merged.slice(0, limit);
