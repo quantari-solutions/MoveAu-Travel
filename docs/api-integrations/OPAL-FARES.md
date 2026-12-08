@@ -20,7 +20,7 @@ TfNSW publishes, for developers, everything its fare engine uses: the fare value
 | When these fares started | 14 July 2025; no change since | IPART fact sheet "Opal fares from 14 July 2025", and the same figures on transportnsw.info today |
 | Distance: metro and train | The shortest track distance between the two stations | [How Opal fares work](https://transportnsw.info/tickets-fares/fares/how-opal-fares-work); the table is in TfNSW's [Opal Fares dataset](https://opendata.transport.nsw.gov.au/dataset/opal-fares) |
 | Distance: bus, light rail, ferry | The straight line between tap on and tap off | IPART determination 2025–2028; TfNSW Opal Fares business rules v1.5 |
-| Peak | Monday to Thursday, not public holidays: 6:30–10am and 3–7pm, for metro, train, bus and light rail. Intercity trains: 6–10am and 3–7pm; "morning peak travel times can vary for some Intercity stations, depending on where you tap on." | [Opal peak and off-peak fares](https://transportnsw.info/tickets-fares/fares/opal-peak-off-peak-fares) (the Intercity section read with TinyFish, 8 Dec 2026) |
+| Peak | Monday to Thursday, not public holidays: 6:30–10am and 3–7pm, for metro, train, bus and light rail. At stations only Intercity trains serve, the morning peak starts at 6am. The tap-on station decides. | [Opal peak and off-peak fares](https://transportnsw.info/tickets-fares/fares/opal-peak-off-peak-fares), and each station's page, for example [Cowan](https://transportnsw.info/stop?q=10101132) (read with TinyFish, 8 Dec 2026) |
 | Transfers | The same mode within 60 minutes of the last tap off is one journey with one fare. Switching modes within 60 minutes takes $2 off the adult fare. Metro, Sydney Trains and Intercity count as one mode. | [Opal benefits](https://transportnsw.info/tickets-fares/fares/opal-benefits) |
 | Caps | $19.30 a day Monday to Thursday; $9.65 Friday to Sunday and public holidays; $50 a week. The Opal day starts at 4am. | Adult Opal fares page; NSW Government release of 12 April 2026 |
 | Sydney Airport station access fee | $18.61 adult per trip to or from Domestic or International Airport station. Between Airport Link stations it is a flat fee instead: $12.74 between an airport station and Green Square, $10.34 between an airport station and Mascot, $5.20 between the Domestic and International stations (each plus the train fare). It is outside the caps, with a separate $37.75 weekly cap. The 60-minute transfer doesn't apply at the airport stations. | [Getting to and from Sydney Airport](https://transportnsw.info/travel-info/airport-travel/getting-to-from-sydney-airport) (read with TinyFish, 8 Dec 2026) |
@@ -30,15 +30,26 @@ TfNSW publishes, for developers, everything its fare engine uses: the fare value
 
 The exact train and Metro distances are in TfNSW's "Open Data Opal Distance Tables and Opal Fare Values" spreadsheet (Opal Fares dataset, CC BY 4.0, version of 17 June 2026). It holds one row and one column per station, keyed by station number (TSN). MoveAU reads only the rail track distance grid.
 
-**The Open Data Hub asks for a login to download it.** On 8 Dec 2026 the server's download got HTTP 403 and a login page (Render log `opal-distances … failure: login_required`). So the server reads a copy kept at `services/api/data/opal-distance-tables.xlsx` first. It downloads from `OPAL_DISTANCES_URL` only when there is no copy, and tries again every 6 hours. `services/api/data/README.md` says how to get the file with a free Open Data Hub account. **No copy is committed yet.**
+**The Open Data Hub asks for a login to download it.** TinyFish found the file's address (`…/resource/08722006-fcc6-4398-9549-b16f9529090f/download/open-data-opal-distance-tables-2026-06.xlsx`, 1.1 MiB, updated 17 June 2026), and the data.nsw.gov.au and data.gov.au listings link to that same address. MoveAU does not try to get around the login. On 8 Dec 2026 the server's download got HTTP 403 and a login page (Render log `opal-distances … failure: login_required`). So the server reads a copy kept at `services/api/data/opal-distance-tables.xlsx` first. It downloads from `OPAL_DISTANCES_URL` only when there is no copy, and tries again every 6 hours. `services/api/data/README.md` says how to get the file with a free Open Data Hub account. **No copy is committed yet.**
 
 The live check showed that the Trip Planner names each station by that same 6-digit number: a platform's parent stop. So the copy will match by number, with the station name as a fallback.
 
 Until the copy is there, a train fare uses the length of the line the planner's route follows. The shortest track can't be longer than that, or shorter than the straight line. If those limits fall in different fare bands, the fare is shown as a range, for example **$5.38–$6.20**. The trip's explanation says which method was used.
 
+## Where the morning peak starts at 6am
+
+TfNSW's peak page says morning peak "can vary for some Intercity stations, depending on where you tap on", and sends you to each station's page. Each station page prints its own peak times. TinyFish read them on 8 December 2026:
+
+| Morning peak | Stations checked |
+|---|---|
+| 6.30am–10am | Berowra, Emu Plains, Waterfall, Macarthur (the ends of the Sydney Trains network), Mount Kuring-gai, Heathcote, Engadine, Gordon, Mortdale |
+| 6am–10am | Cowan, Hawkesbury River, Gosford, Tuggerah, Newcastle Interchange, Lapstone, Katoomba, Bathurst, Helensburgh, Otford, Wollongong, Menangle Park, Menangle, Picton |
+
+So the line falls exactly where Sydney Trains ends: past Berowra, Emu Plains, Waterfall and Macarthur the morning peak starts at 6am. `earlyMorningPeak()` in `opal-fares.ts` draws that line by location, and a test checks it against these stations. The afternoon peak is 3pm–7pm everywhere. The tap-on station decides, not the train: an Intercity train boarded at Hornsby is off-peak until 6:30am.
+
 ## What MoveAU won't guess
 
-- **Ranges, not guesses.** The fare is a range when MoveAU can't be sure of the band (no track table, or within 200 m of a band's edge for bus, light rail and ferry) or of peak. A departure within 10 minutes after the start or end of a peak counts as unsure, because you tap on before the service leaves. An Intercity morning between 6am and 10am counts as unsure too, because TfNSW's per-station Intercity morning peaks are not on a public page MoveAU can read. Totals use the higher figure, and the trip shows both.
+- **Ranges, not guesses.** The fare is a range when MoveAU can't be sure of the band (no track table, or within 200 m of a band's edge for bus, light rail and ferry) or of peak. A departure within 10 minutes after the start or end of a peak counts as unsure, because you tap on before the service leaves. A train trip starting between 6am and 6:30am counts as unsure only when MoveAU doesn't know where the tap-on station is. Totals use the higher figure, and the trip shows both.
 - **Unknown, never free.** The fare is unknown, with the reason, when part of the trip is:
   - a NSW TrainLink coach or regional train;
   - a private ferry (OpalPay fares differ);

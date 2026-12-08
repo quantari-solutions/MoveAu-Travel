@@ -19,10 +19,11 @@ import type { LngLat } from '@moveau/shared-types';
  *   on and tap off (transportnsw.info "How Opal fares work"; IPART
  *   determination 2025–2028).
  * - Peak: Monday to Thursday except public holidays, 6:30–10am and 3–7pm,
- *   for metro, train, bus and light rail; 30% off at other times. Intercity
- *   trains: 6–10am and 3–7pm, but "morning peak travel times can vary for
- *   some Intercity stations", so MoveAU shows both fares on Intercity
- *   mornings.
+ *   for metro, train, bus and light rail; 30% off at other times. The
+ *   morning peak starts at 6am instead at stations only Intercity trains
+ *   serve, past Berowra, Emu Plains, Waterfall and Macarthur: each station's
+ *   page on transportnsw.info prints its peak times, and the tap-on station
+ *   decides (read with TinyFish on 8 December 2026).
  * - Transfers: the same mode within 60 minutes of the last tap off is one
  *   journey with one fare; switching modes within 60 minutes takes $2 off
  *   (transportnsw.info "Opal benefits").
@@ -116,8 +117,6 @@ export interface FareLeg {
   /** Null for a leg Opal doesn't price: the reason is in `notOpal`. */
   mode: FareMode | null;
   notOpal: string | null;
-  /** A NSW TrainLink Intercity train: its morning peak depends on the station. */
-  intercity: boolean;
   /** Newcastle's Stockton ferry. */
   stockton: boolean;
   startAt: number;
@@ -172,25 +171,57 @@ function peakDay(date: string, weekday: number): boolean | null {
   return !PUBLIC_HOLIDAYS.has(date);
 }
 
-const inPeakWindow = (minutes: number) => (minutes >= 390 && minutes < 600) || (minutes >= 900 && minutes < 1140);
+/** The morning peak starts at 6:30am, or 6am at stations only Intercity trains serve. Minutes after midnight. */
+export const MORNING_PEAK_START = 390;
+export const EARLY_MORNING_PEAK_START = 360;
+const inPeakWindow = (minutes: number, morningStart: number) => (minutes >= morningStart && minutes < 600) || (minutes >= 900 && minutes < 1140);
+
+/**
+ * Whether a train station is one only Intercity trains serve, where the
+ * morning peak starts at 6am: past Berowra, Emu Plains, Waterfall and
+ * Macarthur, the ends of the Sydney Trains network. Checked against the
+ * station pages on transportnsw.info on 8 December 2026: Berowra, Emu Plains,
+ * Waterfall and Macarthur say 6.30am; Cowan, Hawkesbury River, Gosford,
+ * Tuggerah, Newcastle Interchange, Lapstone, Katoomba, Bathurst, Helensburgh,
+ * Otford, Wollongong, Menangle Park, Menangle and Picton say 6am.
+ */
+export function earlyMorningPeak({ lat, lng }: LngLat): boolean {
+  return (
+    (lat > -33.61 && lng > 151.0) || // Central Coast, Newcastle and the Hunter: past Berowra
+    lng < 150.65 || // the Blue Mountains and west: past Emu Plains
+    lat < -34.15 || // the South Coast and Southern Highlands: past Waterfall
+    (lat < -34.085 && lng < 150.78) // Menangle Park onward: past Macarthur
+  );
+}
 
 /**
  * Whether a tap on just before `departAt` is at peak: true, false, or null when
  * it could be either. You tap on a few minutes before the service leaves, so a
  * departure just after the start or end of a peak could be charged either way.
+ * `morningStart` is null when the station's morning peak start isn't known.
  */
-export function peakAt(departAt: number, intercity: boolean): boolean | null {
+export function peakAt(departAt: number, morningStart: number | null = MORNING_PEAK_START): boolean | null {
+  const starts = morningStart === null ? [EARLY_MORNING_PEAK_START, MORNING_PEAK_START] : [morningStart];
   const answers = new Set<boolean | null>();
   for (const before of [0, 10]) {
     const at = sydney(departAt - before * 60_000);
     const day = peakDay(at.date, at.weekday);
-    if (day === false) answers.add(false);
-    // Intercity mornings: 6–10am, but later or shorter at some stations, so either fare.
-    else if (intercity && at.minutes >= 360 && at.minutes < 600) answers.add(null);
-    else if (day === null) answers.add(inPeakWindow(at.minutes) ? null : false);
-    else answers.add(inPeakWindow(at.minutes));
+    if (day === false) {
+      answers.add(false);
+      continue;
+    }
+    const inPeak = new Set(starts.map((start) => inPeakWindow(at.minutes, start)));
+    const value = inPeak.size === 1 ? [...inPeak][0]! : null;
+    answers.add(day === null && value !== false ? null : value);
   }
   return answers.size === 1 ? [...answers][0]! : null;
+}
+
+/** When the morning peak starts for a journey's tap on. */
+function morningStartFor(mode: FareMode, tapOn: FareStop): number | null {
+  if (mode !== 'rail') return MORNING_PEAK_START;
+  if (!tapOn.location) return null;
+  return earlyMorningPeak(tapOn.location) ? EARLY_MORNING_PEAK_START : MORNING_PEAK_START;
 }
 
 /** The Opal day (from 4am) a moment falls in, and whether its cap is the lower Friday-to-Sunday one. */
@@ -270,7 +301,7 @@ interface Priced {
 function priceGroup(group: Group, rail: RailDistances | null): Priced | { unknown: string } {
   const first = group.legs[0]!;
   const last = group.legs[group.legs.length - 1]!;
-  const peak = group.mode === 'ferry' && !first.stockton ? false : peakAt(first.startAt, group.legs.some((leg) => leg.intercity));
+  const peak = group.mode === 'ferry' && !first.stockton ? false : peakAt(first.startAt, morningStartFor(group.mode, first.from));
   const when = peak === null ? 'peak or off-peak' : peak ? 'peak' : 'off-peak';
 
   if (group.mode === 'rail') {
@@ -384,28 +415,27 @@ export function opalModeOf(input: {
   operator: string | null;
   from: FareStop;
   to: FareStop;
-}): { mode: FareMode | null; notOpal: string | null; intercity: boolean; stockton: boolean } {
+}): { mode: FareMode | null; notOpal: string | null; stockton: boolean } {
   const { productClass, productName, line, operator, from, to } = input;
-  const no = (why: string) => ({ mode: null, notOpal: why, intercity: false, stockton: false });
+  const no = (why: string) => ({ mode: null, notOpal: why, stockton: false });
   if (productName && /replacement|temporary/i.test(productName)) return no('Replacement buses are charged as the train trip they replace, which MoveAU cannot price yet.');
   switch (productClass) {
     case 1:
     case 2: {
       if (![from, to].every((stop) => !stop.location || inside(stop.location, OPAL_RAIL_AREA))) return no('This train runs outside the Opal network, so it is booked and priced separately.');
-      const intercity = productClass === 1 && (/\b(CCN|BMT|SCO|SHL|HUN)\b/i.test(line ?? '') || /trainlink|nsw trains/i.test(operator ?? ''));
-      return { mode: 'rail', notOpal: null, intercity, stockton: false };
+      return { mode: 'rail', notOpal: null, stockton: false };
     }
     case 4:
-      return { mode: 'light_rail', notOpal: null, intercity: false, stockton: false };
+      return { mode: 'light_rail', notOpal: null, stockton: false };
     case 5:
     case 11:
       if (![from, to].every((stop) => OPAL_BUS_AREAS.some((area) => inside(stop.location, area)))) return no('This bus is outside the Opal area, so its fare is unknown.');
-      return { mode: 'bus', notOpal: null, intercity: false, stockton: false };
+      return { mode: 'bus', notOpal: null, stockton: false };
     case 9: {
       const stockton = [from, to].every((stop) => stop.location !== null && stop.location.lat > -33.2);
-      if (stockton) return { mode: 'ferry', notOpal: null, intercity: false, stockton: true };
+      if (stockton) return { mode: 'ferry', notOpal: null, stockton: true };
       // Sydney Ferries run the F lines; private ferries charge their own (OpalPay) fares.
-      if (/^F\d+$/i.test(line ?? '') || /sydney ferries/i.test(operator ?? '')) return { mode: 'ferry', notOpal: null, intercity: false, stockton: false };
+      if (/^F\d+$/i.test(line ?? '') || /sydney ferries/i.test(operator ?? '')) return { mode: 'ferry', notOpal: null, stockton: false };
       return no('This ferry sets its own fares, so the fare is unknown.');
     }
     case 7:

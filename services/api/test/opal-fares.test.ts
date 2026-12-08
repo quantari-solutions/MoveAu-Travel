@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { airportFeeFor, estimateOpalFare, opalModeOf, peakAt, type FareLeg, type FareMode, type FareStop, type RailDistances } from '../src/opal-fares';
+import { airportFeeFor, earlyMorningPeak, EARLY_MORNING_PEAK_START, estimateOpalFare, opalModeOf, peakAt, type FareLeg, type FareMode, type FareStop, type RailDistances } from '../src/opal-fares';
 
 const stop = (name: string, lat: number | null, lng: number | null, ids: string[] = []): FareStop => ({ ids, name, location: lat === null || lng === null ? null : { lat, lng } });
 const CENTRAL = stop('Central Station', -33.8832, 151.2063, ['2000334', '200060']);
@@ -18,7 +18,7 @@ const FRIDAY_8AM = Date.parse('2026-12-10T21:00:00Z');
 const LABOUR_DAY_8AM = Date.parse('2026-10-04T21:00:00Z');
 
 const leg = (mode: FareMode, from: FareStop, to: FareStop, startAt: number, minutes: number, extra: Partial<FareLeg> = {}): FareLeg => ({
-  mode, notOpal: null, intercity: false, stockton: false, startAt, endAt: startAt + minutes * MINUTE, from, to, pathKm: null, ...extra,
+  mode, notOpal: null, stockton: false, startAt, endAt: startAt + minutes * MINUTE, from, to, pathKm: null, ...extra,
 });
 
 /** A stand-in for TfNSW's track distance table, by station number. */
@@ -134,16 +134,35 @@ describe('Opal fares from TfNSW’s published fares', () => {
 
 describe('peak times', () => {
   it('is peak 6:30–10am and 3–7pm Monday to Thursday', () => {
-    expect(peakAt(TUESDAY_8AM, false)).toBe(true);
-    expect(peakAt(TUESDAY_8AM + 4 * 60 * MINUTE, false)).toBe(false); // noon
-    expect(peakAt(TUESDAY_8AM + 9 * 60 * MINUTE, false)).toBe(true); // 5pm
-    expect(peakAt(FRIDAY_8AM, false)).toBe(false);
+    expect(peakAt(TUESDAY_8AM)).toBe(true);
+    expect(peakAt(TUESDAY_8AM + 4 * 60 * MINUTE)).toBe(false); // noon
+    expect(peakAt(TUESDAY_8AM + 9 * 60 * MINUTE)).toBe(true); // 5pm
+    expect(peakAt(FRIDAY_8AM)).toBe(false);
   });
 
-  it('is unsure of an Intercity morning, whose peak depends on the station', () => {
-    expect(peakAt(TUESDAY_8AM - 2 * 60 * MINUTE, false)).toBe(false); // 6am
-    expect(peakAt(TUESDAY_8AM - 2 * 60 * MINUTE, true)).toBeNull();
-    expect(peakAt(TUESDAY_8AM - 150 * MINUTE, true)).toBe(false); // 5:30am, before any Intercity peak
+  it('starts the morning peak at 6am at stations only Intercity trains serve', () => {
+    const quarterPastSix = TUESDAY_8AM - 105 * MINUTE;
+    expect(peakAt(quarterPastSix)).toBe(false);
+    expect(peakAt(quarterPastSix, EARLY_MORNING_PEAK_START)).toBe(true);
+    expect(peakAt(quarterPastSix, null)).toBeNull(); // the station isn't known
+    expect(peakAt(TUESDAY_8AM - 150 * MINUTE, EARLY_MORNING_PEAK_START)).toBe(false); // 5:30am
+  });
+
+  it('knows which stations have the 6am peak, as their transportnsw.info pages say', () => {
+    const at = (lat: number, lng: number) => earlyMorningPeak({ lat, lng });
+    // 6.30am: the ends of the Sydney Trains network, and Richmond.
+    expect([at(-33.6236, 151.1511), at(-33.7456, 150.6725), at(-34.1353, 150.9949), at(-34.0718, 150.7962), at(-33.5995, 150.752), at(-33.8832, 151.2063)]).toEqual([false, false, false, false, false, false]);
+    // 6am: Cowan, Gosford, Newcastle Interchange, Lapstone, Katoomba, Helensburgh, Wollongong, Menangle Park, Picton.
+    expect([at(-33.5947, 151.1717), at(-33.4245, 151.3418), at(-32.9258, 151.7569), at(-33.7741, 150.6379), at(-33.7121, 150.3118), at(-34.1786, 150.9943), at(-34.4247, 150.8933), at(-34.0989, 150.7473), at(-34.1696, 150.6113)]).toEqual([true, true, true, true, true, true, true, true, true]);
+  });
+
+  it('prices an Intercity morning by where you tap on', () => {
+    const gosford = stop('Gosford Station', -33.4245, 151.3418);
+    const hornsby = stop('Hornsby Station', -33.7031, 151.0991);
+    const quarterPastSix = TUESDAY_8AM - 105 * MINUTE;
+    // Gosford: peak from 6am. Hornsby, on the same train: off-peak until 6:30am.
+    expect(estimateOpalFare([leg('rail', gosford, CENTRAL, quarterPastSix, 80, { pathKm: 79 })], null)).toMatchObject({ minCents: 1066, maxCents: 1066 });
+    expect(estimateOpalFare([leg('rail', hornsby, CENTRAL, quarterPastSix, 35, { pathKm: 25.5 })], null)).toMatchObject({ minCents: 434, maxCents: 434 });
   });
 });
 
@@ -154,8 +173,7 @@ describe('which legs are on Opal', () => {
     expect(opalModeOf({ ...base, productClass: 2 }).mode).toBe('rail');
     expect(opalModeOf({ ...base, productClass: 4 }).mode).toBe('light_rail');
     expect(opalModeOf({ ...base, productClass: 5 }).mode).toBe('bus');
-    expect(opalModeOf({ ...base, productClass: 1, line: 'CCN' }).intercity).toBe(true);
-    expect(opalModeOf({ ...base, productClass: 1, line: 'T1' }).intercity).toBe(false);
+    expect(opalModeOf({ ...base, productClass: 1, line: 'CCN', operator: 'NSW Trains' }).mode).toBe('rail');
   });
 
   it('leaves out coaches, private ferries, replacement buses and buses outside the Opal area', () => {
