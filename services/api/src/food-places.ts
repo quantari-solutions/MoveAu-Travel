@@ -206,7 +206,14 @@ export function createFoodPlaces(deps: FoodPlacesDeps): FoodPlaces {
             deps.log({ event: 'food-places', purpose, server: index, ok: false, status: response.status, ms: Date.now() - started, ...(last ? {} : { next: true }) });
             continue;
           }
-          body = (await response.json()) as { elements?: OverpassElement[] };
+          const text = await response.text();
+          try {
+            body = JSON.parse(text) as { elements?: OverpassElement[] };
+          } catch {
+            // Not the JSON asked for: an error page, logged by its first words only (an error page names no place).
+            deps.log({ event: 'food-places', purpose, server: index, ok: false, failure: 'not-json', message: text.replace(/\s+/g, ' ').slice(0, 160), ms: Date.now() - started, ...(last ? {} : { next: true }) });
+            continue;
+          }
           break;
         } catch (error) {
           // The error's name, its network cause and the start of its message: a failed request names no place.
