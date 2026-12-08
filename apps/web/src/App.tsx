@@ -1,6 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from './api';
 import { AskBar } from './AskBar';
+import { Intro } from './Intro';
+import { shouldPlay, type IntroGate } from './intro';
 import { Icon } from './components';
 import { addCheck, setAutomaticReports, startDiagnostics } from './diagnostics';
 import { getLocation, pauseLocation, startLocation } from './location';
@@ -31,6 +33,9 @@ const fromHash = (): Tab => {
 };
 
 startDiagnostics();
+/** The opening plays when the app starts fresh and again after 30+ minutes away; a quick switch does not replay it. */
+const introGate: IntroGate = { played: false, hiddenAt: null };
+const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 addCheck('location', () => getLocation().status);
 addCheck('location accuracy (m)', () => {
   const fix = getLocation().fix;
@@ -51,7 +56,28 @@ export function App() {
   const main = useRef<HTMLElement>(null);
   const updates = useUpdates();
   const [updateHidden, setUpdateHidden] = useState(false);
+  const [intro, setIntro] = useState(() => shouldPlay(introGate, Date.now(), reducedMotion()));
+  const endIntro = useCallback(() => {
+    introGate.played = true;
+    setIntro(false);
+  }, []);
   useUpdateChecks();
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        if (shouldPlay(introGate, Date.now(), reducedMotion())) setIntro(true);
+        introGate.hiddenAt = null;
+      } else introGate.hiddenAt = Date.now();
+    };
+    // Profile, About: "Play the opening".
+    const onReplay = () => setIntro(true);
+    document.addEventListener('visibilitychange', onVisible);
+    addEventListener('moveau:intro', onReplay);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible);
+      removeEventListener('moveau:intro', onReplay);
+    };
+  }, []);
 
   useEffect(() => {
     const onHash = () => setTab(fromHash());
@@ -105,6 +131,7 @@ export function App() {
 
   return (
     <div className={`app on-${tab}`}>
+      {intro ? <Intro onDone={endIntro} /> : null}
       <header className="topbar">
         <a className="topbar-logo" href="#map" aria-label="MoveAU map">
           <img src={`${import.meta.env.BASE_URL}quantari-cube.png`} alt="" width={24} height={30} />

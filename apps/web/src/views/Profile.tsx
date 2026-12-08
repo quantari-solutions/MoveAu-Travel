@@ -3,7 +3,7 @@ import { CUISINES, CUISINE_LABELS, DIETS, DIET_LABELS, FUEL_TYPES, FUEL_TYPE_LAB
 import { api, apiUrl } from '../api';
 import { Card, ErrorNote, Icon, Loading, ScreenTitle } from '../components';
 import { age } from '../format';
-import { isNative, platform } from '../native';
+import { isNative, platform, tap } from '../native';
 import { useSpeech } from '../voice';
 import { describeVoice } from '../voices';
 import { NO_FOOD_PREFERENCES, type Settings, type SpeakChoice, type ThemeChoice } from '../settings';
@@ -426,6 +426,9 @@ export function Profile({ settings, update }: { settings: Settings; update: (pat
                 <p className="faint">Contact: 0413 799 594</p>
               </div>
             </div>
+            <button type="button" className="btn-outline" style={{ marginTop: 12 }} onClick={() => { tap(); dispatchEvent(new CustomEvent('moveau:intro')); }}>
+              Play the opening
+            </button>
           </Card>
         </>
       ) : (

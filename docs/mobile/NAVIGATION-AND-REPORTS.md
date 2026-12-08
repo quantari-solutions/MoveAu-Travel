@@ -2,6 +2,10 @@
 
 How the phone app's map, turn-by-turn directions, in-app updates and **Send report** work, and what each depends on. Added on 8 Dec 2026.
 
+## The opening
+
+When MoveAU starts fresh it plays a 6.6-second opening in the Quantari Signature style TheatreSync uses: pure black, a breathing gold glow, the Quantari mark turning into place in three dimensions with a light sweeping across it, "QUANTARI SOLUTIONS PRESENTS", the MoveAU title blooming in, the line, the tagline, one slow swell and a fade. Behind the words is MoveAU's own 3D scene: a road grid laid flat to the horizon that the camera glides over, a gold route drawing itself towards the viewer, and embers rising. A tap ends it. It plays again when the app comes back after 30 or more minutes away, never on a quick switch, and not at all when the phone asks for reduced motion. Profile, About, **Play the opening** replays it. It is drawn by the app (`apps/web/src/Intro.tsx`, timeline in `intro.ts`), not a video, so it is sharp on every screen; each frame only moves things or changes transparency, and it runs on the screen's own clock so battery saver cannot cut it short.
+
 ## The map
 
 The app opens on a full-screen map.
