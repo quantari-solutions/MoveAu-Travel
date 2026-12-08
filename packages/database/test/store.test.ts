@@ -3,7 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { FuelPrice, ParkingOccupancy, TrafficIncident } from '@moveau/shared-types';
 import { demoDescriptor, demoFuel, demoIncidents, demoParking, demoTrafficSegments, demoVehicles, demoAlerts } from '@moveau/provider-adapters';
 import { predictAvailability } from '@moveau/parking';
-import { connectionConfig, loadMigrations, migrate, MemoryStore, PostgresStore, seedStore, syncAllProviders, type DataStore } from '../src/index';
+import { connectionConfig, createdRelations, loadMigrations, migrate, MemoryStore, PostgresStore, seedStore, syncAllProviders, type DataStore } from '../src/index';
 
 const NOW = Date.parse('2026-12-07T02:00:00.000Z'); // Monday 1 pm in Sydney
 const TALLAWONG = { lng: 150.906022, lat: -33.69163 };
@@ -232,6 +232,34 @@ describe.skipIf(!TEST_URL)('PostGIS migrations', () => {
     await expect(migrate(client, edited)).rejects.toThrow(/changed after it was applied/);
   });
 
+  it('turns on row-level security for every table, so only the owner can read them', async () => {
+    const migrations = await loadMigrations();
+    const { tables, views } = createdRelations(migrations);
+    const { rows } = await client.query<{ name: string; kind: string; rls: boolean; options: string[] | null }>(
+      `select c.relname as name, c.relkind as kind, c.relrowsecurity as rls, c.reloptions as options
+         from pg_class c join pg_namespace n on n.oid = c.relnamespace
+        where n.nspname = $1 and c.relname = any($2)`,
+      [migrationSchema, [...tables, ...views]],
+    );
+    expect(rows.map((row) => row.name).sort()).toEqual([...tables, ...views].sort());
+    expect(rows.filter((row) => row.kind !== 'v' && !row.rls)).toEqual([]);
+    expect(rows.filter((row) => row.kind === 'v').map((row) => row.options)).toEqual(views.map(() => ['security_invoker=true']));
+    expect((await migrate(client, migrations)).protected).toEqual([]);
+
+    // Another role with read access, like Supabase's public key, sees no rows; the owner sees them all.
+    const reader = `moveau_reader_${process.pid}`;
+    await client.query(`create role ${reader}`);
+    try {
+      await client.query(`grant usage on schema ${migrationSchema} to ${reader}; grant select on schema_migrations to ${reader}`);
+      expect((await client.query('select count(*)::int as n from schema_migrations')).rows[0].n).toBe(5);
+      await client.query(`set role ${reader}`);
+      expect((await client.query('select count(*)::int as n from schema_migrations')).rows[0].n).toBe(0);
+    } finally {
+      await client.query('reset role');
+      await client.query(`drop owned by ${reader}; drop role ${reader}`);
+    }
+  });
+
   it('enforces the money and range rules in the database', async () => {
     await client.query(`insert into providers (id, name, kind) values ('t', 'Test', 'demo')`);
     await client.query(`insert into fuel_stations (id, provider_id, provider_station_id, name, location, jurisdiction) values ('s', 't', 's', 'S', ST_MakePoint(151, -33)::geography, 'NSW')`);
@@ -244,5 +272,15 @@ describe.skipIf(!TEST_URL)('PostGIS migrations', () => {
     const { rows } = await client.query(`select ST_Distance(ST_MakePoint(151.2093, -33.8688)::geography, ST_MakePoint(150.9060, -33.6916)::geography) as d`);
     expect(Number(rows[0].d)).toBeGreaterThan(33_000);
     expect(Number(rows[0].d)).toBeLessThan(36_000);
+  });
+});
+
+describe('createdRelations', () => {
+  it('finds every table and view the migrations create', async () => {
+    const { tables, views } = createdRelations(await loadMigrations());
+    expect(tables).toHaveLength(45); // 44 MoveAU tables and the migrations table
+    expect(new Set(tables).size).toBe(tables.length);
+    expect(tables).toContain('fuel_prices');
+    expect(views).toEqual(['road_closures']);
   });
 });

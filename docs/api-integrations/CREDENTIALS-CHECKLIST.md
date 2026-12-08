@@ -20,7 +20,7 @@ To test the keys before a server exists, add them as GitHub repository secrets (
 
 | Variable | Purpose | Notes |
 | --- | --- | --- |
-| `DATABASE_URL` | PostgreSQL 16 with PostGIS | Supabase Pro or any managed Postgres with PostGIS. Without it, data is held in memory. |
+| `DATABASE_URL` | PostgreSQL 16 with PostGIS | Supabase or any managed Postgres with PostGIS. Without it, data is held in memory. ☑ On the Render test server from 8 Dec 2026: the owner's Supabase project, session pooler, with TLS checked ([details](../deployment/RENDER.md#database)). |
 | `ADMIN_API_TOKEN` | Protects `/api/v1/admin/*` | At least 24 random characters. Required in production; admin endpoints return 503 when it is unset. |
 | `CORS_ORIGINS` | Which web origins may call the API | Set to the real web address in production. |
 

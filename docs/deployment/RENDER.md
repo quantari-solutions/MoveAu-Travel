@@ -8,7 +8,7 @@ The iPhone test builds from SideStore get their data from this server. It is a *
 | Region | Singapore (the Render region closest to Sydney) |
 | Address | https://moveau-api.onrender.com/api/v1 (health check: `/api/v1/health`) |
 | Code | `quantari-solutions/MoveAu-Travel`, branch `claude/zen-hopper-ijicfx`, deployed on every push. **Switch it to `main` once the pull request is merged.** |
-| Build command | `npm ci --include=dev` (the server runs TypeScript through `tsx`, a development dependency) |
+| Build command | `npm ci --include=dev && if [ -n "$DATABASE_URL" ]; then npm run db:migrate; fi` (the server runs TypeScript through `tsx`, a development dependency; the migrations run before each deploy, and a failed migration stops the deploy while the previous one keeps running) |
 | Start command | `node --import tsx services/api/src/main.ts` (one process; `npm start` would add two more) |
 | Node.js | 22 (`NODE_VERSION`) |
 
@@ -29,14 +29,21 @@ Names only; the values are in the service's **Environment** tab on Render. Keys 
 | `ENABLE_NSW_FUELCHECK` | `true` |
 | `ENABLE_MELBOURNE_PARKING_SENSORS` | `true` (no key) |
 | `ENABLE_PAID_APIS`, `ENABLE_AI_ASSISTANT` | `false` |
+| `DATABASE_URL` | Secret: the Supabase **session pooler** connection string, followed by `?sslmode=verify-full&sslrootcert=/opt/render/project/src/database/certs/supabase-root-2021.crt` |
 
-There is no `DATABASE_URL` yet, so data is held in memory.
+## Database
+
+The data is kept in the owner's Supabase project (PostgreSQL with PostGIS, Sydney region), from 8 Dec 2026.
+
+- **Session pooler.** Render can't reach Supabase's direct connection, and the transaction pooler doesn't keep the session that the migrations' lock needs.
+- **Encrypted and checked.** The connection uses TLS and checks the server's certificate against Supabase's root certificate, which is in the repository (`database/certs/supabase-root-2021.crt`, *Supabase Root 2021 CA*, valid until April 2031, SHA-256 fingerprint `80:70:25:AD:…:CA:FA`). It is a public certificate, not a secret.
+- **Closed to Supabase's Data API.** Supabase lets anyone holding the project's public key read and change tables in the `public` schema that have row-level security off. The migration step switches it on for every MoveAU table (and makes the `road_closures` view run with the caller's rights). The server connects as the tables' owner, which row-level security doesn't restrict; every other role gets no rows.
 
 ## What the free plan means
 
 - **It sleeps.** After 15 minutes without requests the server stops. The next request wakes it, which takes up to a minute; the app says so if it can't connect. While it sleeps, nothing is fetched from the providers.
 - **Memory.** The free plan has 512 MB. The server uses about 120 MB after start-up (measured on 8 Dec 2026, after a fix that took it down from 430 MB).
-- **No database.** Every restart starts empty, including the request counters that keep FuelCheck under its 2,500 calls a month. Each wake-up makes a full FuelCheck load (an access token and all prices: two calls). That is fine for testing, but an always-on server with a database is needed before real users.
+- **Database on Supabase's free plan.** Data and the request counters that keep FuelCheck under its 2,500 calls a month now survive restarts. Check the free plan's current limits: it has a size limit (500 MB when this was written), and Supabase pauses free projects that go unused for a while. Parking history grows by a few megabytes a day while the server is awake, and nothing deletes old history yet.
 
 ## Checking it
 
@@ -46,6 +53,6 @@ There is no `DATABASE_URL` yet, so data is held in memory.
 
 ## Before real users
 
-1. A database: Supabase (or another PostgreSQL 16 with PostGIS). Turn on the `postgis` extension, run `npm run db:migrate` against it, and set `DATABASE_URL` to the session pooler connection string. Usage counters then survive restarts.
+1. A database plan that doesn't pause, and a rule for how long parking history is kept.
 2. A paid instance that doesn't sleep, so the providers are polled all day. This is a cost decision for the owner.
 3. Switch the branch to `main`, and set `CORS_ORIGINS` to the real web address if a web version is published.

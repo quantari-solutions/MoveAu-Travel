@@ -10,7 +10,7 @@ These were run, and passed, on 7 December 2026:
 
 | Check | Result |
 | --- | --- |
-| `npm test` with `TEST_DATABASE_URL` set (PostGIS 3.4 on PostgreSQL 16) | 349 tests in 19 files passed in GitHub CI, including the database contract and migration tests |
+| `npm test` with `TEST_DATABASE_URL` set (PostGIS 3.4 on PostgreSQL 16) | 359 tests in 20 files passed on 8 Dec 2026 (locally against PostGIS on PostgreSQL 16), including the database contract, migration and row-level security tests |
 | `npm run typecheck` (all packages, services and the web app) | No errors |
 | `npm run lint` | No errors or warnings |
 | `npm run build -w @moveau/web` | Builds |
@@ -30,7 +30,7 @@ These were run, and passed, on 7 December 2026:
 | Web app: home, live map, details panels, trips, saved, profile, operations views | Yes | Formatting unit tests; browser screenshots | Demo data only |
 | API, `/api/v1` with OpenAPI at `/api/v1/openapi.json` | Yes | 26 HTTP tests | Demo data only |
 | Ingestion worker with shared TfNSW budget and FuelCheck monthly cap | Yes | 8 tests, including failure, backoff and quarantine | Demo feed only |
-| PostGIS schema (44 tables), migration runner with checksums and lock | Yes | Contract tests against both stores | Local and CI databases |
+| PostGIS schema (44 tables), migration runner with checksums and lock; row-level security on every table | Yes | Contract tests against both stores; a role other than the owner reads no rows | Local and CI databases; the owner's Supabase project from 8 Dec 2026 |
 | Parking states, display rules and arrival prediction | Yes | Unit tests | n/a |
 | Fuel cheapest-after-detour and savings | Yes | Unit tests | n/a |
 | Traffic incidents, merging and congestion legend | Yes | Unit tests | n/a |
@@ -61,7 +61,7 @@ These were run, and passed, on 7 December 2026:
 
 ## Known limitations
 
-- **The live data comes from a free test server.** It sleeps after 15 minutes without use and takes up to a minute to wake; while asleep it fetches nothing. It has no database yet, so every restart starts empty, including the counters that keep FuelCheck under its monthly limit. See [the Render notes](deployment/RENDER.md).
+- **The live data comes from a free test server.** It sleeps after 15 minutes without use and takes up to a minute to wake; while asleep it fetches nothing. From 8 Dec 2026 it keeps its data in the owner's Supabase project (free plan), so history and the counters that keep FuelCheck under its monthly limit survive restarts. Nothing deletes old parking history yet. See [the Render notes](deployment/RENDER.md).
 - **Schematic map.**
   - The default map draws no basemap tiles: you see a dark grid with roads drawn from data.
   - This avoids third-party tile requests and costs.

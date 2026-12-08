@@ -10,7 +10,7 @@ const client = new pg.Client({ connectionString: url });
 await client.connect();
 try {
   const report = await migrate(client, await loadMigrations());
-  console.log(`Applied: ${report.applied.join(', ') || 'none'}. Already applied: ${report.alreadyApplied.length}.`);
+  console.log(`Applied: ${report.applied.join(', ') || 'none'}. Already applied: ${report.alreadyApplied.length}. Newly protected: ${report.protected.length}.`);
 } finally {
   await client.end();
 }
