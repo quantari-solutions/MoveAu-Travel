@@ -134,7 +134,7 @@ export function App() {
       {intro ? <Intro onDone={endIntro} /> : null}
       <header className="topbar">
         <a className="topbar-logo" href="#map" aria-label="MoveAU map">
-          <img src={`${import.meta.env.BASE_URL}moveau-mark.png`} alt="" width={24} height={30} />
+          <img src={`${import.meta.env.BASE_URL}moveau-mark.png`} alt="" width={28} height={28} />
         </a>
         {/* The map has its own search ("Where to?"), so Ask MoveAU sits on the other screens only. */}
         {tab === 'map' ? (
@@ -193,7 +193,7 @@ export function App() {
 
       <nav className="tabbar" aria-label="Main">
         <a className="rail-brand" href="#map" aria-label="MoveAU map">
-          <img src={`${import.meta.env.BASE_URL}moveau-mark.png`} alt="" width={30} height={38} />
+          <img src={`${import.meta.env.BASE_URL}moveau-mark.png`} alt="" width={36} height={36} />
           <span>
             <span className="brand-name gradient-text">MoveAU</span>
             <span className="brand-by">by Quantari Solutions</span>

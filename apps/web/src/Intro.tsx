@@ -169,7 +169,7 @@ export function Intro({ onDone }: { onDone: () => void }) {
       <canvas className="intro-fx" data-i="fx" aria-hidden="true" />
       <div className="intro-column" data-i="column">
         <div className="intro-mark" data-i="mark">
-          <img src={`${import.meta.env.BASE_URL}moveau-mark.png`} alt="" width={125} height={160} draggable={false} />
+          <img src={`${import.meta.env.BASE_URL}moveau-mark.png`} alt="" width={150} height={150} draggable={false} />
           <span className="intro-sheen" data-i="sheen" />
         </div>
         <div className="intro-eyebrow" data-i="eyebrow">QUANTARI SOLUTIONS PRESENTS</div>
