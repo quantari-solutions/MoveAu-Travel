@@ -3,7 +3,7 @@
 **Status:** the iOS and Android projects exist (`apps/web/ios` and `apps/web/android`), with icons, splash screens, permission texts and native plugins. **Neither has been run on a phone or simulator yet.**
 
 - iOS can only be built on a Mac with Xcode. A GitHub-hosted Mac now builds an unsigned iOS test build on every push and publishes it for SideStore ([guide](SIDESTORE.md)), so the iOS project compiles (Xcode 26.6, iOS 26.5 SDK). App Store builds still need signing with the Quantari Solutions team.
-- The build environment used so far could not download the Android SDK, so Android has not been built either.
+- Android compiles on GitHub as a debug test APK with its own ID ([Android test build](ANDROID-TEST.md)). A signed release bundle has not been built: it needs the original signing key.
 
 The first signed build of each must be done on a developer machine. Use the checklist at the end of this page.
 
