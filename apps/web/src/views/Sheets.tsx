@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { api, type FuelItem, type ParkingItem, type Prediction, type PredictionLive, type TrafficIncident } from '../api';
+import { api, type CongestionLevel, type FuelItem, type ParkingItem, type Prediction, type PredictionLive, type TrafficIncident, type TrafficSegment, type VehiclePosition } from '../api';
 import { DemoTag, ErrorNote, Icon, Loading, Pin, StateTag } from '../components';
 import { age, centsPerLitre, clock, money, parkingStateText } from '../format';
 import { onRefresh, trackRefresh } from '../refresh';
 import { useApi } from '../settings';
+import { headingText, lineName, modeName, occupancyText, speedKmh } from '../transitLines';
+import type { Fix } from '../location';
 
 function Close({ onClose }: { onClose: () => void }) {
   return (
@@ -249,3 +251,173 @@ export function IncidentSheet({ incident, onClose }: { incident: TrafficIncident
     </div>
   );
 }
+
+/** A live train or Metro on the map: which line, where it is heading, how fast, how full, and how fresh the position is. */
+export function VehicleSheet({ vehicle, following, onFollow, onClose }: { vehicle: VehiclePosition | null; following: boolean; onFollow: () => void; onClose: () => void }) {
+  const now = Date.now();
+  if (!vehicle) {
+    return (
+      <div className="list">
+        <div className="card-title" style={{ marginBottom: 0 }}>
+          <div>
+            <p className="section-label">Live service</p>
+            <h2 style={{ fontSize: 18 }}>No longer in the live feed</h2>
+          </div>
+          <Close onClose={onClose} />
+        </div>
+        <p className="muted">This service is no longer in Transport for NSW's live positions for this part of the map. It has usually finished its trip or moved off screen. Tap another dot to see it.</p>
+      </div>
+    );
+  }
+  const line = lineName(vehicle.mode, vehicle.routeId);
+  const heading = headingText(vehicle.bearing);
+  const speed = speedKmh(vehicle.speedMetresPerSecond);
+  const full = occupancyText(vehicle.occupancy);
+  const estimated = vehicle.positionSource === 'ESTIMATED';
+  const positionText = estimated
+    ? 'Estimated position, not GPS'
+    : vehicle.state === 'LIVE'
+      ? 'Live GPS position'
+      : vehicle.state === 'STALE'
+        ? 'Last known position: the vehicle has not reported for a while'
+        : 'Position from the feed, time not confirmed';
+  const moving = speed === null ? null : speed < 2 ? 'Stopped or nearly stopped' : `Moving at about ${speed} km/h`;
+  return (
+    <div className="list">
+      <div className="card-title" style={{ marginBottom: 0 }}>
+        <div>
+          <p className="section-label">{modeName(vehicle.mode)} · live service</p>
+          <h2 style={{ fontSize: 18 }}>{line ?? vehicle.label ?? `${modeName(vehicle.mode)} service`}</h2>
+        </div>
+        <Close onClose={onClose} />
+      </div>
+      <div className="legs">
+        <span className={`tag ${vehicle.state === 'LIVE' && !estimated ? 'good' : vehicle.state === 'STALE' ? 'bad' : 'neutral'}`}>{vehicle.state === 'LIVE' && !estimated ? 'LIVE' : vehicle.state === 'STALE' ? 'OUT OF DATE' : 'ESTIMATED'}</span>
+        {vehicle.source.synthetic ? <DemoTag /> : null}
+      </div>
+      <dl className="facts">
+        {line && vehicle.label ? (
+          <>
+            <dt>Service</dt>
+            <dd>{vehicle.label}</dd>
+          </>
+        ) : null}
+        <dt>Moving</dt>
+        <dd>{[moving, heading].filter(Boolean).join(', ') || 'Speed and direction not reported'}</dd>
+        <dt>How full</dt>
+        <dd>{full ?? 'Not reported for this service'}</dd>
+        <dt>Position</dt>
+        <dd>{positionText} · updated {age(vehicle.source.observedAt, now)}</dd>
+        {vehicle.routeId ? (
+          <>
+            <dt>Route code</dt>
+            <dd className="mono">{vehicle.routeId}</dd>
+          </>
+        ) : null}
+      </dl>
+      <p className="faint">Source: {vehicle.source.providerName}. Positions refresh every 15 seconds while the Transport layer is on.</p>
+      <div className="sheet-actions">
+        <button type="button" className={following ? 'btn-primary' : 'btn-outline'} aria-pressed={following} onClick={onFollow}>
+          {following ? 'Following this service' : 'Follow on the map'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+const LEVEL_WORDS: Record<CongestionLevel, string> = {
+  FREE_FLOW: 'Moving freely',
+  MODERATE: 'Moderate traffic',
+  SLOW: 'Slow traffic',
+  HEAVY: 'Heavy traffic',
+  SEVERE: 'Very slow or stopped',
+  UNKNOWN: 'Speed not known',
+};
+
+/** A coloured traffic line on the map: the road, how fast traffic is moving and how that compares with normal. */
+export function SegmentSheet({ segment, legendLabel, onClose }: { segment: TrafficSegment | null; legendLabel: string | null; onClose: () => void }) {
+  const now = Date.now();
+  if (!segment) {
+    return (
+      <div className="list">
+        <div className="card-title" style={{ marginBottom: 0 }}>
+          <div>
+            <p className="section-label">Traffic</p>
+            <h2 style={{ fontSize: 18 }}>No longer reported</h2>
+          </div>
+          <Close onClose={onClose} />
+        </div>
+        <p className="muted">This stretch of road has dropped out of the latest traffic data.</p>
+      </div>
+    );
+  }
+  const current = segment.currentSpeedKmh;
+  const usual = segment.freeFlowSpeedKmh;
+  const ratio = current !== null && usual ? Math.round((current / usual) * 100) : null;
+  return (
+    <div className="list">
+      <div className="card-title" style={{ marginBottom: 0 }}>
+        <div>
+          <p className="section-label">Traffic</p>
+          <h2 style={{ fontSize: 18 }}>{segment.roadName ?? 'Unnamed road'}</h2>
+        </div>
+        <Close onClose={onClose} />
+      </div>
+      <div className="legs">
+        <span className={`tag ${segment.level === 'FREE_FLOW' ? 'good' : segment.level === 'HEAVY' || segment.level === 'SEVERE' ? 'bad' : 'neutral'}`}>{legendLabel ?? LEVEL_WORDS[segment.level] ?? segment.level}</span>
+        {segment.source.synthetic ? <DemoTag /> : null}
+      </div>
+      <dl className="facts">
+        <dt>Speed now</dt>
+        <dd>{current !== null ? `About ${Math.round(current)} km/h` : 'Not reported'}</dd>
+        <dt>Usual speed</dt>
+        <dd>{usual !== null ? `About ${Math.round(usual)} km/h when the road is clear` : 'Not reported'}</dd>
+        {ratio !== null ? (
+          <>
+            <dt>Compared with usual</dt>
+            <dd>{ratio >= 95 ? 'As fast as usual' : `${ratio}% of the usual speed`}</dd>
+          </>
+        ) : null}
+      </dl>
+      <p className="faint">
+        Updated {age(segment.source.observedAt, now)} · Source: {segment.source.providerName}
+      </p>
+    </div>
+  );
+}
+
+/** The blue dot: how sure the phone is of the position, and what MoveAU does with it. */
+export function MeSheet({ fix, onClose, onNearby }: { fix: Fix | null; onClose: () => void; onNearby: () => void }) {
+  const now = Date.now();
+  const speed = fix ? speedKmh(fix.speed) : null;
+  return (
+    <div className="list">
+      <div className="card-title" style={{ marginBottom: 0 }}>
+        <div>
+          <p className="section-label">You</p>
+          <h2 style={{ fontSize: 18 }}>Your location</h2>
+        </div>
+        <Close onClose={onClose} />
+      </div>
+      {fix ? (
+        <dl className="facts">
+          <dt>Accuracy</dt>
+          <dd>Within about {Math.max(1, Math.round(fix.accuracy))} m (the light blue circle)</dd>
+          <dt>Moving</dt>
+          <dd>{speed === null || speed < 2 ? 'Standing still or walking slowly' : `About ${speed} km/h${fix.heading !== null ? `, ${headingText(fix.heading)}` : ''}`}</dd>
+          <dt>Updated</dt>
+          <dd>{age(new Date(fix.at).toISOString(), now)}</dd>
+        </dl>
+      ) : (
+        <p className="muted">The phone hasn't found its position yet.</p>
+      )}
+      <p className="faint">Your position stays on this phone. It is sent to MoveAU's server only to find what is near you or plan a route, and isn't stored.</p>
+      <div className="sheet-actions">
+        <button type="button" className="btn-outline" onClick={onNearby}>
+          What's near me
+        </button>
+      </div>
+    </div>
+  );
+}
+

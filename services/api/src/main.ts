@@ -1,7 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import { loadConfig } from '@moveau/configuration';
 import { IngestionWorker, openStore } from '@moveau/ingestion-worker';
-import { checkProviders } from './provider-check';
+import { checkProviders, summariseVehicles } from './provider-check';
 import { buildServer } from './server';
 import { createTfnswClient } from './tfnsw';
 
@@ -40,4 +40,11 @@ if (config.PROVIDER_CHECK_AT_START && config.DATA_MODE !== 'demo') {
     now: Date.now,
     log: (event) => app.log.info(event),
   });
+  // The vehicle feeds the worker just read: which route codes arrive, so the app's line names can be checked.
+  if (worker) {
+    void store
+      .vehicles({ bbox: null })
+      .then((vehicles) => app.log.info({ event: 'provider-check', ...summariseVehicles(vehicles) }))
+      .catch((error: unknown) => app.log.warn({ event: 'provider-check', check: 'vehicle-fields', error: error instanceof Error ? error.name : 'Error' }));
+  }
 }

@@ -1,11 +1,14 @@
+import { useState } from 'react';
+import type { ServiceAlert } from '@moveau/shared-types';
 import { api } from '../api';
 import { Card, ErrorNote, Icon, Loading, Pin, ScreenTitle } from '../components';
-import { age, distance, greeting, money } from '../format';
+import { age, dayTime, distance, greeting, money } from '../format';
 import { retryLocation, useLocation } from '../location';
 import { requestDirections, showOnMap } from '../mapFocus';
 import { tap } from '../native';
 import type { Settings } from '../settings';
 import { useApi } from '../settings';
+import { lineName, modeName } from '../transitLines';
 
 /** About 15 km around the traveller, for disruptions near them. */
 const AROUND = 0.14;
@@ -122,18 +125,54 @@ export function Nearby({ settings, go }: { settings: Settings; go: (tab: string)
             </button>
           ))}
           {severeAlerts.map((alert) => (
-            <div key={alert.id} className="row">
-              <span className={`tag ${alert.severity === 'severe' ? 'bad' : ''}`}>{alert.severity}</span>
-              <div className="row-main">
-                <div className="row-title">{alert.title}</div>
-                {alert.description ? <div className="faint">{alert.description}</div> : null}
-              </div>
-            </div>
+            <AlertRow key={alert.id} alert={alert} now={now} />
           ))}
           {(incidents.data || !fix) && alerts.data && nearbyIncidents.length + severeAlerts.length === 0 ? <div className="empty">No reported disruptions{fix ? ' near you' : ''}.</div> : null}
           {(incidents.error && !incidents.data) || (alerts.error && !alerts.data) ? <ErrorNote message={incidents.error ?? alerts.error ?? ''} /> : null}
         </div>
       </Card>
+    </div>
+  );
+}
+
+/** A transport alert: the headline, and when tapped, everything Transport for NSW said about it. */
+function AlertRow({ alert, now }: { alert: ServiceAlert; now: number }) {
+  const [open, setOpen] = useState(false);
+  const lines = [...new Set(alert.routeIds.map((routeId) => alert.modes.map((mode) => lineName(mode, routeId)).find(Boolean) ?? routeId))];
+  const modes = [...new Set(alert.modes.map(modeName))];
+  return (
+    <div className={`row alert-row${open ? ' open' : ''}`}>
+      <button
+        type="button"
+        className="row-open"
+        aria-expanded={open}
+        onClick={() => {
+          tap();
+          setOpen((value) => !value);
+        }}
+      >
+        <span className={`tag ${alert.severity === 'severe' ? 'bad' : ''}`}>{alert.severity === 'severe' ? 'severe' : 'warning'}</span>
+        <div className="row-main">
+          <div className="row-title">{alert.title}</div>
+          {!open ? <div className="row-hint">Tap for details</div> : null}
+        </div>
+        <span className={`chev${open ? ' up' : ''}`} aria-hidden="true"><Icon name="chevron" /></span>
+      </button>
+      {open ? (
+        <div className="alert-details">
+          {alert.description ? <p>{alert.description}</p> : <p className="faint">Transport for NSW gave no more detail than the headline.</p>}
+          <dl className="facts">
+            {modes.length ? (<><dt>Affects</dt><dd>{modes.join(', ')}</dd></>) : null}
+            {lines.length ? (<><dt>Lines</dt><dd>{lines.slice(0, 8).join(', ')}{lines.length > 8 ? ` and ${lines.length - 8} more` : ''}</dd></>) : null}
+            {alert.stopIds.length ? (<><dt>Stops</dt><dd>{alert.stopIds.length} {alert.stopIds.length === 1 ? 'stop' : 'stops'}</dd></>) : null}
+            <dt>From</dt>
+            <dd>{alert.activeFrom ? dayTime(alert.activeFrom) : 'Not given'}</dd>
+            <dt>Until</dt>
+            <dd>{alert.activeUntil ? dayTime(alert.activeUntil) : 'Until further notice'}</dd>
+          </dl>
+          <p className="faint">Updated {age(alert.source.observedAt ?? alert.source.ingestedAt, now)} · Source: {alert.source.providerName}</p>
+        </div>
+      ) : null}
     </div>
   );
 }

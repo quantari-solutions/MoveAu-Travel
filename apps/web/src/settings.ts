@@ -93,6 +93,8 @@ export interface SavedItem {
   id: string;
   kind: 'car_park' | 'fuel_station';
   name: string;
+  /** Where it is, so Saved can open it on the map. Items saved before this was kept have none. */
+  location?: { lng: number; lat: number };
   savedAt: string;
 }
 

@@ -6,7 +6,7 @@ import { normaliseCarpark, parseCarparkHistory } from '@moveau/provider-adapters
 import { bestLiveJourney, liveDisruptions, liveLegs, type ParkingRecordLike } from '@moveau/trips';
 import { buildServer } from '../src/index';
 import { parkAndRideCandidates, plannerGap } from '../src/live-trips';
-import { checkProviders } from '../src/provider-check';
+import { checkProviders, summariseVehicles } from '../src/provider-check';
 import { mergePlaces } from '../src/routes/directions';
 import { sydneyDate, thinReadings } from '../src/routes/parking';
 import { createTfnswClient, journeysFromTrip, lngLatOf, placesFromStopFinder, shapeOf, sydneyDateTime, TfnswError, tripParams } from '../src/tfnsw';
@@ -398,6 +398,27 @@ describe('start-up provider check', () => {
     await checkProviders({ fetch: fakeFetch, tfnsw: createTfnswClient({ fetch: fakeFetch, apiKey: 'test-key', now: () => NOW, dailyLimit: 10 }), valhallaUrl: null, geocoderUrl: null, now: () => NOW, log: (event) => events.push(event) });
     expect(events.find((event) => event.check === 'tfnsw-trip-planner')).toMatchObject({
       journeys: 1, withFare: 0, journeyFields: ['legs', 'fare'], ticketFields: ['id', 'priceBrutto', 'properties'], ticketPersons: ['undefined'], priceType: 'number',
+    });
+  });
+});
+
+describe('vehicle feed summary', () => {
+  it('counts route-code prefixes and filled fields, without anything about a traveller', () => {
+    const summary = summariseVehicles([
+      { mode: 'train', routeId: 'BMT_1a', label: '10:05 Central to Katoomba', occupancy: null, bearing: 270, positionSource: 'GPS', state: 'LIVE' },
+      { mode: 'train', routeId: 'BMT_2', label: null, occupancy: 'FEW_SEATS_AVAILABLE', bearing: null, positionSource: 'ESTIMATED', state: 'LIVE' },
+      { mode: 'metro', routeId: null, label: null, occupancy: null, bearing: 90, positionSource: 'GPS', state: 'STALE' },
+    ]);
+    expect(summary).toMatchObject({
+      check: 'vehicle-fields',
+      total: 3,
+      modes: { train: 2, metro: 1 },
+      routePrefixes: { 'train:BMT': 2, 'metro:(none)': 1 },
+      sampleRouteIds: ['BMT_1a', 'BMT_2'],
+      withOccupancy: 1,
+      withBearing: 2,
+      estimated: 1,
+      states: { LIVE: 2, STALE: 1 },
     });
   });
 });

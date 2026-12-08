@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AttributionControl, Map as MapLibreMap, Marker, NavigationControl, setWorkerUrl, type GeoJSONSource, type StyleSpecification } from 'maplibre-gl';
+import { AttributionControl, Map as MapLibreMap, Marker, NavigationControl, setWorkerUrl, type GeoJSONSource, type MapMouseEvent, type StyleSpecification } from 'maplibre-gl';
 // MapLibre v6 finds its worker next to its own module; once bundled it must be told where Vite put it.
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import type { FeatureCollection } from 'geojson';
@@ -14,11 +14,19 @@ import { onBack, tap } from '../native';
 import { onRefresh } from '../refresh';
 import type { Settings } from '../settings';
 import { useApi } from '../settings';
+import { vehicleKey } from '../transitLines';
 import { Directions } from './Directions';
-import { FacilitySheet, FuelSheet, IncidentSheet } from './Sheets';
+import { FacilitySheet, FuelSheet, IncidentSheet, MeSheet, SegmentSheet, VehicleSheet } from './Sheets';
 
 type LayerKey = 'parking' | 'fuel' | 'traffic' | 'transport';
-type Selection = { kind: 'parking'; id: string } | { kind: 'fuel'; item: FuelItem } | { kind: 'incident'; item: TrafficIncident } | null;
+type Selection =
+  | { kind: 'parking'; id: string }
+  | { kind: 'fuel'; item: FuelItem }
+  | { kind: 'incident'; item: TrafficIncident }
+  | { kind: 'vehicle'; key: string }
+  | { kind: 'segment'; id: string }
+  | { kind: 'me' }
+  | null;
 /** Off: the map stays where it is put. Follow: it keeps the blue dot in the middle. Compass: it also turns with the direction of travel. */
 type Follow = 'off' | 'follow' | 'compass';
 
@@ -129,7 +137,7 @@ class StyleSwitcher {
   }
 }
 
-export function LiveMap({ settings, theme, savedToggle, isSaved }: { settings: Settings; theme: 'dark' | 'light'; savedToggle: (item: { id: string; kind: 'car_park' | 'fuel_station'; name: string }) => void; isSaved: (id: string) => boolean }) {
+export function LiveMap({ settings, theme, savedToggle, isSaved }: { settings: Settings; theme: 'dark' | 'light'; savedToggle: (item: { id: string; kind: 'car_park' | 'fuel_station'; name: string; location?: { lng: number; lat: number } }) => void; isSaved: (id: string) => boolean }) {
   const container = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const styles = useRef<StyleSwitcher | null>(null);
@@ -138,6 +146,8 @@ export function LiveMap({ settings, theme, savedToggle, isSaved }: { settings: S
   const [area, setArea] = useState<Area | null>(null);
   const [layers, setLayers] = useState<Record<LayerKey, boolean>>({ parking: true, fuel: false, traffic: true, transport: false });
   const [selected, setSelected] = useState<Selection>(null);
+  const selectedVehicleKey = selected?.kind === 'vehicle' ? selected.key : null;
+  const [followVehicle, setFollowVehicle] = useState(false);
   const [mapUnavailable, setMapUnavailable] = useState(false);
   const [legendOpen, setLegendOpen] = useState(false);
   const [follow, setFollow] = useState<Follow>('follow');
@@ -145,6 +155,8 @@ export function LiveMap({ settings, theme, savedToggle, isSaved }: { settings: S
   followRef.current = follow;
   const [bearing, setBearing] = useState(0);
   const [directionsOpen, setDirectionsOpen] = useState(false);
+  const directionsOpenRef = useRef(false);
+  directionsOpenRef.current = directionsOpen;
   const [destination, setDestination] = useState<Place | null>(null);
   const [navigating, setNavigating] = useState(false);
   const navigatingRef = useRef(false);
@@ -203,7 +215,10 @@ export function LiveMap({ settings, theme, savedToggle, isSaved }: { settings: S
     });
     switcher.use(basemapChoices(theme));
     map.on('dragstart', (event) => {
-      if ((event as { originalEvent?: Event }).originalEvent && !navigatingRef.current) setFollow('off');
+      if ((event as { originalEvent?: Event }).originalEvent && !navigatingRef.current) {
+        setFollow('off');
+        setFollowVehicle(false);
+      }
     });
     map.on('rotate', () => setBearing(map.getBearing()));
     let moveTimer: ReturnType<typeof setTimeout> | null = null;
@@ -254,9 +269,23 @@ export function LiveMap({ settings, theme, savedToggle, isSaved }: { settings: S
     if (!dot.current) {
       const element = document.createElement('div');
       element.className = 'me-dot';
-      element.setAttribute('role', 'img');
-      element.setAttribute('aria-label', 'Your location');
+      element.setAttribute('role', 'button');
+      element.setAttribute('tabindex', '0');
+      element.setAttribute('aria-label', 'Your location. Tap for details');
       element.innerHTML = '<span class="me-heading"></span><span class="me-core"></span>';
+      const open = (event: Event) => {
+        event.stopPropagation();
+        if (navigatingRef.current) return;
+        tap();
+        setSelected({ kind: 'me' });
+      };
+      element.addEventListener('click', open);
+      element.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          open(event);
+        }
+      });
       const marker = new Marker({ element, rotationAlignment: 'map', pitchAlignment: 'viewport' }).setLngLat([fix.lng, fix.lat]).addTo(map);
       dot.current = { marker, element, shown: [fix.lng, fix.lat], frame: 0 };
     }
@@ -296,6 +325,31 @@ export function LiveMap({ settings, theme, savedToggle, isSaved }: { settings: S
     map.flyTo({ center: [fix.lng, fix.lat], zoom: Math.max(map.getZoom(), 15), duration: 1200, essential: true });
   }, [fix, focus]);
 
+  // "Follow on the map": the camera goes with the chosen vehicle each time its position updates.
+  const selectedVehicle = selectedVehicleKey ? ((vehicles.data?.data ?? []).find((vehicle, index) => vehicleKey(vehicle, index) === selectedVehicleKey) ?? null) : null;
+  useEffect(() => {
+    if (!followVehicle) return;
+    const map = mapRef.current;
+    if (!map || !selectedVehicle || navigatingRef.current) return;
+    map.easeTo({ center: [selectedVehicle.location.lng, selectedVehicle.location.lat], zoom: Math.max(map.getZoom(), 14), duration: 900, essential: true });
+  }, [followVehicle, selectedVehicle?.location.lng, selectedVehicle?.location.lat]);
+  useEffect(() => {
+    if (selected?.kind !== 'vehicle') setFollowVehicle(false);
+  }, [selected]);
+  // Turning a layer off closes the details of what it drew.
+  useEffect(() => {
+    if ((selected?.kind === 'vehicle' && !layers.transport) || (selected?.kind === 'segment' && !layers.traffic)) setSelected(null);
+  }, [selected, layers.transport, layers.traffic]);
+  const followThisVehicle = () => {
+    tap();
+    if (followVehicle) {
+      setFollowVehicle(false);
+      return;
+    }
+    setFollow('off');
+    setFollowVehicle(true);
+  };
+
   // Refresh (top bar): back to where the traveller is now, following again. Navigation follows by itself.
   useEffect(
     () =>
@@ -314,6 +368,7 @@ export function LiveMap({ settings, theme, savedToggle, isSaved }: { settings: S
     if (locationStatus !== 'on' && locationStatus !== 'starting') void retryLocation();
     if (!map || !fix) return;
     const next: Follow = follow === 'off' ? 'follow' : follow === 'follow' ? 'compass' : 'follow';
+    setFollowVehicle(false);
     setFollow(next);
     map.easeTo({ center: [fix.lng, fix.lat], zoom: Math.max(map.getZoom(), next === 'compass' ? 16.5 : 15), bearing: next === 'compass' ? (fix.heading ?? map.getBearing()) : 0, pitch: next === 'compass' ? 50 : 0, duration: 700, essential: true });
   };
@@ -337,11 +392,11 @@ export function LiveMap({ settings, theme, savedToggle, isSaved }: { settings: S
     const beforeLabels = map.getStyle().layers.find((layer) => layer.type === 'symbol')?.id;
     ensure('flow', {
       type: 'FeatureCollection',
-      features: (flow.data?.data.segments ?? []).map((segment) => ({ type: 'Feature', properties: { level: segment.level, road: segment.roadName }, geometry: { type: 'LineString', coordinates: segment.geometry.map((p) => [p.lng, p.lat]) } })),
+      features: (flow.data?.data.segments ?? []).map((segment) => ({ type: 'Feature', properties: { id: segment.id, level: segment.level, road: segment.roadName }, geometry: { type: 'LineString', coordinates: segment.geometry.map((p) => [p.lng, p.lat]) } })),
     });
     ensure('vehicles', {
       type: 'FeatureCollection',
-      features: (vehicles.data?.data ?? []).map((vehicle) => ({ type: 'Feature', properties: { estimated: vehicle.positionSource === 'ESTIMATED' || vehicle.state !== 'LIVE', label: vehicle.label }, geometry: { type: 'Point', coordinates: [vehicle.location.lng, vehicle.location.lat] } })),
+      features: (vehicles.data?.data ?? []).map((vehicle, index) => ({ type: 'Feature', properties: { key: vehicleKey(vehicle, index), estimated: vehicle.positionSource === 'ESTIMATED' || vehicle.state !== 'LIVE', label: vehicle.label }, geometry: { type: 'Point', coordinates: [vehicle.location.lng, vehicle.location.lat] } })),
     });
     if (!map.getSource('me-accuracy')) {
       map.addSource('me-accuracy', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
@@ -368,11 +423,69 @@ export function LiveMap({ settings, theme, savedToggle, isSaved }: { settings: S
         paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, 3, 15, 7], 'circle-color': '#f0c44c', 'circle-stroke-color': '#050508', 'circle-stroke-width': 1.5, 'circle-opacity': ['case', ['get', 'estimated'], 0.45, 1] },
       });
     }
+    // The tapped vehicle gets a ring, so it can be told apart from the others.
+    if (!map.getLayer('vehicle-selected')) {
+      map.addLayer({
+        id: 'vehicle-selected', type: 'circle', source: 'vehicles', filter: ['==', ['get', 'key'], ''],
+        paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, 9, 15, 14], 'circle-color': 'rgba(0,0,0,0)', 'circle-stroke-color': '#2f7cf6', 'circle-stroke-width': 3 },
+      });
+    }
+    map.setFilter('vehicle-selected', ['==', ['get', 'key'], selectedVehicleKey ?? '']);
     const visible = (on: boolean) => (on ? 'visible' : 'none');
     for (const level of LEVELS) if (map.getLayer(`flow-${level}`)) map.setLayoutProperty(`flow-${level}`, 'visibility', visible(layers.traffic));
     map.setLayoutProperty('vehicles', 'visibility', visible(layers.transport));
+    map.setLayoutProperty('vehicle-selected', 'visibility', visible(layers.transport));
     }
-  }, [ready, flow.data, vehicles.data, layers.traffic, layers.transport, fix, placeAccuracy]);
+  }, [ready, flow.data, vehicles.data, layers.traffic, layers.transport, fix, placeAccuracy, selectedVehicleKey]);
+
+  // ── Taps on what MoveAU draws in the map itself: vehicles and traffic speeds ──
+  // Markers (parking, fuel, incidents, you) are buttons with their own taps. A tap on empty map closes the details.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || ready === 0) return;
+    const tappable = () => ['vehicles', ...LEVELS.map((level) => `flow-${level}`)].filter((id) => map.getLayer(id) && map.getLayoutProperty(id, 'visibility') !== 'none');
+    const onClick = (event: MapMouseEvent) => {
+      // Directions has its own taps (choosing another route); navigation keeps the map clear.
+      if (navigatingRef.current || directionsOpenRef.current) return;
+      if ((event.originalEvent?.target as Element | null)?.closest?.('.maplibregl-marker')) return;
+      const { x, y } = event.point;
+      // A finger is wider than a dot: look 16 px around the tap and take the nearest.
+      const pad = 16;
+      const layerIds = tappable();
+      const hits = layerIds.length ? map.queryRenderedFeatures([[x - pad, y - pad], [x + pad, y + pad]], { layers: layerIds }) : [];
+      const distance = (feature: (typeof hits)[number]) => {
+        if (feature.geometry.type !== 'Point') return pad * 2;
+        const at = map.project(feature.geometry.coordinates as [number, number]);
+        return Math.hypot(at.x - x, at.y - y);
+      };
+      const vehicle = hits.filter((feature) => feature.layer.id === 'vehicles').sort((a, b) => distance(a) - distance(b))[0];
+      if (vehicle) {
+        tap();
+        setFollowVehicle(false);
+        setSelected({ kind: 'vehicle', key: String(vehicle.properties?.key ?? '') });
+        return;
+      }
+      const segment = hits.find((feature) => feature.layer.id.startsWith('flow-'));
+      if (segment) {
+        tap();
+        setSelected({ kind: 'segment', id: String(segment.properties?.id ?? '') });
+        return;
+      }
+      setSelected(null);
+    };
+    // A pointer over something tappable, on a computer.
+    const onMove = (event: MapMouseEvent) => {
+      const layerIds = tappable();
+      const over = layerIds.length ? map.queryRenderedFeatures([[event.point.x - 4, event.point.y - 4], [event.point.x + 4, event.point.y + 4]], { layers: layerIds }).length > 0 : false;
+      map.getCanvas().style.cursor = over ? 'pointer' : '';
+    };
+    map.on('click', onClick);
+    map.on('mousemove', onMove);
+    return () => {
+      map.off('click', onClick);
+      map.off('mousemove', onMove);
+    };
+  }, [ready]);
 
   // ── Markers: accessible buttons, with text and pattern as well as colour ──
   useEffect(() => {
@@ -452,7 +565,7 @@ export function LiveMap({ settings, theme, savedToggle, isSaved }: { settings: S
     if (!directionsWanted) return;
     clearDirectionsWanted();
     setSelected(null);
-    setDestination(null);
+    setDestination(directionsWanted.to);
     setDirectionsOpen(true);
   }, [directionsWanted, clearDirectionsWanted]);
 
@@ -487,6 +600,7 @@ export function LiveMap({ settings, theme, savedToggle, isSaved }: { settings: S
   const waiting = [parking, fuelStations, incidents, vehicles].some((query) => query.error && !query.data);
   const legend = flow.data?.data.legend;
   const hasFlow = (flow.data?.data.segments.length ?? 0) > 0;
+  const selectedSegment = selected?.kind === 'segment' ? ((flow.data?.data.segments ?? []).find((segment) => segment.id === selected.id) ?? null) : null;
   const followLabel = follow === 'off' ? 'Show my location' : follow === 'follow' ? 'Turn the map with me' : 'Keep north up';
 
   return (
@@ -551,18 +665,21 @@ export function LiveMap({ settings, theme, savedToggle, isSaved }: { settings: S
         </div>
       ) : null}
 
-      {!navigating && !directionsOpen && (hasFlow || layers.parking || layers.traffic) ? (
+      {!navigating && !directionsOpen ? (
         <aside className="legend glass" aria-label="Map key">
           <button type="button" className="section-label" onClick={() => setLegendOpen((open) => !open)} aria-expanded={legendOpen}>
             Key {legendOpen ? '−' : '+'}
           </button>
           {legendOpen ? (
             <div>
+              <p className="legend-hint">Tap anything on the map for details.</p>
               <div className="legend-row"><span className="pin available solid">P 124</span> spaces reported free</div>
               <div className="legend-row"><span className="pin limited solid">P ~20</span> almost full (under 10%)</div>
               <div className="legend-row"><span className="pin full solid">P FULL</span> reported full</div>
               <div className="legend-row"><span className="pin unknown outline">P ?</span> unknown <span className="pin unknown dotted">P ?</span> out of date</div>
+              <div className="legend-row"><span className="fuel-pin legend-sample"><small>fuel</small>¢/L</span> price, cents a litre <span className="fuel-pin legend-sample cheap"><small>★</small>¢/L</span> cheapest after the detour</div>
               <div className="legend-row"><span className="incident-pin small"><span>!</span></span> crash or hazard <span className="incident-pin small roadworks"><span>RW</span></span> roadworks</div>
+              <div className="legend-row"><span className="vehicle-dot" aria-hidden="true" /> train or Metro, live position <span className="vehicle-dot faded" aria-hidden="true" /> estimated or out of date</div>
               {legend && hasFlow
                 ? LEVELS.map((level) => (
                     <div className="legend-row" key={level}>
@@ -585,7 +702,7 @@ export function LiveMap({ settings, theme, savedToggle, isSaved }: { settings: S
               id={selected.id}
               onClose={() => setSelected(null)}
               saved={isSaved(selected.id)}
-              onToggleSave={(item: ParkingItem) => savedToggle({ id: item.facility.id, kind: 'car_park', name: item.facility.name })}
+              onToggleSave={(item: ParkingItem) => savedToggle({ id: item.facility.id, kind: 'car_park', name: item.facility.name, location: item.facility.location })}
               onDirections={(item: ParkingItem) => directionsTo({ name: item.facility.name, address: item.facility.address ?? '', location: item.facility.location, kind: 'parking' })}
             />
           ) : selected.kind === 'fuel' ? (
@@ -593,16 +710,29 @@ export function LiveMap({ settings, theme, savedToggle, isSaved }: { settings: S
               item={selected.item}
               onClose={() => setSelected(null)}
               saved={isSaved(selected.item.station.id)}
-              onToggleSave={() => savedToggle({ id: selected.item.station.id, kind: 'fuel_station', name: selected.item.station.name })}
+              onToggleSave={() => savedToggle({ id: selected.item.station.id, kind: 'fuel_station', name: selected.item.station.name, location: selected.item.station.location })}
               onDirections={() => directionsTo({ name: selected.item.station.name, address: selected.item.station.address ?? '', location: selected.item.station.location, kind: 'fuel' })}
             />
-          ) : (
+          ) : selected.kind === 'incident' ? (
             <IncidentSheet incident={selected.item} onClose={() => setSelected(null)} />
+          ) : selected.kind === 'vehicle' ? (
+            <VehicleSheet vehicle={selectedVehicle} following={followVehicle} onFollow={followThisVehicle} onClose={() => setSelected(null)} />
+          ) : selected.kind === 'segment' ? (
+            <SegmentSheet segment={selectedSegment} legendLabel={selectedSegment && legend ? legend[selectedSegment.level].label : null} onClose={() => setSelected(null)} />
+          ) : (
+            <MeSheet
+              fix={fix}
+              onClose={() => setSelected(null)}
+              onNearby={() => {
+                setSelected(null);
+                location.hash = 'nearby';
+              }}
+            />
           )}
         </div>
       ) : null}
 
-      {directionsOpen ? <Directions map={mapRef.current} ready={ready} settings={settings} initialDestination={destination} onClose={closeDirections} onNavigating={onNavigating} onPreview={onPreview} /> : null}
+      {directionsOpen ? <Directions key={destination ? `${destination.location.lng},${destination.location.lat}` : 'search'} map={mapRef.current} ready={ready} settings={settings} initialDestination={destination} onClose={closeDirections} onNavigating={onNavigating} onPreview={onPreview} /> : null}
     </div>
   );
 }

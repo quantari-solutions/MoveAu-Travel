@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { FoodPick, FuelPick, ParkingPick, TripBriefing, TripDisruption, TripMode } from './api';
 import { DemoTag, Icon, Notices } from './components';
 import { clock, distance, duration, money } from './format';
-import { showOnMap } from './mapFocus';
+import { requestDirections, showOnMap } from './mapFocus';
 import { tap } from './native';
 
 /** A trip briefing: every way to go, what might delay it, and fuel, food and parking for the trip. */
@@ -134,6 +134,17 @@ function FoodItem({ pick }: { pick: FoodPick }) {
           {pick.open === 'open' ? (pick.closesAt ? ` · open until ${pick.closesAt}` : ' · open') : ' · hours unknown, check before you go'}
         </div>
       </div>
+      <button
+        type="button"
+        className="cell-action"
+        aria-label={`Directions to ${pick.place.name}`}
+        onClick={() => {
+          tap();
+          requestDirections({ name: pick.place.name, address: '', location: pick.place.location, kind: 'food' });
+        }}
+      >
+        <Icon name="directions" />
+      </button>
     </li>
   );
 }

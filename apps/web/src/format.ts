@@ -42,6 +42,11 @@ export function clock(ms: number | string, timeZone = 'Australia/Sydney'): strin
   return new Intl.DateTimeFormat('en-AU', { hour: 'numeric', minute: '2-digit', timeZone }).format(typeof ms === 'string' ? Date.parse(ms) : ms);
 }
 
+/** "Tue 8 Dec, 3:05 pm" in Sydney time. */
+export function dayTime(iso: string, timeZone = 'Australia/Sydney'): string {
+  return new Intl.DateTimeFormat('en-AU', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone }).format(Date.parse(iso));
+}
+
 const STATE_LABELS: Record<DataState, { label: string; tone: 'good' | 'neutral' | 'bad' | 'accent' }> = {
   LIVE: { label: 'Live', tone: 'good' },
   SCHEDULED: { label: 'Scheduled', tone: 'neutral' },

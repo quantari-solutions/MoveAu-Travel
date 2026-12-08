@@ -11,6 +11,14 @@ The app opens on a full-screen map.
 - **Your location.** MoveAU asks for precise location once, then follows the phone's GPS about once a second while the app is open. You show as a blue dot with an accuracy circle and, while moving, a cone in the direction of travel. It stops when the app goes to the background; MoveAU doesn't track you in the background.
 - **Locate button.** Tap once to centre on you and follow; again to turn the map with your heading (compass); again to stop following. Dragging the map stops following too.
 - **Layers.** The chips at the top switch Parking, Fuel, Traffic and Transport on and off. What is shown is fetched for the part of the map on screen and refreshed while you look at it.
+- **Tap anything for details.** Everything MoveAU draws on the map opens a details sheet when tapped; a tap on empty map closes it, and so does switching that layer off. The **Key** (bottom left) says what each mark means.
+  - **Car park pin:** spaces now, when it was updated, price, eligibility, the estimate for your arrival time, Save and Directions.
+  - **Fuel pin:** prices for every fuel, when each was reported, Save and Directions.
+  - **Incident diamond:** what happened, road and direction, closure, when it started and the clearance time if the source gives one.
+  - **Yellow dot (Transport):** a Sydney Trains or Sydney Metro service, from Transport for NSW's live positions. Shows the line, the trip's description, speed and heading, how full it is when the feed says, whether the position is live GPS, estimated or out of date, and the route code. **Follow on the map** keeps the camera on it as it moves; dragging the map or the locate button stops following. A faded dot is an estimated or out-of-date position.
+  - **Coloured traffic line:** the road, speed now, the usual speed when the road is clear, and the percentage of the usual speed.
+  - **Blue dot (you):** how accurate the position is, whether you are moving, when it was updated, and a shortcut to Nearby.
+- **Lists elsewhere open the same details.** Saved car parks and fuel stations open on the map (fuel stations saved before 8 Dec 2026 have no location kept: tap opens the map, save again to fix). Transport alerts on Nearby and incidents under a Directions route open in place with the full text, lines, and from and until times. Food places on a trip briefing have a Directions button.
 - **Refresh.** The round-arrows button at the top right brings everything up to date for where you are now: it gets a new position fix, centres the map on you, and fetches again every live layer (parking, fuel, traffic, transport), Nearby, the car park or fuel station that is open, an arrival estimate that is open, a trip briefing that is shown (from your new position if it starts at My location), and the update check. It spins until those requests finish (at most 20 seconds), then says "Updated".
 - **Switching features.** The tabs along the bottom are Map, Nearby, Trips, Saved and Profile. The phone's back button always returns to the map.
 
@@ -65,4 +73,6 @@ To switch GitHub issues on, create a fine-grained token at GitHub, Settings, Dev
 - Heavy use of the public Valhalla, Photon and OpenFreeMap services; their usage policies allow light use and need checking before a public launch.
 - That `sidestore://` links open SideStore on every SideStore version.
 - Live traffic in route times (the router uses typical speeds).
-- The TfNSW Trip Planner, place finder and car park history against the live API (tested with fixtures only), and whether Render can reach the Valhalla router.
+- Live fares from the TfNSW Trip Planner: it answered with journeys and real-time legs on Render on 8 Dec 2026, but its fare tickets list was empty, so fares show as unknown.
+- The line names on the yellow dots. MoveAU turns Sydney Trains route codes (for example `BMT_…` to Blue Mountains Line) and Metro codes into line names; a code it doesn't know shows as the code itself. The codes in the live feed haven't been compared with that list yet: the server now logs the route-code prefixes it receives at start-up (`check: vehicle-fields`, counts and public route codes only) so they can be.
+- Tapping the dots and lines on a real phone (checked in a phone-sized browser with demo data).

@@ -98,3 +98,26 @@ export async function checkProviders(deps: ProviderCheckDeps): Promise<void> {
     });
   }
 }
+
+/**
+ * What the live vehicle feeds send, as counts: which route-code prefixes, and
+ * whether occupancy, bearing and labels are filled. The app turns route codes
+ * into line names; this shows whether the codes it knows are the ones arriving.
+ * Public timetable codes only: nothing about any traveller.
+ */
+export function summariseVehicles(vehicles: ReadonlyArray<{ mode: string; routeId: string | null; label: string | null; occupancy: string | null; bearing: number | null; positionSource: string; state: string }>): Record<string, unknown> {
+  const count = (values: string[]) => Object.fromEntries([...values.reduce((map, value) => map.set(value, (map.get(value) ?? 0) + 1), new Map<string, number>())].sort((a, b) => b[1] - a[1]).slice(0, 20));
+  const prefix = (routeId: string | null) => (routeId ? routeId.split(/[_\s-]/)[0]!.slice(0, 12) : '(none)');
+  return {
+    check: 'vehicle-fields',
+    total: vehicles.length,
+    modes: count(vehicles.map((vehicle) => vehicle.mode)),
+    routePrefixes: count(vehicles.map((vehicle) => `${vehicle.mode}:${prefix(vehicle.routeId)}`)),
+    sampleRouteIds: [...new Set(vehicles.map((vehicle) => vehicle.routeId).filter(Boolean))].slice(0, 6),
+    sampleLabels: [...new Set(vehicles.map((vehicle) => vehicle.label).filter(Boolean))].slice(0, 4).map((label) => String(label).slice(0, 60)),
+    withOccupancy: vehicles.filter((vehicle) => vehicle.occupancy).length,
+    withBearing: vehicles.filter((vehicle) => vehicle.bearing !== null).length,
+    estimated: vehicles.filter((vehicle) => vehicle.positionSource === 'ESTIMATED').length,
+    states: count(vehicles.map((vehicle) => vehicle.state)),
+  };
+}

@@ -2458,3 +2458,90 @@ button.row:active {
     font-size: 16px;
   }
 }
+
+/* Label and value pairs in a details sheet. */
+.facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 6px 14px;
+  margin: 0;
+  font-size: 14px;
+}
+.facts dt {
+  color: var(--text-faint);
+  font-weight: 600;
+}
+.facts dd {
+  margin: 0;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+/* Map key: samples of the dots and pins drawn on the map */
+.legend-hint {
+  margin: 0 0 6px;
+  color: var(--text-muted);
+}
+.legend .fuel-pin.legend-sample {
+  font-size: 10px;
+  padding: 1px 5px;
+}
+.vehicle-dot {
+  display: inline-block;
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #f0c44c;
+  border: 1.5px solid #050508;
+}
+.vehicle-dot.faded {
+  opacity: 0.45;
+}
+.me-dot[role='button'] {
+  cursor: pointer;
+}
+/* A list row whose main part opens the item (the Remove button stays separate) */
+.row-open {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.row-open:disabled {
+  cursor: default;
+}
+.row-hint {
+  font-size: 12px;
+  color: var(--accent);
+  margin-top: 2px;
+}
+/* A transport alert that opens in place */
+.alert-row {
+  flex-direction: column;
+  align-items: stretch;
+}
+.alert-row .row-open {
+  width: 100%;
+}
+.alert-details {
+  font-size: 14px;
+}
+.alert-details p {
+  margin: 6px 0;
+  white-space: pre-line;
+}
+.alert-row .chev {
+  transform: rotate(90deg);
+}
+.alert-row .chev.up {
+  transform: rotate(-90deg);
+}

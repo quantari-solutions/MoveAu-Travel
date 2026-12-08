@@ -4,7 +4,7 @@ import type { FeatureCollection } from 'geojson';
 import { api, ApiRequestError, type Place, type Route, type RouteIncident, type TravelMode } from '../api';
 import { Icon } from '../components';
 import { recordProblem } from '../diagnostics';
-import { age, duration } from '../format';
+import { age, dayTime, duration } from '../format';
 import { retryLocation, useLocation } from '../location';
 import { advance, announcement, announcer, arrivalTime, cumulative, incidentsAhead, shortDistance, snapToLine, spokenDistance, track, turnSymbol, type Announcer, type Progress, type Tracker } from '../nav';
 import { onBack, tap } from '../native';
@@ -648,15 +648,7 @@ export function Directions({
           {route && route.incidents.length ? (
             <div className="list dir-incidents">
               {route.incidents.slice(0, 4).map((item) => (
-                <div key={item.incident.id} className="row">
-                  <span className={`tag ${item.incident.isClosure ? 'bad' : 'neutral'}`}>{item.incident.isClosure ? 'closure' : item.incident.category.replace('_', ' ')}</span>
-                  <div className="row-main">
-                    <div className="row-title">{item.incident.title}</div>
-                    <div className="faint">
-                      {shortDistance(item.metresAlongRoute)} along the route · updated {age(item.incident.lastUpdatedAt, Date.now())}
-                    </div>
-                  </div>
-                </div>
+                <RouteIncidentRow key={item.incident.id} item={item} />
               ))}
             </div>
           ) : null}
@@ -671,6 +663,51 @@ export function Directions({
             </button>
           )}
         </>
+      ) : null}
+    </div>
+  );
+}
+
+/** An incident on the chosen route: the headline, and when tapped, what the traffic authority said about it. */
+function RouteIncidentRow({ item }: { item: RouteIncident }) {
+  const [open, setOpen] = useState(false);
+  const { incident } = item;
+  const now = Date.now();
+  return (
+    <div className={`row alert-row${open ? ' open' : ''}`}>
+      <button
+        type="button"
+        className="row-open"
+        aria-expanded={open}
+        onClick={() => {
+          tap();
+          setOpen((value) => !value);
+        }}
+      >
+        <span className={`tag ${incident.isClosure ? 'bad' : 'neutral'}`}>{incident.isClosure ? 'closure' : incident.category.replace('_', ' ')}</span>
+        <div className="row-main">
+          <div className="row-title">{incident.title}</div>
+          <div className="faint">
+            {shortDistance(item.metresAlongRoute)} along the route · updated {age(incident.lastUpdatedAt, now)}
+          </div>
+        </div>
+        <span className={`chev${open ? ' up' : ''}`} aria-hidden="true"><Icon name="chevron" /></span>
+      </button>
+      {open ? (
+        <div className="alert-details">
+          {incident.description ? <p>{incident.description}</p> : <p className="faint">The traffic authority gave no more detail than the headline.</p>}
+          <dl className="facts">
+            {incident.roads.length ? (<><dt>Road</dt><dd>{incident.roads.join(', ')}{incident.direction ? ` (${incident.direction})` : ''}</dd></>) : null}
+            <dt>Severity</dt>
+            <dd>{incident.severity === 'unknown' ? 'Not given' : incident.severity}</dd>
+            <dt>Closed</dt>
+            <dd>{incident.isClosure ? 'Yes' : 'No closure reported'}</dd>
+            {incident.startedAt ? (<><dt>Started</dt><dd>{dayTime(incident.startedAt)}</dd></>) : null}
+            <dt>Clears</dt>
+            <dd>{incident.expectedClearanceAt ? `Expected ${dayTime(incident.expectedClearanceAt)}` : 'Not given by the source'}</dd>
+          </dl>
+          <p className="faint">Source: {incident.sources.map((source) => source.providerName).join(', ') || 'traffic authority'}</p>
+        </div>
       ) : null}
     </div>
   );

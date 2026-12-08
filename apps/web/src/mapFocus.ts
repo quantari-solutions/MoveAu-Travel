@@ -1,6 +1,6 @@
 import { useCallback, useSyncExternalStore } from 'react';
 import type { LngLat } from '@moveau/shared-types';
-import type { TripBriefing } from './api';
+import type { Place, TripBriefing } from './api';
 
 /** A place the Live Map should show next: it flies there and opens the details. */
 export interface MapFocus {
@@ -60,17 +60,17 @@ export function useTripFocus(): [TripBriefing | null, () => void] {
   return [trip, clear];
 }
 
-/** A request to open Directions on the map, from another screen. */
-let pendingDirections = false;
+/** A request to open Directions on the map, from another screen: to a place, or with the destination still to choose. */
+let pendingDirections: { to: Place | null } | null = null;
 const directionListeners = new Set<() => void>();
 
-export function requestDirections(): void {
-  pendingDirections = true;
+export function requestDirections(to: Place | null = null): void {
+  pendingDirections = { to };
   directionListeners.forEach((listener) => listener());
   location.hash = 'map';
 }
 
-export function useDirectionsRequest(): [boolean, () => void] {
+export function useDirectionsRequest(): [{ to: Place | null } | null, () => void] {
   const wanted = useSyncExternalStore(
     (listener) => {
       directionListeners.add(listener);
@@ -79,7 +79,7 @@ export function useDirectionsRequest(): [boolean, () => void] {
     () => pendingDirections,
   );
   const clear = useCallback(() => {
-    pendingDirections = false;
+    pendingDirections = null;
     directionListeners.forEach((listener) => listener());
   }, []);
   return [wanted, clear];
