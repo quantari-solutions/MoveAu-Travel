@@ -150,15 +150,30 @@ export interface RailTable extends RailDistances {
 
 const cellText = (cell: Cell | undefined) => (cell === undefined ? '' : String(cell).trim());
 
-/** Finds a station-by-station grid in a sheet: a header row with TSN and Station Name, then one row per station. */
+/**
+ * Finds a station-by-station grid in a sheet: a header row with TSN, then one
+ * row per station. The names are in a "Station Name" column or, as in TfNSW's
+ * 2026 workbook ("Rail Distances (over the track in Km)"), the column straight
+ * after the TSN.
+ */
 function findGrid(sheet: Sheet): { header: number; tsn: number; name: number } | null {
   for (let r = 0; r < Math.min(sheet.rows.length, 20); r++) {
     const row = sheet.rows[r] ?? [];
     const tsn = row.findIndex((cell) => /^tsn$/i.test(cellText(cell)));
-    const name = row.findIndex((cell) => /^(station|stop|wharf) name$/i.test(cellText(cell)));
-    if (tsn >= 0 && name >= 0) return { header: r, tsn, name };
+    if (tsn < 0) continue;
+    const named = row.findIndex((cell) => /^(station|stop|wharf) name$/i.test(cellText(cell)));
+    if (named >= 0) return { header: r, tsn, name: named };
+    const next = sheet.rows[r + 1]?.[tsn + 1];
+    if (typeof next === 'string' && /[a-z]/i.test(next)) return { header: r, tsn, name: tsn + 1 };
   }
   return null;
+}
+
+/** Prefers the newest track distance sheet: "2026 New Rail Track Distance" over an older "Rail". */
+function sheetRank(name: string): number {
+  const kind = /track/i.test(name) ? 2 : /rail|train/i.test(name) ? 1 : 0;
+  const year = Math.max(0, ...(name.match(/\b20\d\d\b/g) ?? []).map(Number));
+  return kind * 10_000 + year;
 }
 
 /** Reads the rail track distance grid from TfNSW's workbook. */
@@ -166,13 +181,14 @@ export function railTableFrom(sheets: Sheet[]): RailTable | null {
   const candidates = sheets
     .map((sheet) => ({ sheet, grid: findGrid(sheet) }))
     .filter((entry): entry is { sheet: Sheet; grid: NonNullable<ReturnType<typeof findGrid>> } => entry.grid !== null && !/ferry|wharf|light/i.test(entry.sheet.name));
-  const chosen = candidates.find((entry) => /rail|train|track/i.test(entry.sheet.name)) ?? candidates[0];
+  const chosen = [...candidates].sort((a, b) => sheetRank(b.sheet.name) - sheetRank(a.sheet.name))[0];
   if (!chosen) return null;
   const { sheet, grid } = chosen;
   const headerRow = sheet.rows[grid.header] ?? [];
 
   const tsnOf: string[] = [];
   const indexOfKey = new Map<string, number>();
+  const keyOf: string[] = [];
   const indexOfTsn = new Map<string, number>();
   const rowOfStation: Cell[][] = [];
   for (let r = grid.header + 1; r < sheet.rows.length; r++) {
@@ -185,6 +201,7 @@ export function railTableFrom(sheets: Sheet[]): RailTable | null {
     tsnOf.push(tsn);
     rowOfStation.push(row);
     indexOfTsn.set(tsn, index);
+    keyOf.push(stationKey(name));
     if (!indexOfKey.has(stationKey(name))) indexOfKey.set(stationKey(name), index);
   }
   const n = tsnOf.length;
@@ -211,16 +228,16 @@ export function railTableFrom(sheets: Sheet[]): RailTable | null {
   });
   if (!pairs) return null;
 
+  // A platform's number can be another station's number (the newer stations have 7 digits, like
+  // platforms), so a number counts only when the station's name agrees, or there is no name.
+  const agrees = (index: number, key: string | null) => key === null || keyOf[index] === key || keyOf[index]!.includes(key) || key.includes(keyOf[index]!);
   const find = (stop: FareStop): number | null => {
+    const key = stop.name ? stationKey(stop.name) : null;
     for (const id of stop.ids) {
       const index = indexOfTsn.get(id);
-      if (index !== undefined) return index;
+      if (index !== undefined && agrees(index, key)) return index;
     }
-    if (stop.name) {
-      const index = indexOfKey.get(stationKey(stop.name));
-      if (index !== undefined) return index;
-    }
-    return null;
+    return key === null ? null : indexOfKey.get(key) ?? null;
   };
   const header = headerRow.slice(0, grid.name + 1).map((cell) => cellText(cell).slice(0, 30));
   return {

@@ -1,9 +1,11 @@
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { deflateRawSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
-import { createOpalDistances, railTableFrom, readWorkbook, stationKey } from '../src/opal-distances';
+import { createOpalDistances, OPAL_DISTANCES_FILE, railTableFrom, readWorkbook, stationKey } from '../src/opal-distances';
+import { estimateOpalFare } from '../src/opal-fares';
 
 /** A minimal .xlsx: a zip of XML parts (CRCs aren't checked by the reader). */
 function zip(files: Record<string, string>): Buffer {
@@ -78,6 +80,10 @@ describe('TfNSW’s Opal distance table', () => {
     expect(rail.km(townHall, wynyard)).toBe(0.79);
     expect(rail.km(central, { ids: ['1'], name: 'Nowhere', location: null })).toBeNull();
     expect(rail.has(wynyard)).toBe(true);
+    // A platform numbered like another station: the name decides.
+    const centralPlatform = { ids: ['200070', '200060'], name: 'Central Station, Sydney', location: null };
+    expect(rail.km(centralPlatform, wynyard)).toBe(2);
+    expect(rail.km({ ids: ['200070'], name: 'Somewhere Else', location: null }, wynyard)).toBeNull();
   });
 
   it('matches station names the way the planner writes them', () => {
@@ -128,5 +134,32 @@ describe('TfNSW’s Opal distance table', () => {
     // Without the copy, it downloads.
     const missing = createOpalDistances({ fetch: fakeFetch, url: 'https://opendata.example/table.xlsx', file: join(folder, 'missing.xlsx'), now: () => 0, userAgent: 'test', log: () => undefined });
     expect(await missing.load()).toMatchObject({ ok: false, from: 'download', failure: 'login_required', status: 403 });
+  });
+});
+
+describe('the copy of TfNSW’s workbook kept in the repository', () => {
+  // services/api/data/opal-distance-tables.xlsx: "Open Data Opal Distance Tables and Opal Fare Values", 17 June 2026.
+  const rail = railTableFrom(readWorkbook(readFileSync(fileURLToPath(OPAL_DISTANCES_FILE))))!;
+  const station = (ids: string[], name: string) => ({ ids, name, location: null });
+  const CENTRAL = station(['2000334', '200060'], 'Central Station');
+
+  it('reads the 2026 track distances, not the older Rail sheet', () => {
+    expect(rail.grid).toMatchObject({ sheet: '2026 New Rail Track Distance', stations: 322 });
+    expect(rail.grid.pairs).toBeGreaterThan(50_000);
+  });
+
+  it('gives the distances TfNSW prints, by station number and by name', () => {
+    expect(rail.km(CENTRAL, station(['215020'], 'Parramatta Station'))).toBe(23.04);
+    expect(rail.km(station([], 'Gosford Station'), CENTRAL)).toBe(71.96);
+    expect(rail.km(CENTRAL, station(['202020'], 'Domestic Airport Station'))).toBe(6.63);
+    expect(rail.km(CENTRAL, station(['2155384'], 'Tallawong Station'))).toBe(45.21);
+  });
+
+  it('prices a train trip exactly from it', () => {
+    const tuesday8am = Date.parse('2026-12-07T21:00:00Z');
+    const parramatta = { ids: ['2150335', '215020'], name: 'Parramatta Station', location: { lat: -33.817, lng: 151.0045 } };
+    const fare = estimateOpalFare([{ mode: 'rail', notOpal: null, stockton: false, startAt: tuesday8am, endAt: tuesday8am + 25 * 60_000, from: { ...CENTRAL, location: { lat: -33.8832, lng: 151.2063 } }, to: parramatta, pathKm: null }], rail)!;
+    expect(fare).toMatchObject({ minCents: 620, maxCents: 620 });
+    expect(fare.explanation).toMatch(/23 km by TfNSW's track distance table, peak: \$6\.20/);
   });
 });

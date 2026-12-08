@@ -4,9 +4,9 @@ import { airportFeeFor, earlyMorningPeak, EARLY_MORNING_PEAK_START, estimateOpal
 const stop = (name: string, lat: number | null, lng: number | null, ids: string[] = []): FareStop => ({ ids, name, location: lat === null || lng === null ? null : { lat, lng } });
 const CENTRAL = stop('Central Station', -33.8832, 151.2063, ['2000334', '200060']);
 const PARRAMATTA = stop('Parramatta Station', -33.817, 151.0045, ['215020']);
-const DOMESTIC = stop('Domestic Airport Station', -33.9337, 151.1813, ['202030']);
+const DOMESTIC = stop('Domestic Airport Station', -33.9337, 151.1813, ['202020']);
 const MASCOT = stop('Mascot Station', -33.9213, 151.1878, ['202010']);
-const INTERNATIONAL = stop('International Airport Station, Sydney International Airport', -33.9354, 151.1662, ['202020']);
+const INTERNATIONAL = stop('International Airport Station, Sydney International Airport', -33.9354, 151.1662, ['202030']);
 const GREEN_SQUARE = stop('Green Square Station, Zetland', -33.9055, 151.2028, ['201710']);
 const CIRCULAR_QUAY = stop('Circular Quay, Wharf 3', -33.8615, 151.2108);
 const MANLY = stop('Manly Wharf', -33.8003, 151.2846);
@@ -32,7 +32,7 @@ function table(pairs: Record<string, number>): RailDistances {
   };
   return { km: find, has: (s) => s.ids.some((id) => Object.keys(pairs).some((key) => key.split(':').includes(id))) };
 }
-const RAIL = table({ '200060:215020': 23.23, '200060:202030': 7.4, '200060:202010': 6.3, '202010:202030': 1.6, '200060:999999': 70.1 });
+const RAIL = table({ '200060:215020': 23.23, '200060:202020': 6.63, '200060:202010': 6.3, '202010:202020': 1.6, '200060:999999': 70.1 });
 
 describe('Opal fares from TfNSW’s published fares', () => {
   it('charges a train trip by TfNSW’s track distance, at peak', () => {

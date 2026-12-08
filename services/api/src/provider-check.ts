@@ -133,6 +133,7 @@ export function opalFareCheck(body: unknown, journeys: ReturnType<typeof journey
       total: railStops.length,
       byId: rail ? railStops.filter((stop) => rail.has({ ...stop, name: null })).length : null,
       byName: rail ? railStops.filter((stop) => rail.has({ ...stop, ids: [] })).length : null,
+      matched: rail ? railStops.filter((stop) => rail.has(stop)).length : null,
       idDigits: count(railStops.map((stop) => stop.ids.map((id) => (/^\d+$/.test(id) ? `${id.length}d` : 'text')).join('>') || 'none')),
     },
     ridesWithPath: rides.filter((leg) => Array.isArray(leg.coords) && leg.coords.length > 1).length,
