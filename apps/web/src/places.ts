@@ -1,5 +1,6 @@
 import { api, type Place } from './api';
 import { getLocation, startLocation, type Fix } from './location';
+import { suburbsMatching } from './suburbs';
 
 /**
  * Place search shared by every place picker (Directions, Trips From and To):
@@ -19,6 +20,35 @@ function positionFor(fix: Pick<Fix, 'lng' | 'lat'> | null | undefined): { lng: n
   return latest ? { lng: latest.lng, lat: latest.lat } : null;
 }
 
+/**
+ * The places the app can name at once, without the network: the suburbs it
+ * carries, nearest first. Shown the moment a letter is typed; the server's
+ * stations, streets and places merge in behind them.
+ */
+export function instantPlaces(query: string, fix: Pick<Fix, 'lng' | 'lat'> | null | undefined, limit = 5): Place[] {
+  const q = query.trim();
+  if (q.length < 2) return [];
+  return suburbsMatching(q, positionFor(fix), limit);
+}
+
+const sameSpot = (a: Place, b: Place) => Math.abs(a.location.lng - b.location.lng) < 0.01 && Math.abs(a.location.lat - b.location.lat) < 0.01;
+const sameName = (a: Place, b: Place) => a.name.trim().toLowerCase() === b.name.trim().toLowerCase();
+
+/** The instant suburbs first, then the server's places that are not the same suburb again. */
+export function mergePlaces(instant: Place[], fromServer: Place[], limit = 8): Place[] {
+  const out = [...instant];
+  for (const place of fromServer) {
+    if (out.some((have) => sameName(have, place) && (place.kind === 'suburb' || have.kind === place.kind || sameSpot(have, place)))) continue;
+    out.push(place);
+  }
+  return out.slice(0, limit);
+}
+
+/**
+ * Every place for what was typed: the instant suburbs, then the server's
+ * stations, streets, addresses and places merged in. If the server does not
+ * answer, the suburbs still do, so a trip to a suburb never waits on it.
+ */
 export function searchPlaces(query: string, fix: Pick<Fix, 'lng' | 'lat'> | null | undefined): Promise<Place[]> {
   const q = query.trim();
   const near = positionFor(fix);
@@ -26,10 +56,12 @@ export function searchPlaces(query: string, fix: Pick<Fix, 'lng' | 'lat'> | null
   const key = `${q.toLowerCase()}|${near ? `${near.lng.toFixed(2)},${near.lat.toFixed(2)}` : ''}`;
   const hit = cache.get(key);
   if (hit) return hit;
+  const instant = instantPlaces(q, near);
   const pending = api.places(q, near).then(
-    (answer) => answer.data,
+    (answer) => mergePlaces(instant, answer.data),
     (error: unknown) => {
       cache.delete(key);
+      if (instant.length) return instant;
       throw error;
     },
   );

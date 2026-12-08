@@ -37,7 +37,7 @@ import {
   type Tracker,
 } from '../nav';
 import { onBack, tap } from '../native';
-import { kindLabel, SEARCH_DEBOUNCE_MS, searchPlaces } from '../places';
+import { instantPlaces, kindLabel, SEARCH_DEBOUNCE_MS, searchPlaces } from '../places';
 import { foodToSend, opalCardToSend, type Settings } from '../settings';
 import { useSpeech } from '../voice';
 import { useCommands, type Command, type CommandResult } from '../commands';
@@ -258,6 +258,12 @@ export function Directions({
       return;
     }
     let cancelled = false;
+    // Suburbs the app carries show at once; the server's stations, streets and places follow.
+    const instant = instantPlaces(q, fix);
+    if (instant.length) {
+      setResults(instant);
+      setSearchNote(null);
+    }
     const timer = setTimeout(() => {
       searchPlaces(q, fix)
         .then((found) => {
@@ -267,6 +273,7 @@ export function Directions({
         })
         .catch((error: Error) => {
           if (cancelled) return;
+          if (instant.length) return;
           setResults([]);
           setSearchNote(error instanceof ApiRequestError && error.status === 0 ? 'Connecting to MoveAU… try again in a moment.' : "Place search isn't answering just now. Try again in a moment.");
         });

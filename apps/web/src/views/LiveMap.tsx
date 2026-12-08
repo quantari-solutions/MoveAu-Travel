@@ -9,7 +9,7 @@ import { addCheck, recordProblem } from '../diagnostics';
 import { retryLocation, useLocation } from '../location';
 import { useDirectionsRequest, useMapFocus } from '../mapFocus';
 import { basemapChoices } from '../mapStyle';
-import { buildingSource, CAR_PARK_3D, CAR_PARK_3D_CAMERA, carParkBuildings } from '../parking3d';
+import { AERIAL_LAYER, AERIAL_SOURCE, aerialCovers, aerialLayer, aerialSource, buildingSource, CAR_PARK_3D, CAR_PARK_3D_CAMERA, CAR_PARK_MAX_ZOOM, carParkBuildings, MAP_MAX_ZOOM } from '../parking3d';
 import { circle, metresBetween } from '../nav';
 import { onBack, tap } from '../native';
 import { onRefresh } from '../refresh';
@@ -398,26 +398,39 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved }: {
     setFollow('off');
     setFollowVehicle(false);
     setView3D(item);
-    map?.easeTo({ center: [item.facility.location.lng, item.facility.location.lat], ...CAR_PARK_3D_CAMERA, duration: 1200, essential: true });
+    if (map) {
+      // Closer than the map usually allows, so the bays in the photo can be read and pinched into.
+      map.setMaxZoom(CAR_PARK_MAX_ZOOM);
+      map.flyTo({ center: [item.facility.location.lng, item.facility.location.lat], ...CAR_PARK_3D_CAMERA, duration: 1400, essential: true });
+    }
   };
   const flatten = useCallback(() => {
     const map = mapRef.current;
     const was = view3D;
     setView3D(null);
-    if (map) map.easeTo({ pitch: 0, bearing: 0, zoom: Math.min(map.getZoom(), 16.5), duration: 700, essential: true });
+    if (map) {
+      map.easeTo({ pitch: 0, bearing: 0, zoom: Math.min(map.getZoom(), 16.5), duration: 700, essential: true });
+      map.setMaxZoom(MAP_MAX_ZOOM);
+    }
     if (was) setSelected({ kind: 'parking', id: was.facility.id });
   }, [view3D]);
+  const aerial = view3D ? aerialCovers(view3D.facility.location) : false;
   useEffect(() => {
     const map = mapRef.current;
     if (!map || ready === 0) return;
     try {
       if (map.getLayer(CAR_PARK_3D)) map.removeLayer(CAR_PARK_3D);
+      if (map.getLayer(AERIAL_LAYER)) map.removeLayer(AERIAL_LAYER);
       if (!view3D) return;
+      // Under the street names, so the labels stay readable on top of the photo and the buildings.
+      const beforeLabels = map.getStyle().layers.find((layer) => layer.type === 'symbol')?.id;
+      if (aerialCovers(view3D.facility.location)) {
+        if (!map.getSource(AERIAL_SOURCE)) map.addSource(AERIAL_SOURCE, aerialSource());
+        map.addLayer(aerialLayer(), beforeLabels);
+      }
       const source = buildingSource(map.getStyle());
       setFlatBasemap(!source);
       if (!source) return;
-      // Under the street names, so the labels stay readable on top of the buildings.
-      const beforeLabels = map.getStyle().layers.find((layer) => layer.type === 'symbol')?.id;
       map.addLayer(carParkBuildings(view3D.facility.location, source), beforeLabels);
     } catch {
       // The style is changing; `ready` moves on when it has loaded and this runs again.
@@ -727,27 +740,28 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved }: {
       )}
 
       {view3D && !navigating && !directionsOpen ? (
-        <section className="map-3d-panel glass" aria-label="3D view of the car park">
-          <div className="card-title" style={{ marginBottom: 4 }}>
+        <section className="map-3d-panel glass" aria-label="Aerial view of the car park">
+          <div className="card-title" style={{ marginBottom: 2 }}>
             <div>
-              <p className="section-label">3D view</p>
-              <h2 style={{ fontSize: 17 }}>{view3D.facility.name}</h2>
+              <p className="section-label">{aerial ? 'Aerial view' : '3D view'}</p>
+              <h2 style={{ fontSize: 16 }}>{view3D.facility.name}</h2>
             </div>
             <button type="button" className="btn-outline small" onClick={() => { tap(); flatten(); }}>
               Flat view
             </button>
           </div>
-          {flatBasemap ? (
-            <p className="muted">This street map has no building shapes to lift. Choose a different map style in Profile for the 3D buildings.</p>
-          ) : (
-            <p className="muted">The buildings within about 90 m of the pin are gold; the car park structure is among them. Heights come from the map data, not from the parking operator.</p>
-          )}
           {view3D.occupancy?.zones?.length ? (
             <Levels zones={view3D.occupancy.zones} compact />
           ) : view3D.occupancy && view3D.occupancy.available !== null ? (
-            <p className="faint">{view3D.occupancy.approximate ? '~' : ''}{view3D.occupancy.available} free of {view3D.occupancy.capacity ?? '?'} for the whole car park. The source gives one count for this car park, not one per level.</p>
+            <p className="muted"><strong>{view3D.occupancy.approximate ? '~' : ''}{view3D.occupancy.available} free</strong> of {view3D.occupancy.capacity ?? '?'} right now, for the whole car park.</p>
           ) : null}
-          <p className="faint">No source reports single bays here, so the view shows the building and its levels, not which bay is free.</p>
+          <p className="faint">
+            {aerial
+              ? 'Pinch to zoom in on the bays. The photo is NSW Spatial Services aerial imagery (not live): it shows the layout and the bays, not which bay is free right now, because no source counts single bays here.'
+              : flatBasemap
+                ? 'No aerial photo is available for this area yet, and this map style has no building shapes to lift.'
+                : 'No aerial photo is available for this area yet; the buildings around the pin are lifted from the map data instead.'}
+          </p>
         </section>
       ) : null}
 

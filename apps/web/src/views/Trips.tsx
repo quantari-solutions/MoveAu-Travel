@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { PLACES } from '@moveau/assistant';
 import { api, ApiRequestError, type Journey, type Place as FoundPlace, type SavingsResult, type TripBriefing } from '../api';
-import { kindLabel, SEARCH_DEBOUNCE_MS, searchPlaces } from '../places';
+import { instantPlaces, kindLabel, SEARCH_DEBOUNCE_MS, searchPlaces } from '../places';
 import { Card, DemoTag, ErrorNote, Icon, Loading, Notices, ScreenTitle } from '../components';
 import { clock, duration, journeyLabel, money, priceText } from '../format';
 import { useTripFocus } from '../mapFocus';
@@ -222,6 +222,12 @@ function PlaceField({ label, value, onPick, onHere }: { label: string; value: Sp
     }
     let cancelled = false;
     setSearching(true);
+    // Suburbs the app carries show at once; the server's stations, streets and places follow.
+    const instant = instantPlaces(query, fix);
+    if (instant.length) {
+      setFound(instant);
+      setNote(null);
+    }
     const timer = setTimeout(() => {
       searchPlaces(query, fix)
         .then((answer) => {
@@ -231,6 +237,7 @@ function PlaceField({ label, value, onPick, onHere }: { label: string; value: Sp
         })
         .catch((error: Error) => {
           if (cancelled) return;
+          if (instant.length) return;
           setFound([]);
           setNote(error instanceof ApiRequestError && error.status === 0 ? 'Connecting to MoveAU… keep typing or try again in a moment.' : "Place search isn't answering just now. Try again in a moment.");
         })

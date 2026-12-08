@@ -1525,13 +1525,16 @@ html.navigating .update-strip {
   z-index: 6;
   max-width: 420px;
   margin: 0 auto;
-  padding: 12px 14px;
+  padding: 10px 14px;
   border-radius: 16px;
   box-shadow: var(--shadow);
   display: grid;
-  gap: 6px;
-  max-height: 55%;
+  gap: 4px;
+  max-height: 38%;
   overflow: auto;
+}
+.map-3d-panel .faint {
+  font-size: 11px;
 }
 .map-3d-panel .muted,
 .map-3d-panel .faint {
