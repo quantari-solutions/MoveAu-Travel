@@ -143,7 +143,7 @@ const BAKERY_FILTER = '["name"]["shop"="bakery"]';
 /** The Overpass query for places within `metres` of a point. */
 export function nearQuery(center: LngLat, metres: number, limit = 120): string {
   const at = `${center.lat.toFixed(5)},${center.lng.toFixed(5)}`;
-  return `[out:json][timeout:8];(nwr${PLACE_FILTER}(around:${Math.round(metres)},${at});nwr${BAKERY_FILTER}(around:${Math.round(metres)},${at}););out center tags ${limit};`;
+  return `[out:json][timeout:8];(nwr${PLACE_FILTER}(around:${Math.round(metres)},${at});nwr${BAKERY_FILTER}(around:${Math.round(metres)},${at}););out center ${limit};`;
 }
 
 /** Points of a path thinned to at most `max`, keeping the ends. */
@@ -156,7 +156,7 @@ export function thinPath(path: LngLat[], max = 60): LngLat[] {
 /** The Overpass query for places within `metres` of a path (Overpass takes `around` with a line). */
 export function alongQuery(path: LngLat[], metres: number, limit = 160): string {
   const line = thinPath(path).map((point) => `${point.lat.toFixed(5)},${point.lng.toFixed(5)}`).join(',');
-  return `[out:json][timeout:10];(nwr${PLACE_FILTER}(around:${Math.round(metres)},${line});nwr${BAKERY_FILTER}(around:${Math.round(metres)},${line}););out center tags ${limit};`;
+  return `[out:json][timeout:10];(nwr${PLACE_FILTER}(around:${Math.round(metres)},${line});nwr${BAKERY_FILTER}(around:${Math.round(metres)},${line}););out center ${limit};`;
 }
 
 export interface FoodPlacesDeps {
@@ -211,7 +211,9 @@ export function createFoodPlaces(deps: FoodPlacesDeps): FoodPlaces {
             body = JSON.parse(text) as { elements?: OverpassElement[] };
           } catch {
             // Not the JSON asked for: an error page, logged by its first words only (an error page names no place).
-            deps.log({ event: 'food-places', purpose, server: index, ok: false, failure: 'not-json', message: text.replace(/\s+/g, ' ').slice(0, 160), ms: Date.now() - started, ...(last ? {} : { next: true }) });
+            const words = text.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+            const at = words.search(/error|too many|rate limit|moved/i);
+            deps.log({ event: 'food-places', purpose, server: index, ok: false, failure: 'not-json', message: words.slice(Math.max(0, at), Math.max(0, at) + 200), ms: Date.now() - started, ...(last ? {} : { next: true }) });
             continue;
           }
           break;

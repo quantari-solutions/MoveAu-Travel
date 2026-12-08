@@ -2809,8 +2809,8 @@ button.row:active {
   width: 45%;
   opacity: 0;
   background: linear-gradient(90deg, transparent, rgba(255, 248, 214, 0.9), transparent);
-  -webkit-mask-image: url('/quantari-cube.png');
-  mask-image: url('/quantari-cube.png');
+  -webkit-mask-image: url('/moveau-mark.png');
+  mask-image: url('/moveau-mark.png');
   -webkit-mask-size: 222% 100%;
   mask-size: 222% 100%;
   mix-blend-mode: screen;
