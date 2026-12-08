@@ -381,7 +381,11 @@ describe('start-up provider check', () => {
       now: () => NOW,
       log: (event) => events.push(event),
     });
-    const byCheck = Object.fromEntries(events.map(({ ms, event, check, ...rest }) => [check as string, { event, ...rest, ms: typeof ms }]));
+    const byCheck = Object.fromEntries(events.filter((item) => item.check !== 'opal-fares').map(({ ms, event, check, ...rest }) => [check as string, { event, ...rest, ms: typeof ms }]));
+    // The fare check: counts, fixed words and field names; no prices, places or stop ids.
+    const fares = events.find((item) => item.check === 'opal-fares')!;
+    expect(fares).toMatchObject({ ok: true, distanceTable: 'not loaded', journeys: 1, fromPlanner: 1, exact: 0, ranges: 0, unknown: {}, rides: 3, products: { 'Sydney Metro': 1, undefined: 2 } });
+    expect(JSON.stringify(fares)).not.toMatch(/Castle Hill|Chatswood|4\.76|476/);
     expect(byCheck).toEqual({
       'tfnsw-place-finder': { event: 'provider-check', ok: true, places: 4, kinds: ['suburb', 'station', 'street', 'stop'], rawTypes: { street: 1, suburb: 1, stop: 2, platform: 1, poi: 1 }, ms: 'number' },
       'tfnsw-trip-planner': { event: 'provider-check', ok: true, journeys: 1, skipped: { 'cancelled service': 1, 'leg without times': 1 }, withFare: 1, realTimeLegs: 1, ms: 'number' },
@@ -424,3 +428,37 @@ describe('vehicle feed summary', () => {
     });
   });
 });
+
+describe('Opal fares when the planner gives none', () => {
+  it('works the fare out from the stations the planner names, with TfNSW’s track distance', () => {
+    const platform = (name: string, id: string, station: string, coord: [number, number]) => ({ id, name: `${name}, Platform 1`, type: 'platform', coord, parent: { id: station, name: `${name}, Sydney`, disassembledName: name, type: 'stop', isGlobalId: true } });
+    const body = {
+      journeys: [
+        {
+          legs: [
+            {
+              origin: { ...platform('Central Station', '2000334', '200060', [-33.8832, 151.2063]), departureTimePlanned: '2026-12-07T21:00:00Z' },
+              destination: { ...platform('Parramatta Station', '2150401', '215020', [-33.817, 151.0045]), arrivalTimePlanned: '2026-12-07T21:25:00Z' },
+              transportation: { disassembledName: 'T1', product: { class: 1, name: 'Sydney Trains Network' }, operator: { id: 'X0000', name: 'Sydney Trains' } },
+              coords: [[-33.8832, 151.2063], [-33.86, 151.1], [-33.817, 151.0045]],
+            },
+          ],
+          fare: { tickets: [] },
+        },
+      ],
+    };
+    const rail = { km: (a: { ids: string[] }, b: { ids: string[] }) => (a.ids.includes('200060') && b.ids.includes('215020') ? 23.23 : null), has: () => true };
+    const [journey] = journeysFromTrip(body, { rail }).journeys;
+    expect(journey!.fareCents).toBeNull();
+    expect(journey!.fareEstimate).toMatchObject({ minCents: 620, maxCents: 620, explanation: expect.stringMatching(/track distance table, peak: \$6\.20/) });
+    // Without the table: from the line the train follows.
+    expect(journeysFromTrip(body).journeys[0]!.fareEstimate).toMatchObject({ minCents: 620, maxCents: 620, explanation: expect.stringMatching(/along the line/) });
+  });
+
+  it('keeps Transport for NSW’s own fare when it gives one', () => {
+    const [journey] = journeysFromTrip(TRIP).journeys;
+    expect(journey!.fareCents).toBe(476);
+    expect(journey!.fareEstimate).toBeNull();
+  });
+});
+

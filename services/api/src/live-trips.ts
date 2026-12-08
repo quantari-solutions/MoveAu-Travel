@@ -2,6 +2,7 @@ import { estimateDrive, estimateWalk, straightMetres } from '@moveau/journey-pla
 import type { LngLat } from '@moveau/shared-types';
 import { bestLiveJourney, type LiveParkAndRide, type LiveTransitJourney, type ParkingRecordLike, type RoadTime, type TripData } from '@moveau/trips';
 import { routeFromTrip, USER_AGENT, valhallaRequest, type TravelMode, type ValhallaResponse } from './routing';
+import type { RailDistances } from './opal-fares';
 import { journeysFromTrip, shapeOf, TfnswError, tripParams, type TfnswClient } from './tfnsw';
 
 /**
@@ -18,6 +19,8 @@ export interface LiveTripDeps {
   /** Null when routing is switched off. */
   valhallaUrl: string | null;
   log: (event: Record<string, unknown>) => void;
+  /** TfNSW's station track distances for Opal fares, once the server has them. */
+  rail?: () => RailDistances | null;
 }
 
 export interface LiveTripInput {
@@ -61,7 +64,7 @@ async function planTransit(deps: LiveTripDeps, from: LngLat, to: LngLat, at: num
   const started = Date.now();
   try {
     const body = await deps.tfnsw!.get('/v1/tp/trip', tripParams(from, to, at, timeKind));
-    const { journeys, skipped } = journeysFromTrip(body);
+    const { journeys, skipped } = journeysFromTrip(body, { rail: deps.rail?.() ?? null });
     // Counts only: no places or times in the log.
     // When nothing could be read, the answer's field names (never its values) show what TfNSW sent.
     deps.log({ event: 'trip-planner', purpose, ok: true, journeys: journeys.length, skipped, ms: Date.now() - started, ...(journeys.length || Object.keys(skipped).length ? {} : { shape: shapeOf(body) }) });

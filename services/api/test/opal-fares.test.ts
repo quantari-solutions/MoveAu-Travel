@@ -1,0 +1,165 @@
+import { describe, expect, it } from 'vitest';
+import { estimateOpalFare, opalModeOf, peakAt, type FareLeg, type FareMode, type FareStop, type RailDistances } from '../src/opal-fares';
+
+const stop = (name: string, lat: number | null, lng: number | null, ids: string[] = []): FareStop => ({ ids, name, location: lat === null || lng === null ? null : { lat, lng } });
+const CENTRAL = stop('Central Station', -33.8832, 151.2063, ['2000334', '200060']);
+const PARRAMATTA = stop('Parramatta Station', -33.817, 151.0045, ['215020']);
+const DOMESTIC = stop('Domestic Airport Station', -33.9337, 151.1813, ['202030']);
+const MASCOT = stop('Mascot Station', -33.9213, 151.1878, ['202010']);
+const CIRCULAR_QUAY = stop('Circular Quay, Wharf 3', -33.8615, 151.2108);
+const MANLY = stop('Manly Wharf', -33.8003, 151.2846);
+
+const MINUTE = 60_000;
+/** Sydney is UTC+11 in December. */
+const TUESDAY_8AM = Date.parse('2026-12-07T21:00:00Z');
+const FRIDAY_8AM = Date.parse('2026-12-10T21:00:00Z');
+const LABOUR_DAY_8AM = Date.parse('2026-10-04T21:00:00Z');
+
+const leg = (mode: FareMode, from: FareStop, to: FareStop, startAt: number, minutes: number, extra: Partial<FareLeg> = {}): FareLeg => ({
+  mode, notOpal: null, intercity: false, stockton: false, startAt, endAt: startAt + minutes * MINUTE, from, to, pathKm: null, ...extra,
+});
+
+/** A stand-in for TfNSW's track distance table, by station number. */
+function table(pairs: Record<string, number>): RailDistances {
+  const find = (a: FareStop, b: FareStop) => {
+    for (const x of a.ids) for (const y of b.ids) {
+      const value = pairs[`${x}:${y}`] ?? pairs[`${y}:${x}`];
+      if (value !== undefined) return value;
+    }
+    return null;
+  };
+  return { km: find, has: (s) => s.ids.some((id) => Object.keys(pairs).some((key) => key.split(':').includes(id))) };
+}
+const RAIL = table({ '200060:215020': 23.23, '200060:202030': 7.4, '200060:202010': 6.3, '202010:202030': 1.6, '200060:999999': 70.1 });
+
+describe('Opal fares from TfNSW’s published fares', () => {
+  it('charges a train trip by TfNSW’s track distance, at peak', () => {
+    const fare = estimateOpalFare([leg('rail', CENTRAL, PARRAMATTA, TUESDAY_8AM, 25)], RAIL)!;
+    expect(fare).toMatchObject({ minCents: 620, maxCents: 620 });
+    expect(fare.explanation).toMatch(/Train\/Metro 23 km by TfNSW's track distance table, peak: \$6\.20/);
+  });
+
+  it('takes 30% off on Fridays and public holidays', () => {
+    expect(estimateOpalFare([leg('rail', CENTRAL, PARRAMATTA, FRIDAY_8AM, 25)], RAIL)).toMatchObject({ minCents: 434, maxCents: 434 });
+    expect(estimateOpalFare([leg('rail', CENTRAL, PARRAMATTA, LABOUR_DAY_8AM, 25)], RAIL)).toMatchObject({ minCents: 434, maxCents: 434 });
+  });
+
+  it('gives both fares when the tap on could fall either side of the end of the peak', () => {
+    const fare = estimateOpalFare([leg('rail', CENTRAL, PARRAMATTA, TUESDAY_8AM + 125 * MINUTE, 25)], RAIL)!;
+    expect(fare).toMatchObject({ minCents: 434, maxCents: 620 });
+    expect(fare.explanation).toMatch(/peak or off-peak: \$4\.34–\$6\.20/);
+  });
+
+  it('takes $2 off when switching from a bus to a train within 60 minutes', () => {
+    const busStart = stop('Bus stop', -33.78, 151.004);
+    const fare = estimateOpalFare([leg('bus', busStart, PARRAMATTA, TUESDAY_8AM, 12), leg('rail', PARRAMATTA, CENTRAL, TUESDAY_8AM + 20 * MINUTE, 25)], RAIL)!;
+    // Bus 4.1 km at peak $4.49, then the train $6.20 less $2.
+    expect(fare).toMatchObject({ minCents: 449 + 420, maxCents: 449 + 420 });
+    expect(fare.explanation).toMatch(/less the \$2\.00 transfer discount/);
+  });
+
+  it('charges two buses within 60 minutes as one trip, by the longest straight line', () => {
+    const a = stop('A', -33.78, 151.0);
+    const b = stop('B', -33.762, 151.0);
+    const c = stop('C', -33.744, 151.0);
+    // 2 km and 2 km: one 4 km fare ($4.49), not two short ones ($6.60).
+    expect(estimateOpalFare([leg('bus', a, b, TUESDAY_8AM, 6), leg('bus', b, c, TUESDAY_8AM + 10 * MINUTE, 6)], null)).toMatchObject({ minCents: 449, maxCents: 449 });
+  });
+
+  it('charges ferries the same all day', () => {
+    const fare = estimateOpalFare([leg('ferry', CIRCULAR_QUAY, MANLY, TUESDAY_8AM, 30)], null)!;
+    expect(fare).toMatchObject({ minCents: 920, maxCents: 920 });
+    expect(fare.explanation).toMatch(/same fare all day/);
+  });
+
+  it('adds the airport station access fee, outside the cap', () => {
+    const fare = estimateOpalFare([leg('rail', CENTRAL, DOMESTIC, TUESDAY_8AM, 12)], RAIL)!;
+    expect(fare).toMatchObject({ minCents: 433 + 1861, maxCents: 433 + 1861 });
+    expect(fare.explanation).toMatch(/plus the \$18\.61 airport station access fee/);
+  });
+
+  it('does not guess the flat fee between Airport Link stations', () => {
+    expect(estimateOpalFare([leg('rail', MASCOT, DOMESTIC, TUESDAY_8AM, 4)], RAIL)).toMatchObject({ minCents: null, maxCents: null, explanation: expect.stringMatching(/flat station access fee/) });
+  });
+
+  it('stops at the daily cap', () => {
+    const far = stop('Far Station', -34.4, 150.9, ['999999']);
+    const wharf = stop('Wharf', -33.8615, 151.2108);
+    const manly = stop('Manly Wharf', -33.8003, 151.2846);
+    const busEnd = stop('Bus stop', -33.72, 151.29);
+    const fare = estimateOpalFare(
+      [
+        leg('rail', far, CENTRAL, TUESDAY_8AM, 70, { from: { ...far }, to: { ...CENTRAL } }),
+        leg('ferry', wharf, manly, TUESDAY_8AM + 80 * MINUTE, 30),
+        leg('bus', manly, busEnd, TUESDAY_8AM + 115 * MINUTE, 20),
+      ],
+      RAIL,
+    )!;
+    // $10.66 + $9.20 − $2 + $5.77 − $2 = $21.63, more than the $19.30 weekday cap.
+    expect(fare).toMatchObject({ minCents: 1930, maxCents: 1930 });
+    expect(fare.explanation).toMatch(/capped at \$19\.30 a day/);
+  });
+
+  it('works from the route’s length when TfNSW’s table isn’t loaded, as a range near a band edge', () => {
+    const a = stop('Somewhere Station', null, null);
+    const b = stop('Elsewhere Station', null, null);
+    // 21 km along the line: the shortest track could be a little less, so 10–20 km or 20–35 km.
+    expect(estimateOpalFare([leg('rail', a, b, TUESDAY_8AM, 25, { pathKm: 21 })], null)).toMatchObject({ minCents: 538, maxCents: 620 });
+    expect(estimateOpalFare([leg('rail', CENTRAL, PARRAMATTA, TUESDAY_8AM, 25, { pathKm: 23.4 })], null)).toMatchObject({ minCents: 620, maxCents: 620 });
+  });
+
+  it('says the fare is unknown, never free, when part of the trip is not on Opal', () => {
+    const coach = { ...leg('bus', CENTRAL, PARRAMATTA, TUESDAY_8AM, 60), mode: null, notOpal: 'NSW TrainLink coaches are booked separately, so the fare is unknown.' };
+    expect(estimateOpalFare([leg('rail', CENTRAL, PARRAMATTA, TUESDAY_8AM, 25), coach], RAIL)).toEqual({ minCents: null, maxCents: null, explanation: 'NSW TrainLink coaches are booked separately, so the fare is unknown.' });
+    expect(estimateOpalFare([], RAIL)).toBeNull();
+  });
+
+  it('is unsure of peak on weekdays past its public holiday list', () => {
+    const fare = estimateOpalFare([leg('rail', CENTRAL, PARRAMATTA, Date.parse('2028-03-06T21:00:00Z'), 25)], RAIL)!;
+    expect(fare).toMatchObject({ minCents: 434, maxCents: 620 });
+    expect(fare.explanation).toMatch(/public holiday list ends in 2027/);
+  });
+});
+
+describe('peak times', () => {
+  it('is peak 6:30–10am and 3–7pm Monday to Thursday', () => {
+    expect(peakAt(TUESDAY_8AM, false)).toBe(true);
+    expect(peakAt(TUESDAY_8AM + 4 * 60 * MINUTE, false)).toBe(false); // noon
+    expect(peakAt(TUESDAY_8AM + 9 * 60 * MINUTE, false)).toBe(true); // 5pm
+    expect(peakAt(FRIDAY_8AM, false)).toBe(false);
+  });
+
+  it('is unsure of an Intercity morning, whose peak depends on the station', () => {
+    expect(peakAt(TUESDAY_8AM - 2 * 60 * MINUTE, false)).toBe(false); // 6am
+    expect(peakAt(TUESDAY_8AM - 2 * 60 * MINUTE, true)).toBeNull();
+  });
+});
+
+describe('which legs are on Opal', () => {
+  const base = { productName: null, line: null, operator: null, from: CENTRAL, to: PARRAMATTA };
+  it('knows trains, Metro, light rail and buses in the Opal area', () => {
+    expect(opalModeOf({ ...base, productClass: 1 }).mode).toBe('rail');
+    expect(opalModeOf({ ...base, productClass: 2 }).mode).toBe('rail');
+    expect(opalModeOf({ ...base, productClass: 4 }).mode).toBe('light_rail');
+    expect(opalModeOf({ ...base, productClass: 5 }).mode).toBe('bus');
+    expect(opalModeOf({ ...base, productClass: 1, line: 'CCN' }).intercity).toBe(true);
+    expect(opalModeOf({ ...base, productClass: 1, line: 'T1' }).intercity).toBe(false);
+  });
+
+  it('leaves out coaches, private ferries, replacement buses and buses outside the Opal area', () => {
+    expect(opalModeOf({ ...base, productClass: 7 })).toMatchObject({ mode: null, notOpal: expect.stringMatching(/coaches are booked separately/) });
+    expect(opalModeOf({ ...base, productClass: 9, line: 'MFF', operator: 'Manly Fast Ferry', from: CIRCULAR_QUAY, to: MANLY }).mode).toBeNull();
+    expect(opalModeOf({ ...base, productClass: 9, line: 'F1', from: CIRCULAR_QUAY, to: MANLY }).mode).toBe('ferry');
+    expect(opalModeOf({ ...base, productClass: 5, productName: 'Temporary buses' }).mode).toBeNull();
+    const wagga = stop('Wagga Wagga', -35.11, 147.37);
+    expect(opalModeOf({ ...base, productClass: 5, from: wagga, to: wagga }).mode).toBeNull();
+  });
+
+  it('prices Newcastle’s Stockton ferry like a short bus trip', () => {
+    const newcastle = stop('Queens Wharf', -32.926, 151.781);
+    const stockton = stop('Stockton', -32.912, 151.785);
+    const mode = opalModeOf({ ...base, productClass: 9, from: newcastle, to: stockton });
+    expect(mode).toMatchObject({ mode: 'ferry', stockton: true });
+    expect(estimateOpalFare([{ ...leg('ferry', newcastle, stockton, FRIDAY_8AM, 5), stockton: true }], null)).toMatchObject({ minCents: 231, maxCents: 231 });
+  });
+});

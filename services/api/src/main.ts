@@ -1,14 +1,23 @@
 import { fileURLToPath } from 'node:url';
 import { loadConfig } from '@moveau/configuration';
 import { IngestionWorker, openStore } from '@moveau/ingestion-worker';
+import { createOpalDistances } from './opal-distances';
 import { checkProviders, summariseVehicles } from './provider-check';
+import { USER_AGENT } from './routing';
 import { buildServer } from './server';
 import { createTfnswClient } from './tfnsw';
 
 const config = loadConfig(process.env);
 const { store, notices } = await openStore(config);
 const webRoot = fileURLToPath(new URL('../../../apps/web/dist', import.meta.url));
-const app = await buildServer({ config, store, storeNotices: notices, logger: true, webRoot });
+// TfNSW's station track distances for Opal fares: downloaded once now, then weekly. The log line is set once the server's logger exists.
+let logDistances: (event: Record<string, unknown>) => void = () => undefined;
+const opalDistances = config.ENABLE_OPAL_FARE_ESTIMATES
+  ? createOpalDistances({ fetch, url: config.OPAL_DISTANCES_URL, now: Date.now, userAgent: USER_AGENT, log: (event) => logDistances(event) })
+  : null;
+const app = await buildServer({ config, store, storeNotices: notices, logger: true, webRoot, opalDistances });
+logDistances = (event) => app.log.info(event);
+const distancesLoaded = opalDistances?.load() ?? Promise.resolve(null);
 
 let worker: IngestionWorker | null = null;
 if (config.RUN_WORKER_IN_API) {
@@ -35,6 +44,11 @@ if (config.PROVIDER_CHECK_AT_START && config.DATA_MODE !== 'demo') {
   void checkProviders({
     fetch,
     tfnsw,
+    // The trip check prices its journeys with the distance table, so it waits for the download.
+    rail: async () => {
+      await distancesLoaded;
+      return opalDistances?.table() ?? null;
+    },
     valhallaUrl: config.ENABLE_ROUTING ? config.VALHALLA_URL : null,
     geocoderUrl: config.ENABLE_ROUTING ? config.GEOCODER_URL : null,
     now: Date.now,

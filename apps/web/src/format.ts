@@ -8,6 +8,12 @@ export function money(cents: number | null | undefined, unknown = 'Unknown'): st
   return `${sign}$${value.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
+/** A price that may be a range: "$5.38–$6.20" when MoveAU can't be sure, else one amount. */
+export function priceText(item: { amountCents: number | null; minCents?: number }, unknown = 'Unknown'): string {
+  if (item.amountCents !== null && item.minCents !== undefined && item.minCents < item.amountCents) return `${money(item.minCents)}–${money(item.amountCents)}`;
+  return money(item.amountCents, unknown);
+}
+
 export function centsPerLitre(value: number | null | undefined): string {
   return value === null || value === undefined ? 'Unknown' : `${value.toFixed(1)} c/L`;
 }

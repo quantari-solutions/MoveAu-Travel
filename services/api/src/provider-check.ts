@@ -2,7 +2,8 @@ import { CARPARK_HISTORY_PATH, DEFAULT_FACILITY_IDS, parseCarparkHistory } from 
 import { roadTime } from './live-trips';
 import { sydneyDate } from './routes/parking';
 import { USER_AGENT } from './routing';
-import { journeysFromTrip, networkCode, placesFromStopFinder, shapeOf, stopFinderParams, TfnswError, tripParams, type TfnswClient } from './tfnsw';
+import type { RailDistances } from './opal-fares';
+import { fareStop, journeysFromTrip, networkCode, placesFromStopFinder, shapeOf, stopFinderParams, TfnswError, tripParams, type TfnswClient } from './tfnsw';
 
 /**
  * A check of the outside services the trip and search features use, run once
@@ -21,6 +22,8 @@ export interface ProviderCheckDeps {
   geocoderUrl: string | null;
   now: () => number;
   log: (event: Record<string, unknown>) => void;
+  /** TfNSW's station track distances, once downloaded, to check that Opal fares can be worked out. */
+  rail?: () => Promise<RailDistances | null>;
 }
 
 const CENTRAL = { lng: 151.2063, lat: -33.8832 };
@@ -54,7 +57,9 @@ export async function checkProviders(deps: ProviderCheckDeps): Promise<void> {
     });
     await run('tfnsw-trip-planner', async () => {
       const body = await tfnsw.get('/v1/tp/trip', tripParams(CENTRAL, PARRAMATTA, deps.now() + 10 * 60_000, 'depart'));
-      const { journeys, skipped } = journeysFromTrip(body);
+      const rail = (await deps.rail?.()) ?? null;
+      const { journeys, skipped } = journeysFromTrip(body, { rail });
+      deps.log({ event: 'provider-check', check: 'opal-fares', ok: journeys.some((journey) => journey.fareCents !== null || journey.fareEstimate?.maxCents != null), ...opalFareCheck(body, journeys, rail) });
       // Where fares are in the answer, by field names and types only.
       const first = (body as { journeys?: Array<Record<string, unknown>> } | null)?.journeys?.[0];
       const firstTicket = (first?.fare as { tickets?: Array<Record<string, unknown>> } | undefined)?.tickets?.[0];
@@ -97,6 +102,48 @@ export async function checkProviders(deps: ProviderCheckDeps): Promise<void> {
       return { status: response.status };
     });
   }
+}
+
+/**
+ * Whether MoveAU could work out Opal fares for the check trip, as counts and
+ * field names: how many journeys got a fare, a range or none (with the fixed
+ * reason), and whether the planner's stations were found in TfNSW's track
+ * distance table by station number or by name. Prices and stop names are not
+ * logged; ids are summarised as their digit counts.
+ */
+export function opalFareCheck(body: unknown, journeys: ReturnType<typeof journeysFromTrip>['journeys'], rail: RailDistances | null): Record<string, unknown> {
+  const count = (values: string[]) => Object.fromEntries([...values.reduce((map, value) => map.set(value, (map.get(value) ?? 0) + 1), new Map<string, number>())].slice(0, 12));
+  const estimates = journeys.map((journey) => journey.fareEstimate ?? null);
+  type RawLeg = { origin?: Record<string, unknown>; destination?: Record<string, unknown>; coords?: unknown; transportation?: { disassembledName?: unknown; product?: Record<string, unknown>; operator?: Record<string, unknown> } };
+  const legs = ((body as { journeys?: Array<{ legs?: RawLeg[] }> } | null)?.journeys ?? []).flatMap((journey) => journey.legs ?? []);
+  const rides = legs.filter((leg) => typeof leg.transportation?.product?.class === 'number' && ![99, 100, 107].includes(leg.transportation.product.class as number));
+  const railStops = rides.filter((leg) => [1, 2].includes(leg.transportation!.product!.class as number)).flatMap((leg) => [fareStop((leg.origin ?? null) as never), fareStop((leg.destination ?? null) as never)]);
+  const text = (value: unknown) => (typeof value === 'string' ? value.slice(0, 40) : typeof value);
+  const first = rides[0];
+  const keys = (value: unknown) => (value && typeof value === 'object' ? Object.keys(value).slice(0, 30) : null);
+  return {
+    distanceTable: rail ? 'loaded' : 'not loaded',
+    journeys: journeys.length,
+    fromPlanner: journeys.filter((journey) => journey.fareCents !== null).length,
+    exact: estimates.filter((estimate) => estimate?.maxCents != null && estimate.minCents === estimate.maxCents).length,
+    ranges: estimates.filter((estimate) => estimate?.maxCents != null && estimate.minCents !== estimate.maxCents).length,
+    // Unknown fares carry a fixed sentence (no places or prices).
+    unknown: count(estimates.filter((estimate) => estimate && estimate.maxCents == null).map((estimate) => estimate!.explanation.slice(0, 120))),
+    railStops: {
+      total: railStops.length,
+      byId: rail ? railStops.filter((stop) => rail.has({ ...stop, name: null })).length : null,
+      byName: rail ? railStops.filter((stop) => rail.has({ ...stop, ids: [] })).length : null,
+      idDigits: count(railStops.map((stop) => stop.ids.map((id) => (/^\d+$/.test(id) ? `${id.length}d` : 'text')).join('>') || 'none')),
+    },
+    ridesWithPath: rides.filter((leg) => Array.isArray(leg.coords) && leg.coords.length > 1).length,
+    rides: rides.length,
+    operators: count(rides.map((leg) => text(leg.transportation?.operator?.name))),
+    products: count(rides.map((leg) => text(leg.transportation?.product?.name))),
+    lines: count(rides.map((leg) => text(leg.transportation?.disassembledName))),
+    legFields: first
+      ? { origin: keys(first.origin), originParent: keys(first.origin?.parent), operator: keys(first.transportation?.operator), product: keys(first.transportation?.product) }
+      : null,
+  };
 }
 
 /**

@@ -23,6 +23,7 @@ import { tripRoutes } from './routes/trips';
 import { directionsRoutes } from './routes/directions';
 import { reportRoutes } from './routes/reports';
 import { appUpdateRoutes } from './routes/app-updates';
+import type { OpalDistances } from './opal-distances';
 import { createTfnswClient } from './tfnsw';
 
 export const API_VERSION = '0.2.0';
@@ -45,6 +46,8 @@ export interface ServerOptions {
    * configuration also allows it.
    */
   assistantUnderstander?: Understander | null;
+  /** TfNSW's station track distances for Opal fares; without it fares use the route's length. */
+  opalDistances?: OpalDistances | null;
 }
 
 export async function buildServer(options: ServerOptions): Promise<FastifyInstance> {
@@ -131,6 +134,7 @@ export async function buildServer(options: ServerOptions): Promise<FastifyInstan
           tfnsw: tfnsw.configured && options.config.ENABLE_TFNSW_TRIP_PLANNER ? tfnsw : null,
           valhallaUrl: options.config.ENABLE_ROUTING ? options.config.VALHALLA_URL : null,
           log: () => undefined,
+          ...(options.opalDistances ? { rail: () => options.opalDistances!.table() } : {}),
         },
       });
       directionsRoutes(api, context, { fetch: upstreamFetch, tfnsw });

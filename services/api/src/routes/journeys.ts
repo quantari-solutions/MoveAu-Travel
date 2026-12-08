@@ -16,6 +16,7 @@ const costItemSchema = {
     kind: { type: 'string', enum: [...COST_ITEM_KINDS] },
     label: { type: 'string', minLength: 1, maxLength: 80 },
     amountCents: { type: ['integer', 'null'], minimum: 0, maximum: 10_000_000 },
+    minCents: { type: 'integer', minimum: 0, maximum: 10_000_000, description: 'The least it could be, when the price is a range.' },
     certainty: { type: 'string', enum: [...PRICE_CERTAINTIES] },
     optional: { type: 'boolean' },
     explanation: { type: 'string', maxLength: 300 },

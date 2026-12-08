@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { FoodPick, FuelPick, ParkingPick, TripBriefing, TripDisruption, TripMode } from './api';
 import { DemoTag, Icon, Notices } from './components';
-import { clock, distance, duration, money } from './format';
+import { clock, distance, duration, money, priceText } from './format';
 import { requestDirections, showOnMap } from './mapFocus';
 import { tap } from './native';
 
@@ -9,7 +9,9 @@ import { tap } from './native';
 
 function costText(mode: TripMode): string {
   const cost = mode.journey!.cost;
-  if (cost.totalCents !== null) return cost.totalCents === 0 ? 'Free' : money(cost.totalCents);
+  // A fare MoveAU can't pin to one band is a range; the total then is too.
+  const spread = cost.items.reduce((sum, item) => sum + (item.amountCents !== null && item.minCents !== undefined && item.minCents < item.amountCents ? item.amountCents - item.minCents : 0), 0);
+  if (cost.totalCents !== null) return cost.totalCents === 0 ? 'Free' : spread ? `${money(cost.totalCents - spread)}–${money(cost.totalCents)}` : money(cost.totalCents);
   return cost.knownSubtotalCents > 0 ? `${money(cost.knownSubtotalCents)} + ${cost.unknownRequired.join(', ').toLowerCase()}?` : 'Cost unknown';
 }
 
@@ -93,7 +95,7 @@ function ModeItem({ mode, briefing, open, toggle }: { mode: TripMode; briefing: 
             {journey.cost.items.map((item) => (
               <div key={item.label} className="cost-line">
                 <span>{item.label}<span className="faint"> · {item.explanation}</span></span>
-                <span className="mono">{money(item.amountCents, 'Unknown')}</span>
+                <span className="mono">{priceText(item)}</span>
               </div>
             ))}
           </div>

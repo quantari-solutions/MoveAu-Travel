@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 
 import { PLACES, type Place } from '@moveau/assistant';
 import { api, ApiRequestError, type Journey, type Place as FoundPlace, type SavingsResult, type TripBriefing } from '../api';
 import { Card, DemoTag, ErrorNote, Icon, Loading, Notices, ScreenTitle } from '../components';
-import { clock, duration, journeyLabel, money } from '../format';
+import { clock, duration, journeyLabel, money, priceText } from '../format';
 import { useTripFocus } from '../mapFocus';
 import { currentPosition, getLocation, LocationError, useLocation } from '../location';
 import { tap } from '../native';
@@ -69,7 +69,7 @@ function JourneyCard({ journey }: { journey: Journey }) {
                 {item.label}
                 <span className="faint"> · {item.explanation}</span>
               </span>
-              <span className="mono">{money(item.amountCents)}</span>
+              <span className="mono">{priceText(item)}</span>
             </div>
           ))}
           <p className="faint" style={{ marginTop: 8 }}>

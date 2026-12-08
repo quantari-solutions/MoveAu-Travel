@@ -326,8 +326,10 @@ export type CostItemKind = (typeof COST_ITEM_KINDS)[number];
 export interface CostItem {
   kind: CostItemKind;
   label: string;
-  /** AUD cents. Null when unknown. */
+  /** AUD cents. Null when unknown. When it is a range, this is the most it could be. */
   amountCents: number | null;
+  /** The least it could be, when the price is a range; totals use amountCents. */
+  minCents?: number;
   certainty: PriceCertainty;
   /** Optional items (vehicle running costs) never make a total unknown. */
   optional: boolean;

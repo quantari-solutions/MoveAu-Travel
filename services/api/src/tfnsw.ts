@@ -1,5 +1,7 @@
 import type { LngLat } from '@moveau/shared-types';
 import type { LiveAlert, LiveLeg, LiveTransitJourney } from '@moveau/trips';
+import { straightMetres } from '@moveau/journey-planner';
+import { estimateOpalFare, opalModeOf, type FareLeg, type FareStop, type RailDistances } from './opal-fares';
 import type { Place } from './routing';
 
 /**
@@ -222,7 +224,35 @@ export interface TripParse {
   skipped: Record<string, number>;
 }
 
-export function journeysFromTrip(body: unknown): TripParse {
+/** A stop for fares: its id and its parents' (platform, station, area), its name and where it is. */
+export function fareStop(stop: Obj | null): FareStop {
+  const ids: string[] = [];
+  let cursor: Obj | null = stop;
+  let location: LngLat | null = null;
+  for (let depth = 0; cursor && depth < 3; depth++) {
+    const id = str(cursor.id, 40);
+    if (id) ids.push(id);
+    location ??= lngLatOf(cursor.coord);
+    cursor = obj(cursor.parent);
+  }
+  return { ids, name: stopName(stop), location };
+}
+
+/** Length of the line a service follows, from the planner's path, in km. */
+function pathKm(value: unknown): number | null {
+  const points = arr(value).map(lngLatOf).filter((point): point is LngLat => point !== null);
+  if (points.length < 2) return null;
+  let metres = 0;
+  for (let i = 1; i < points.length; i++) metres += straightMetres(points[i - 1]!, points[i]!);
+  return metres / 1000;
+}
+
+export interface TripParseOptions {
+  /** TfNSW's track distances between stations, when loaded; fares fall back to the route's length without them. */
+  rail?: RailDistances | null;
+}
+
+export function journeysFromTrip(body: unknown, options: TripParseOptions = {}): TripParse {
   const skipped: Record<string, number> = {};
   const skip = (why: string) => {
     skipped[why] = (skipped[why] ?? 0) + 1;
@@ -236,6 +266,7 @@ export function journeysFromTrip(body: unknown): TripParse {
       continue;
     }
     const legs: LiveLeg[] = [];
+    const fareLegs: FareLeg[] = [];
     const alerts = new Map<string, LiveAlert>();
     const delays: LiveTransitJourney['delays'] = [];
     let cancelled = false;
@@ -270,6 +301,19 @@ export function journeysFromTrip(body: unknown): TripParse {
         : `Walk${toName ? ` to ${toName}` : ''}`;
       const live = raw.isRealtimeControlled === true || statuses.includes('MONITORED');
       legs.push({ mode, label: label.slice(0, 160), startAt: start, endAt: end, distanceKm: distance !== null ? Math.round(distance / 100) / 10 : null, line: transit ? line : null, live: transit && live });
+      if (transit) {
+        const from = fareStop(origin);
+        const to = fareStop(destination);
+        const opal = opalModeOf({
+          productClass,
+          productName: str(product?.name, 80),
+          line,
+          operator: str(obj(transportation?.operator)?.name, 80),
+          from,
+          to,
+        });
+        fareLegs.push({ ...opal, startAt: start, endAt: end, from, to, pathKm: pathKm(raw.coords) });
+      }
 
       if (transit && plannedStart !== null && time(origin?.departureTimeEstimated) !== null) {
         const late = Math.round((time(origin?.departureTimeEstimated)! - plannedStart) / 60_000);
@@ -314,6 +358,7 @@ export function journeysFromTrip(body: unknown): TripParse {
       legs,
       lines: [...new Set(legs.flatMap((leg) => (leg.line ? [leg.line] : [])))],
       fareCents,
+      fareEstimate: fareCents === null ? estimateOpalFare(fareLegs, options.rail ?? null) : null,
       alerts: [...alerts.values()].slice(0, 8),
       delays,
     });

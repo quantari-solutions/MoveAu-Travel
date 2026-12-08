@@ -77,6 +77,17 @@ export const envSchema = z.object({
    * TfNSW Trip Planner APIs (same key). On by default whenever the key is set.
    */
   ENABLE_TFNSW_TRIP_PLANNER: bool(true),
+  /**
+   * Adult Opal fares for planned trips, worked out from the fares, peak times,
+   * caps and transfer rules TfNSW publishes (the Trip Planner API stopped
+   * returning fares in October 2023). No key needed.
+   */
+  ENABLE_OPAL_FARE_ESTIMATES: bool(true),
+  /** TfNSW's Opal Distance Tables spreadsheet (Open Data Hub, CC BY 4.0): official track distances between stations, downloaded by the server. */
+  OPAL_DISTANCES_URL: z
+    .string()
+    .url()
+    .default('https://opendata.transport.nsw.gov.au/data/dataset/a0f8e50d-aa28-4c5a-8aca-818d920244c9/resource/08722006-fcc6-4398-9549-b16f9529090f/download/open-data-opal-distance-tables-2026-06.xlsx'),
   /** Daily cap on the API's own TfNSW calls (trip planning, place search, car park history), on top of the worker's. Together they stay under the 60,000 a day quota. */
   TFNSW_API_DAILY_LIMIT: nonNegativeInt(10_000),
   /** At start-up, check once that the Trip Planner, place search, car park history and router answer (counts only in the log). */

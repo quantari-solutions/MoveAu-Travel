@@ -873,6 +873,12 @@
                                 "minimum": 0,
                                 "maximum": 10000000
                               },
+                              "minCents": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 10000000,
+                                "description": "The least it could be, when the price is a range."
+                              },
                               "certainty": {
                                 "type": "string",
                                 "enum": [
@@ -1066,6 +1072,12 @@
                           "minimum": 0,
                           "maximum": 10000000
                         },
+                        "minCents": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 10000000,
+                          "description": "The least it could be, when the price is a range."
+                        },
                         "certainty": {
                           "type": "string",
                           "enum": [
@@ -1124,6 +1136,12 @@
                           ],
                           "minimum": 0,
                           "maximum": 10000000
+                        },
+                        "minCents": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 10000000,
+                          "description": "The least it could be, when the price is a range."
                         },
                         "certainty": {
                           "type": "string",
