@@ -75,6 +75,20 @@ export function mergePlaces(first: Place[], second: Place[], limit = 10): Place[
   return merged.slice(0, limit);
 }
 
+/**
+ * Places within reach of the traveller first (about 60 km, so a Sydney search finds
+ * Wynyard Station before Wynyard in Tasmania), each group in its source order:
+ * exact matches and better-known places keep their place within a group.
+ */
+export function nearFirst(places: Place[], near: { lng: number; lat: number } | null, reachKm = 60): Place[] {
+  if (!near) return places;
+  const cosLat = Math.cos((near.lat * Math.PI) / 180);
+  const km = (place: Place) => Math.hypot((place.location.lat - near.lat) * 111, (place.location.lng - near.lng) * 111 * cosLat);
+  const close = places.filter((place) => km(place) <= reachKm);
+  const far = places.filter((place) => km(place) > reachKm);
+  return [...close, ...far];
+}
+
 async function getJson<T>(deps: DirectionsDeps, url: string, what: string, timeoutMs = 15_000): Promise<{ status: number; body: T }> {
   let response: Response;
   try {
@@ -195,31 +209,39 @@ export function directionsRoutes(app: FastifyInstance, context: AppContext, deps
           if (status !== 200) throw new ApiError(502, 'UPSTREAM_ERROR', `The place search service could not answer (HTTP ${status}).`);
           return placesFromPhoton(body);
         });
-        const settled = Promise.allSettled([fromTfnsw, fromPhoton]).then(([tfnswResult, photonResult]) => {
-          const failed = (result: PromiseSettledResult<Place[]>) => (result.status === 'rejected' ? (result.reason as Error) : null);
-          for (const [source, error] of [['tfnsw-stop-finder', failed(tfnswResult)], ['photon', failed(photonResult)]] as const) {
-            // The search words are never logged.
-            if (error) request.log.warn({ event: 'place-search-source-failed', source, failure: error instanceof TfnswError ? error.failure : (error as ApiError).code, status: error instanceof TfnswError ? error.status : null, code: error instanceof TfnswError ? error.cause_code : ((error as { networkCode?: string | null }).networkCode ?? null) });
-          }
-          if (tfnswResult.status === 'rejected' && photonResult.status === 'rejected') return null;
+        const logFailure = (source: string, error: Error) => {
+          // The search words are never logged.
+          request.log.warn({ event: 'place-search-source-failed', source, failure: error instanceof TfnswError ? error.failure : (error as ApiError).code, status: error instanceof TfnswError ? error.status : null, code: error instanceof TfnswError ? error.cause_code : ((error as { networkCode?: string | null }).networkCode ?? null) });
+        };
+        const sources = [
+          { source: 'tfnsw-stop-finder', promise: fromTfnsw },
+          { source: 'photon', promise: fromPhoton },
+        ];
+        const outcomes = sources.map(({ source, promise }) => promise.then((value) => ({ value, error: null as Error | null }), (error: Error) => (logFailure(source, error), { value: null, error })));
+        const combine = (results: Array<{ value: Place[] | null; error: Error | null } | null>) => {
           // At most 7 from TfNSW, which can be all stations and stops, so streets and places from OpenStreetMap still fit.
-          const merged = mergePlaces(
-            (tfnswResult.status === 'fulfilled' ? tfnswResult.value : []).map((place) => withPostcode(place, deps.suburbs)),
-            photonResult.status === 'fulfilled' ? photonResult.value : [],
-            12,
-          );
+          const [tfnswResult, photonResult] = results;
+          return mergePlaces((tfnswResult?.value ?? []).map((place) => withPostcode(place, deps.suburbs)), photonResult?.value ?? [], 12);
+        };
+        // Both answers, however late, fill the cache for the next request.
+        const settled = Promise.all(outcomes).then((results) => {
+          if (results.every((result) => result.error)) return null;
+          const merged = combine(results);
           placeCache.set(key, merged, context.now());
           return merged;
         });
-        // The answer goes back within the budget with whatever has arrived; a late answer still fills the cache for the next request.
-        const outcome = await Promise.race([settled, sleep(PLACES_BUDGET_MS)]);
-        if (outcome === null && suburbs.length === 0) {
+        // The answer goes back within the budget with whatever has arrived: a source that is slow
+        // or down never holds back the places the other one found.
+        const deadline = sleep(PLACES_BUDGET_MS);
+        const arrived = await Promise.all(outcomes.map((outcome) => Promise.race([outcome, deadline])));
+        const anyAnswered = arrived.some((result) => result?.value);
+        if (!anyAnswered && suburbs.length === 0) {
           const final = await settled.catch(() => null);
           if (final === null) throw new ApiError(502, 'UPSTREAM_UNREACHABLE', 'Place search is not answering just now. Try again in a moment.');
           places = final;
-        } else places = outcome ?? [];
+        } else places = combine(arrived);
       }
-      return envelope(context, mergePlaces(suburbs, places, 12), [PLACES_NOTICE]);
+      return envelope(context, nearFirst(mergePlaces(suburbs, places, 12), near), [PLACES_NOTICE]);
     },
   );
 }

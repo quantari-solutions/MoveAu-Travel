@@ -6,7 +6,7 @@ import { MemoryStore } from '@moveau/database';
 import { buildServer } from '../src/index';
 import type { Cameras } from '../src/cameras';
 import { SuburbIndex } from '../src/suburbs';
-import { mergePlaces, withPostcode } from '../src/routes/directions';
+import { mergePlaces, nearFirst, withPostcode } from '../src/routes/directions';
 import { decodePolyline, incidentsAlong, metresBetween, nearestOnLine, placesFromPhoton, routeFromTrip, valhallaRequest } from '../src/routing';
 
 const NOW = Date.parse('2026-12-07T22:00:00.000Z');
@@ -316,6 +316,34 @@ describe('directions and place search endpoints', () => {
       { name: 'Schofields Station', address: 'Schofields NSW 2762', location: { lng: 150.8697, lat: -33.6966 }, kind: 'station' },
     ]);
     await withKey.close();
+  });
+
+  it('answers with the Transport for NSW places when OpenStreetMap is slow, nearest first', async () => {
+    // Photon never answers; the TfNSW stop finder names Wynyard Station at once. A traveller in the
+    // Sydney CBD gets the station before the Tasmanian town of the same name.
+    answer = (url) =>
+      url.includes('stop_finder')
+        ? Response.json({ locations: [{ id: 'w', name: 'Wynyard Station, Sydney', disassembledName: 'Wynyard Station', type: 'stop', productClasses: [1, 5], coord: [-33.8659, 151.2057], matchQuality: 1000, isBest: true, parent: { name: 'Sydney' } }] })
+        : (new Promise(() => undefined) as unknown as Response);
+    const withKey = await buildServer({ config: loadConfig({ DATA_MODE: 'live', TFNSW_API_KEY: 'test-key' }), store, now: () => NOW, assistantUnderstander: null, fetch: fakeFetch, suburbs: new SuburbIndex([{ name: 'Wynyard', state: 'TAS', postcode: '7325', location: { lng: 145.73, lat: -40.99 } }, { name: 'Sydney', state: 'NSW', postcode: '2000', location: { lng: 151.21, lat: -33.87 } }]) });
+    const started = Date.now();
+    const response = await withKey.inject({ method: 'GET', url: '/api/v1/places/search?q=wynyard&lng=151.2&lat=-33.87' });
+    expect(Date.now() - started).toBeLessThan(4_000);
+    expect(response.json().data).toEqual([
+      { name: 'Wynyard Station', address: 'Sydney NSW 2000', location: { lng: 151.2057, lat: -33.8659 }, kind: 'station' },
+      { name: 'Wynyard', address: 'TAS 7325', location: { lng: 145.73, lat: -40.99 }, kind: 'suburb' },
+    ]);
+    // Without a position, the order is the sources' own.
+    const anywhere = await withKey.inject({ method: 'GET', url: '/api/v1/places/search?q=wynyard' });
+    expect(anywhere.json().data.map((place: { name: string }) => place.name)).toEqual(['Wynyard', 'Wynyard Station']);
+    await withKey.close();
+  }, 10_000);
+
+  it('puts places within reach of the traveller first', () => {
+    const tas = { name: 'Wynyard', address: 'TAS 7325', location: { lng: 145.73, lat: -40.99 }, kind: 'suburb' };
+    const station = { name: 'Wynyard Station', address: 'Sydney NSW 2000', location: { lng: 151.2057, lat: -33.8659 }, kind: 'station' };
+    expect(nearFirst([tas, station], { lng: 151.2, lat: -33.87 })).toEqual([station, tas]);
+    expect(nearFirst([tas, station], null)).toEqual([tas, station]);
   });
 
   it('is switched off with ENABLE_ROUTING=false', async () => {
