@@ -206,6 +206,16 @@ export interface ParkingFacility {
   source: SourceInfo;
 }
 
+/** One part of a car park the provider counts separately: a level, a deck or an area. */
+export interface ParkingZone {
+  id: string;
+  /** "Level 2", "P1 Car Park", "Deck A": the provider's name for it. */
+  name: string;
+  capacity: number | null;
+  occupied: number | null;
+  available: number | null;
+}
+
 export interface ParkingOccupancy {
   facilityId: string;
   capacity: number | null;
@@ -216,6 +226,8 @@ export interface ParkingOccupancy {
   approximate: boolean;
   state: ParkingAvailabilityState;
   source: SourceInfo;
+  /** Where the spaces are, when the provider counts levels or areas separately (two or more); otherwise empty. Never a single bay. */
+  zones?: ParkingZone[];
 }
 
 // ---------------------------------------------------------------------------

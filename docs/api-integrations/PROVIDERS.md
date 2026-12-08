@@ -27,7 +27,7 @@ Verification levels for an adapter:
 
 | Provider | Data | States | Cost | Quota | Verification | Key |
 | --- | --- | --- | --- | --- | --- | --- |
-| TfNSW Car Park API | Park&Ride occupancy (counts are estimates) | NSW | Free | 60,000 requests/day and 5/second per key, **shared by all TfNSW APIs** | Contract-tested | `TFNSW_API_KEY` |
+| TfNSW Car Park API | Park&Ride occupancy (counts are estimates), and per-zone counts (levels or areas) where the car park has more than one zone; never single bays | NSW | Free | 60,000 requests/day and 5/second per key, **shared by all TfNSW APIs** | Contract-tested | `TFNSW_API_KEY` |
 | TfNSW Live Traffic hazards | Incidents, roadworks, closures, floods, fires, major events | NSW | Free | Shared TfNSW quota | Contract-tested | `TFNSW_API_KEY` |
 | TfNSW GTFS-Realtime vehicle positions | Every vehicle-position feed in the TfNSW catalogue: Sydney Trains and Metro (every 15 s); buses, Sydney Ferries, Manly Fast Ferry and the four light rail networks (every 30 s); NSW TrainLink and 13 regional bus feeds (every 3 min) | NSW | Free | Shared TfNSW quota (about 32,000 requests a day for all of them) | Trains and Metro verified live 8 Dec 2026; the others' feed paths are checked by the server's start-up log (`vehicle-fields` lists each operator) | `TFNSW_API_KEY` |
 | NSW FuelCheck (API.NSW) | Fuel prices by station | NSW, TAS | Free tier | 2,500 calls/month | Unverified (paths and fields) | `NSW_FUELCHECK_API_KEY`, `NSW_FUELCHECK_API_SECRET` |

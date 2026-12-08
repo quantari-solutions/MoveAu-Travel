@@ -253,7 +253,7 @@ describe.skipIf(!TEST_URL)('PostGIS migrations', () => {
 
   it('applies every migration once and refuses an edited one', async () => {
     const migrations = await loadMigrations();
-    expect(migrations.map((m) => m.version)).toEqual(['0001_foundation', '0002_transport', '0003_parking', '0004_fuel_traffic', '0005_users_journeys', '0006_vehicle_operator']);
+    expect(migrations.map((m) => m.version)).toEqual(['0001_foundation', '0002_transport', '0003_parking', '0004_fuel_traffic', '0005_users_journeys', '0006_vehicle_operator', '0007_parking_zones']);
     expect((await migrate(client, migrations)).applied).toHaveLength(6);
     expect((await migrate(client, migrations)).alreadyApplied).toHaveLength(6);
     const edited = migrations.map((m, i) => (i === 2 ? { ...m, checksum: 'changed' } : m));

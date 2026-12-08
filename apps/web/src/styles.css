@@ -1473,6 +1473,71 @@ html.navigating .update-strip {
   gap: 10px;
   flex-wrap: wrap;
 }
+/* Where the spaces are: one bar per level, deck or area */
+.levels {
+  display: grid;
+  gap: 6px;
+}
+.level-row {
+  display: grid;
+  grid-template-columns: minmax(64px, 1fr) 2fr auto;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+}
+.levels.compact .level-row {
+  font-size: 12px;
+  gap: 8px;
+}
+.level-name {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.level-bar {
+  display: block;
+  height: 8px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--text) 12%, transparent);
+  overflow: hidden;
+}
+.level-fill {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background: var(--primary);
+  transition: width 0.4s ease;
+}
+.level-row.good .level-fill { background: #3cb371; }
+.level-row.warn .level-fill { background: #e8b84a; }
+.level-row.bad .level-fill { background: #e05d5d; }
+.level-count {
+  min-width: 56px;
+  text-align: right;
+}
+/* The 3D view's panel sits at the top so the tilted map stays visible */
+.map-3d-panel {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  top: max(12px, env(safe-area-inset-top));
+  z-index: 6;
+  max-width: 420px;
+  margin: 0 auto;
+  padding: 12px 14px;
+  border-radius: 16px;
+  box-shadow: var(--shadow);
+  display: grid;
+  gap: 6px;
+  max-height: 55%;
+  overflow: auto;
+}
+.map-3d-panel .muted,
+.map-3d-panel .faint {
+  font-size: 12px;
+  margin: 0;
+}
 .sheet-actions svg {
   width: 18px;
   height: 18px;

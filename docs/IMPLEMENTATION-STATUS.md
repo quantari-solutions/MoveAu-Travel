@@ -35,6 +35,7 @@ These were run, and passed, on 7 December 2026:
 | Ingestion worker with shared TfNSW budget and FuelCheck monthly cap | Yes | 8 tests, including failure, backoff and quarantine | Demo feed only |
 | PostGIS schema (44 tables), migration runner with checksums and lock; row-level security on every table | Yes | Contract tests against both stores; a role other than the owner reads no rows | Local and CI databases; the owner's Supabase project from 8 Dec 2026 |
 | Parking states, display rules and arrival prediction | Yes | Unit tests | n/a |
+| Where the spaces are: TfNSW car park zones (levels/areas) kept with each reading, listed in the car park sheet; 3D view of the car park's surroundings from map building heights | Yes | Adapter test (zone names and counts), 3D layer test | Per level, never per bay: TfNSW counts zones only. Melbourne bay sensors are per bay but not drawn on the map yet. No satellite imagery. |
 | Fuel cheapest-after-detour and savings | Yes | Unit tests | n/a |
 | Traffic incidents, merging and congestion legend | Yes | Unit tests | n/a |
 | Journey comparison and commute cost | Yes | Unit tests | n/a |

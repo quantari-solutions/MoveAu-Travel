@@ -9,6 +9,7 @@ import { addCheck, recordProblem } from '../diagnostics';
 import { retryLocation, useLocation } from '../location';
 import { useDirectionsRequest, useMapFocus } from '../mapFocus';
 import { basemapChoices } from '../mapStyle';
+import { buildingSource, CAR_PARK_3D, CAR_PARK_3D_CAMERA, carParkBuildings } from '../parking3d';
 import { circle, metresBetween } from '../nav';
 import { onBack, tap } from '../native';
 import { onRefresh } from '../refresh';
@@ -17,7 +18,7 @@ import { useApi } from '../settings';
 import { MAP_MODES, modeColour, vehicleKey } from '../transitLines';
 import { Directions } from './Directions';
 import { VoiceCommand } from '../VoiceCommand';
-import { FacilitySheet, FuelSheet, IncidentSheet, MeSheet, SegmentSheet, VehicleSheet } from './Sheets';
+import { FacilitySheet, FuelSheet, IncidentSheet, Levels, MeSheet, SegmentSheet, VehicleSheet } from './Sheets';
 
 type LayerKey = 'parking' | 'fuel' | 'traffic' | 'transport';
 type Selection =
@@ -387,6 +388,47 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved }: {
     map.easeTo({ center: [fix.lng, fix.lat], zoom: Math.max(map.getZoom(), next === 'compass' ? 16.5 : 15), bearing: next === 'compass' ? (fix.heading ?? map.getBearing()) : 0, pitch: next === 'compass' ? 50 : 0, duration: 700, essential: true });
   };
 
+  // ── 3D view of a car park: the map tilts and the buildings around it rise ──
+  const [view3D, setView3D] = useState<ParkingItem | null>(null);
+  const [flatBasemap, setFlatBasemap] = useState(false);
+  const show3D = (item: ParkingItem) => {
+    tap();
+    const map = mapRef.current;
+    setSelected(null);
+    setFollow('off');
+    setFollowVehicle(false);
+    setView3D(item);
+    map?.easeTo({ center: [item.facility.location.lng, item.facility.location.lat], ...CAR_PARK_3D_CAMERA, duration: 1200, essential: true });
+  };
+  const flatten = useCallback(() => {
+    const map = mapRef.current;
+    const was = view3D;
+    setView3D(null);
+    if (map) map.easeTo({ pitch: 0, bearing: 0, zoom: Math.min(map.getZoom(), 16.5), duration: 700, essential: true });
+    if (was) setSelected({ kind: 'parking', id: was.facility.id });
+  }, [view3D]);
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || ready === 0) return;
+    try {
+      if (map.getLayer(CAR_PARK_3D)) map.removeLayer(CAR_PARK_3D);
+      if (!view3D) return;
+      const source = buildingSource(map.getStyle());
+      setFlatBasemap(!source);
+      if (!source) return;
+      // Under the street names, so the labels stay readable on top of the buildings.
+      const beforeLabels = map.getStyle().layers.find((layer) => layer.type === 'symbol')?.id;
+      map.addLayer(carParkBuildings(view3D.facility.location, source), beforeLabels);
+    } catch {
+      // The style is changing; `ready` moves on when it has loaded and this runs again.
+    }
+  }, [ready, view3D]);
+  // Directions, navigation and the phone's back button leave the 3D view.
+  useEffect(() => {
+    if (view3D && (navigating || directionsOpen)) setView3D(null);
+  }, [view3D, navigating, directionsOpen]);
+  useEffect(() => (view3D ? onBack(flatten) : undefined), [view3D, flatten]);
+
   // ── Map layers (re-added after every style load) ─────────────────────────
   useEffect(() => {
     const map = mapRef.current;
@@ -684,6 +726,31 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved }: {
         <VoiceCommand settings={settings} update={onSettings} navigating />
       )}
 
+      {view3D && !navigating && !directionsOpen ? (
+        <section className="map-3d-panel glass" aria-label="3D view of the car park">
+          <div className="card-title" style={{ marginBottom: 4 }}>
+            <div>
+              <p className="section-label">3D view</p>
+              <h2 style={{ fontSize: 17 }}>{view3D.facility.name}</h2>
+            </div>
+            <button type="button" className="btn-outline small" onClick={() => { tap(); flatten(); }}>
+              Flat view
+            </button>
+          </div>
+          {flatBasemap ? (
+            <p className="muted">This street map has no building shapes to lift. Choose a different map style in Profile for the 3D buildings.</p>
+          ) : (
+            <p className="muted">The buildings within about 90 m of the pin are gold; the car park structure is among them. Heights come from the map data, not from the parking operator.</p>
+          )}
+          {view3D.occupancy?.zones?.length ? (
+            <Levels zones={view3D.occupancy.zones} compact />
+          ) : view3D.occupancy && view3D.occupancy.available !== null ? (
+            <p className="faint">{view3D.occupancy.approximate ? '~' : ''}{view3D.occupancy.available} free of {view3D.occupancy.capacity ?? '?'} for the whole car park. The source gives one count for this car park, not one per level.</p>
+          ) : null}
+          <p className="faint">No source reports single bays here, so the view shows the building and its levels, not which bay is free.</p>
+        </section>
+      ) : null}
+
       {locationStatus === 'denied' && !navigating && !directionsOpen ? (
         <div className="map-note glass" role="status">
           Location is off for MoveAU, so the map can't show where you are.{' '}
@@ -738,6 +805,7 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved }: {
               saved={isSaved(selected.id)}
               onToggleSave={(item: ParkingItem) => savedToggle({ id: item.facility.id, kind: 'car_park', name: item.facility.name, location: item.facility.location })}
               onDirections={(item: ParkingItem) => directionsTo({ name: item.facility.name, address: item.facility.address ?? '', location: item.facility.location, kind: 'parking' })}
+              on3D={show3D}
             />
           ) : selected.kind === 'fuel' ? (
             <FuelSheet

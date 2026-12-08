@@ -7,6 +7,7 @@ import type {
   JourneyLeg,
   ParkingFacility,
   ParkingOccupancy,
+  ParkingZone,
   ResponseMeta,
   ServiceAlert,
   TrafficIncident,
@@ -42,7 +43,7 @@ export interface TripPlanBody {
   /** The chosen driving route's shape (at most 80 points), so food on the way follows the road. */
   via?: Array<{ lng: number; lat: number }>;
 }
-export type { CongestionLevel, CostItem, DataState, FuelType, ParkingFacility, ParkingOccupancy, ServiceAlert, TrafficIncident, TrafficSegment, VehiclePosition };
+export type { CongestionLevel, CostItem, DataState, FuelType, ParkingFacility, ParkingOccupancy, ParkingZone, ServiceAlert, TrafficIncident, TrafficSegment, VehiclePosition };
 
 export interface Envelope<T> {
   data: T;

@@ -140,6 +140,7 @@ export class PostgresStore implements DataStore {
     const occupancyRows = occupancy.map((o) => ({
       facility_id: o.facilityId, capacity: o.capacity, occupied: o.occupied, available: o.available, occupancy_percent: o.occupancyPercent,
       approximate: o.approximate, state: o.state, observed_at: o.source.observedAt, ingested_at: o.source.ingestedAt, synthetic: o.source.synthetic,
+      zones: o.zones && o.zones.length ? o.zones : null,
     }));
     await this.tx(async (client) => {
       if (facilityRows.length > 0) {
@@ -173,13 +174,13 @@ export class PostgresStore implements DataStore {
       if (occupancyRows.length > 0) {
         const json = JSON.stringify(occupancyRows);
         await client.query(
-          `insert into parking_occupancy (facility_id, capacity, occupied, available, occupancy_percent, approximate, state, observed_at, ingested_at, synthetic)
-           select facility_id, capacity, occupied, available, occupancy_percent, approximate, state::parking_availability_state, observed_at, ingested_at, synthetic
+          `insert into parking_occupancy (facility_id, capacity, occupied, available, occupancy_percent, approximate, state, observed_at, ingested_at, synthetic, zones)
+           select facility_id, capacity, occupied, available, occupancy_percent, approximate, state::parking_availability_state, observed_at, ingested_at, synthetic, zones
            from jsonb_to_recordset($1::jsonb) as x(facility_id text, capacity int, occupied int, available int, occupancy_percent numeric, approximate boolean,
-             state text, observed_at timestamptz, ingested_at timestamptz, synthetic boolean)
+             state text, observed_at timestamptz, ingested_at timestamptz, synthetic boolean, zones jsonb)
            on conflict (facility_id) do update set capacity = excluded.capacity, occupied = excluded.occupied, available = excluded.available,
              occupancy_percent = excluded.occupancy_percent, approximate = excluded.approximate, state = excluded.state, observed_at = excluded.observed_at,
-             ingested_at = excluded.ingested_at, synthetic = excluded.synthetic`,
+             ingested_at = excluded.ingested_at, synthetic = excluded.synthetic, zones = excluded.zones`,
           [json],
         );
         await client.query(
@@ -198,7 +199,7 @@ export class PostgresStore implements DataStore {
     select f.*, ST_X(f.location::geometry) as lng, ST_Y(f.location::geometry) as lat, p.name as provider_name, p.attribution, p.licence,
       pr.hourly_cents, pr.daily_max_cents, pr.early_bird_cents, pr.weekend_cents, pr.overnight_cents, coalesce(pr.confirmed_free, false) as confirmed_free,
       o.facility_id as o_facility_id, o.capacity as o_capacity, o.occupied as o_occupied, o.available as o_available, o.occupancy_percent as o_occupancy_percent,
-      o.approximate as o_approximate, o.state as o_state, o.observed_at as o_observed_at, o.ingested_at as o_ingested_at, o.synthetic as o_synthetic`;
+      o.approximate as o_approximate, o.state as o_state, o.observed_at as o_observed_at, o.ingested_at as o_ingested_at, o.synthetic as o_synthetic, o.zones as o_zones`;
   private static readonly PARKING_FROM = `
     from parking_facilities f
     join providers p on p.id = f.provider_id
@@ -225,6 +226,7 @@ export class PostgresStore implements DataStore {
             facilityId: String(row.o_facility_id), capacity: num(row.o_capacity), occupied: num(row.o_occupied), available: num(row.o_available),
             occupancyPercent: num(row.o_occupancy_percent), approximate: Boolean(row.o_approximate), state: row.o_state as ParkingOccupancy['state'],
             source: { ...source(row, 'o_'), providerId: facility.providerId },
+            ...(Array.isArray(row.o_zones) && row.o_zones.length ? { zones: row.o_zones as ParkingOccupancy['zones'] } : {}),
           };
     return { facility, occupancy, distanceMetres: num(row.distance_metres) };
   }

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { api, type CongestionLevel, type FuelItem, type ParkingItem, type Prediction, type PredictionLive, type TrafficIncident, type TrafficSegment, type VehiclePosition } from '../api';
+import { api, type CongestionLevel, type FuelItem, type ParkingItem, type ParkingZone, type Prediction, type PredictionLive, type TrafficIncident, type TrafficSegment, type VehiclePosition } from '../api';
 import { DemoTag, ErrorNote, Icon, Loading, Pin, StateTag } from '../components';
 import { age, centsPerLitre, clock, money, parkingStateText } from '../format';
 import { onRefresh, trackRefresh } from '../refresh';
@@ -31,6 +31,28 @@ function DirectionsButton({ onClick }: { onClick: () => void }) {
   );
 }
 
+/** Where the spaces are: one row per level, deck or area, as the provider counts them. */
+export function Levels({ zones, compact = false }: { zones: ParkingZone[]; compact?: boolean }) {
+  return (
+    <div className={`levels${compact ? ' compact' : ''}`} role="list" aria-label="Spaces by level">
+      {zones.map((zone) => {
+        const share = zone.capacity && zone.available !== null ? Math.max(0, Math.min(1, zone.available / zone.capacity)) : null;
+        const tone = share === null ? 'neutral' : share < 0.05 ? 'bad' : share < 0.2 ? 'warn' : 'good';
+        return (
+          <div key={zone.id} className={`level-row ${tone}`} role="listitem">
+            <span className="level-name">{zone.name}</span>
+            <span className="level-bar" aria-hidden="true">
+              <span className="level-fill" style={{ width: `${Math.round((share ?? 0) * 100)}%` }} />
+            </span>
+            <span className="level-count mono">{zone.available === null ? '?' : zone.available}{zone.capacity ? ` / ${zone.capacity}` : ''}</span>
+          </div>
+        );
+      })}
+      {!compact ? <p className="faint">Free spaces per level or area, as Transport for NSW counts them. The source does not count single bays, so the app can't point to one bay.</p> : null}
+    </div>
+  );
+}
+
 /** Next quarter hour, at least 30 minutes ahead, as a local datetime-input value. */
 function defaultArrival(now: number): string {
   const at = new Date(Math.ceil((now + 30 * 60_000) / 900_000) * 900_000);
@@ -54,7 +76,7 @@ function Sparkline({ readings, capacity }: { readings: Array<{ observedAt: strin
   );
 }
 
-export function FacilitySheet({ id, onClose, saved, onToggleSave, onDirections }: { id: string; onClose: () => void; saved: boolean; onToggleSave: (item: ParkingItem) => void; onDirections?: (item: ParkingItem) => void }) {
+export function FacilitySheet({ id, onClose, saved, onToggleSave, onDirections, on3D }: { id: string; onClose: () => void; saved: boolean; onToggleSave: (item: ParkingItem) => void; onDirections?: (item: ParkingItem) => void; on3D?: (item: ParkingItem) => void }) {
   const facility = useApi(() => api.facility(id), [id], 30_000);
   const history = useApi(() => api.history(id, 24), [id]);
   const [arrival, setArrival] = useState(() => defaultArrival(Date.now()));
@@ -130,6 +152,12 @@ export function FacilitySheet({ id, onClose, saved, onToggleSave, onDirections }
           </div>
         </div>
       ) : null}
+      {o?.zones?.length ? (
+        <>
+          <p className="section-label">Where the spaces are</p>
+          <Levels zones={o.zones} />
+        </>
+      ) : null}
       <p className="faint">
         Updated {age(o?.source.observedAt ?? null, Date.now())} · Source: {f.source.providerName}
         {o?.approximate ? ' · counts are estimates' : ''}
@@ -183,6 +211,11 @@ export function FacilitySheet({ id, onClose, saved, onToggleSave, onDirections }
       </div>
       <div className="sheet-actions">
         {onDirections ? <DirectionsButton onClick={() => onDirections(item)} /> : null}
+        {on3D ? (
+          <button type="button" className="btn-outline" onClick={() => on3D(item)}>
+            <Icon name="map" /> 3D view
+          </button>
+        ) : null}
         <SaveButton saved={saved} onToggle={() => onToggleSave(item)} />
       </div>
     </div>

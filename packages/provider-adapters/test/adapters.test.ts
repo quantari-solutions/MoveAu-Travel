@@ -56,6 +56,23 @@ describe('TfNSW Car Park normaliser (official sample feed)', () => {
     expect(result.facility.address).toBe('Conferta Avenue, Tallawong');
   });
 
+  it('reports no zones when there is only one (the whole car park), and names each level when there are more', () => {
+    expect(result.occupancy.zones).toEqual([]);
+    const levels = normaliseCarpark({
+      ...TFNSW_SAMPLE, spots: '300', occupancy: { total: '200' }, facility_name: 'Park&Ride - Gordon Henry St (north)',
+      zones: [
+        { spots: '100', zone_id: '1', occupancy: { total: '100' }, zone_name: 'SYD123A Gordon Henry St (north) Car Park Level 1', parent_zone_id: '0' },
+        { spots: '100', zone_id: '2', occupancy: { total: '60' }, zone_name: 'SYD123A Gordon Henry St (north) Car Park Level 2', parent_zone_id: '0' },
+        { spots: '100', zone_id: '3', occupancy: { total: '40' }, zone_name: 'SYD123A Gordon Henry St (north) Car Park Level 3', parent_zone_id: '0' },
+      ],
+    }, fetchedAt).occupancy.zones;
+    expect(levels).toEqual([
+      { id: '1', name: 'Level 1', capacity: 100, occupied: 100, available: 0 },
+      { id: '2', name: 'Level 2', capacity: 100, occupied: 60, available: 40 },
+      { id: '3', name: 'Level 3', capacity: 100, occupied: 40, available: 60 },
+    ]);
+  });
+
   it('marks old readings STALE', () => {
     expect(normaliseCarpark(TFNSW_SAMPLE, fetchedAt + 3 * 3600_000).occupancy.state).toBe('STALE');
   });

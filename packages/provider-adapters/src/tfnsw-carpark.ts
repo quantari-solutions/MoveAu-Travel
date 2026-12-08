@@ -1,4 +1,4 @@
-import type { ParkingFacility, ParkingOccupancy, ProviderDescriptor, SourceInfo } from '@moveau/shared-types';
+import type { ParkingFacility, ParkingOccupancy, ParkingZone, ProviderDescriptor, SourceInfo } from '@moveau/shared-types';
 import { classifyAvailability, deriveCounts } from '@moveau/parking';
 import { RequestBudget } from '@moveau/cost-engine';
 import type { SharedBudget } from './shared-budget';
@@ -60,6 +60,32 @@ export interface CarparkNormalised {
   issues: string[];
 }
 
+/**
+ * The car park's zones (levels, decks or areas), each with its own count, when
+ * TfNSW reports two or more. One zone is the whole car park and says nothing
+ * about where the spaces are. Zone names drop the facility code ("SYD396A ")
+ * and the car park's own name, so "SYD396A Tallawong P1 Car Park Level 2"
+ * reads "Level 2".
+ */
+export function zonesOf(raw: unknown, facilityName: string): ParkingZone[] {
+  const items = Array.isArray(raw) ? raw : [];
+  const zones: ParkingZone[] = [];
+  const plain = facilityName.replace(/^Park&Ride\s*[-–]\s*/i, '').trim().toLowerCase();
+  for (const item of items) {
+    const zone = obj(item);
+    if (!zone) continue;
+    const id = text(zone.zone_id, 20);
+    const rawName = text(zone.zone_name, 120);
+    if (!id || !rawName) continue;
+    let label = rawName.replace(/^[A-Z]{2,4}\d{2,5}[A-Z]?\s+/, '').trim();
+    if (label.toLowerCase().startsWith(plain) && label.length > plain.length) label = label.slice(plain.length).replace(/^[\s:–-]+/, '').trim();
+    label = label.replace(/\bcar park\b/i, '').replace(/\s{2,}/g, ' ').trim() || rawName;
+    const counts = deriveCounts({ capacity: intOf(zone.spots), occupied: intOf(obj(zone.occupancy)?.total) });
+    zones.push({ id, name: label, capacity: counts.capacity, occupied: counts.occupied, available: counts.available });
+  }
+  return zones.length >= 2 ? zones : [];
+}
+
 export function normaliseCarpark(document: unknown, fetchedAt: number, freshnessMs = 20 * 60_000): CarparkNormalised {
   const root = obj(document);
   if (!root) throw new Error('Car park response is not an object.');
@@ -71,6 +97,7 @@ export function normaliseCarpark(document: unknown, fetchedAt: number, freshness
 
   const occupancyNode = obj(root.occupancy);
   const counts = deriveCounts({ capacity: intOf(root.spots), occupied: intOf(occupancyNode?.total) });
+  const zones = zonesOf(root.zones, name);
   const observedAt = parseSydneyLocal(root.MessageDate);
   const source: SourceInfo = {
     providerId: tfnswCarparkDescriptor.id,
@@ -115,6 +142,7 @@ export function normaliseCarpark(document: unknown, fetchedAt: number, freshness
       approximate: true,
       state,
       source,
+      zones,
     },
     issues: counts.issues,
   };
