@@ -1377,6 +1377,297 @@
         }
       }
     },
+    "/api/v1/directions": {
+      "post": {
+        "summary": "Route and turn-by-turn directions, with live incidents on the way",
+        "tags": [
+          "directions"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "from",
+                  "to"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "from": {
+                    "type": "object",
+                    "required": [
+                      "lng",
+                      "lat"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "lng": {
+                        "type": "number",
+                        "minimum": 112,
+                        "maximum": 154.5
+                      },
+                      "lat": {
+                        "type": "number",
+                        "minimum": -44.5,
+                        "maximum": -9
+                      }
+                    }
+                  },
+                  "to": {
+                    "type": "object",
+                    "required": [
+                      "lng",
+                      "lat"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "lng": {
+                        "type": "number",
+                        "minimum": 112,
+                        "maximum": 154.5
+                      },
+                      "lat": {
+                        "type": "number",
+                        "minimum": -44.5,
+                        "maximum": -9
+                      }
+                    }
+                  },
+                  "mode": {
+                    "type": "string",
+                    "enum": [
+                      "drive",
+                      "walk",
+                      "cycle"
+                    ],
+                    "default": "drive"
+                  },
+                  "alternatives": {
+                    "type": "boolean",
+                    "default": true
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/places/search": {
+      "get": {
+        "summary": "Find a place or address in Australia",
+        "tags": [
+          "directions"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 2,
+              "maxLength": 120
+            },
+            "in": "query",
+            "name": "q",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "number",
+              "minimum": 112,
+              "maximum": 154.5
+            },
+            "in": "query",
+            "name": "lng",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "number",
+              "minimum": -44.5,
+              "maximum": -9
+            },
+            "in": "query",
+            "name": "lat",
+            "required": false
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/reports": {
+      "post": {
+        "summary": "Send a problem report from the app",
+        "tags": [
+          "reports"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "kind",
+                  "appVersion",
+                  "platform",
+                  "summary"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "manual",
+                      "automatic"
+                    ]
+                  },
+                  "appVersion": {
+                    "type": "string",
+                    "maxLength": 40
+                  },
+                  "platform": {
+                    "type": "string",
+                    "maxLength": 40
+                  },
+                  "os": {
+                    "type": "string",
+                    "maxLength": 80
+                  },
+                  "screen": {
+                    "type": "string",
+                    "maxLength": 40
+                  },
+                  "summary": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "note": {
+                    "type": "string",
+                    "maxLength": 2000
+                  },
+                  "errors": {
+                    "type": "array",
+                    "maxItems": 30,
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "message"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "message": {
+                          "type": "string",
+                          "maxLength": 500
+                        },
+                        "where": {
+                          "type": "string",
+                          "maxLength": 200
+                        },
+                        "count": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 1000000
+                        },
+                        "at": {
+                          "type": "string",
+                          "maxLength": 40
+                        }
+                      }
+                    }
+                  },
+                  "requests": {
+                    "type": "array",
+                    "maxItems": 30,
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "path"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "path": {
+                          "type": "string",
+                          "maxLength": 200
+                        },
+                        "status": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 999
+                        },
+                        "ms": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 600000
+                        },
+                        "at": {
+                          "type": "string",
+                          "maxLength": 40
+                        },
+                        "error": {
+                          "type": "string",
+                          "maxLength": 300
+                        }
+                      }
+                    }
+                  },
+                  "checks": {
+                    "type": "object",
+                    "maxProperties": 40,
+                    "additionalProperties": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "maxLength": 200
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "boolean"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/app/latest": {
+      "get": {
+        "summary": "The newest iPhone and Android test builds, for in-app updates",
+        "tags": [
+          "app"
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
     "/api/v1/providers": {
       "get": {
         "summary": "Every built and planned provider, its status and what it covers",

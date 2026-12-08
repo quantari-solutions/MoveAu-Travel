@@ -58,7 +58,7 @@ const reportSchema = {
         properties: { path: text(200), status: { type: 'integer', minimum: 0, maximum: 999 }, ms: { type: 'integer', minimum: 0, maximum: 600_000 }, at: text(40), error: text(300) },
       },
     },
-    checks: { type: 'object', maxProperties: 40, additionalProperties: { type: ['string', 'number', 'boolean', 'null'], maxLength: 200 } },
+    checks: { type: 'object', maxProperties: 40, additionalProperties: { anyOf: [{ type: 'string', maxLength: 200 }, { type: 'number' }, { type: 'boolean' }, { type: 'null' }] } },
   },
 } as const;
 
