@@ -105,6 +105,13 @@ export interface LiveLeg {
   line: string | null;
   /** True when the times come from real-time tracking, not only the timetable. */
   live: boolean;
+  /** The stops at each end, and their platform, stand or wharf when the planner names one. */
+  from?: string | null;
+  to?: string | null;
+  fromPlatform?: string | null;
+  toPlatform?: string | null;
+  /** Minutes behind the timetable at departure when tracked (0 on time); null when not tracked. */
+  lateMinutes?: number | null;
 }
 
 export interface LiveAlert {
@@ -657,8 +664,15 @@ export function liveLegs(journey: LiveTransitJourney, startAt: number): JourneyL
   for (const item of journey.legs) {
     const begin = Math.max(cursor, minute(item.startAt));
     const end = Math.max(begin, minute(item.endAt));
-    if (begin > cursor) legs.push({ mode: 'wait', label: item.line ? `Wait for the ${item.line}` : 'Wait', durationMinutes: begin - cursor, distanceKm: null, state: 'SCHEDULED' });
-    if (end > begin) legs.push({ mode: item.mode, label: item.label, durationMinutes: end - begin, distanceKm: item.distanceKm, state: item.mode === 'walk' ? 'ESTIMATED' : item.live ? 'LIVE' : 'SCHEDULED' });
+    if (begin > cursor) legs.push({ mode: 'wait', label: item.line ? `Wait for the ${item.line}` : 'Wait', durationMinutes: begin - cursor, distanceKm: null, state: 'SCHEDULED', startAt: startAt + cursor * 60_000, endAt: item.startAt, ...(item.from !== undefined ? { from: item.from, fromPlatform: item.fromPlatform ?? null } : {}) });
+    if (end > begin) {
+      legs.push({
+        mode: item.mode, label: item.label, durationMinutes: end - begin, distanceKm: item.distanceKm, state: item.mode === 'walk' ? 'ESTIMATED' : item.live ? 'LIVE' : 'SCHEDULED',
+        startAt: item.startAt, endAt: item.endAt, line: item.line,
+        ...(item.from !== undefined ? { from: item.from, to: item.to ?? null, fromPlatform: item.fromPlatform ?? null, toPlatform: item.toPlatform ?? null } : {}),
+        ...(item.mode !== 'walk' && item.mode !== 'cycle' ? { lateMinutes: item.live ? (item.lateMinutes ?? 0) : null } : {}),
+      });
+    }
     cursor = end;
   }
   return legs;

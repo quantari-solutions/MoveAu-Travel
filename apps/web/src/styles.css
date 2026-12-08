@@ -3131,3 +3131,277 @@ button.row:active {
 .voice-toast p { margin: 0; }
 .voice-toast p + p { margin-top: 4px; }
 .voice-toast .voice-heard { color: var(--text-muted); font-style: italic; }
+
+/* ── Trips tab: departures board ─────────────────────────────────── */
+:root {
+  --line-train: #f6891f;
+  --line-metro: #168388;
+  --line-bus: #00b5ef;
+  --line-coach: #732a82;
+  --line-ferry: #5ab031;
+  --line-light_rail: #ee343f;
+}
+.board {
+  display: grid;
+  gap: 18px;
+}
+.board-alerts {
+  display: grid;
+  gap: 8px;
+}
+.board-alert-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--primary-dark);
+  background: color-mix(in srgb, var(--warning) 14%, var(--card));
+  color: var(--text);
+  text-align: left;
+  font-size: 14px;
+}
+.board-alert-bar > svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--accent-text);
+}
+.board-alert-bar > span:nth-child(2) {
+  flex: 1;
+}
+.board-alert-bar.open .chev {
+  transform: rotate(90deg);
+}
+.departures {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  overflow: hidden;
+}
+.departures > li + li {
+  border-top: 1px solid var(--border);
+}
+.departure.gone {
+  opacity: 0.55;
+}
+.departure-head {
+  display: flex;
+  align-items: stretch;
+  gap: 12px;
+  width: 100%;
+  padding: 0 12px 0 0;
+  color: var(--text);
+  text-align: left;
+}
+.board-band {
+  flex: none;
+  width: 64px;
+  display: grid;
+  place-items: center;
+  padding: 10px 4px;
+  color: #fff;
+  background: var(--line-train);
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.25);
+}
+.board-band.metro { background: var(--line-metro); }
+.board-band.bus { background: var(--line-bus); }
+.board-band.coach { background: var(--line-coach); }
+.board-band.ferry { background: var(--line-ferry); }
+.board-band.light_rail { background: var(--line-light_rail); }
+.board-when {
+  font-size: 15px;
+  font-weight: 800;
+  text-align: center;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
+.departure-main {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+  padding: 10px 0;
+}
+.departure-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 14px;
+}
+.departure-stop {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.departure-stop.faint {
+  font-weight: 500;
+}
+.departure-time {
+  flex: none;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.departure-status {
+  font-size: 12px;
+  margin-top: 2px;
+  flex-wrap: wrap;
+}
+.board-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 600;
+}
+.board-status.good { color: var(--success); }
+.board-status.warn { color: var(--accent-text); }
+.board-status.bad { color: var(--error); }
+.board-status.faint { color: var(--text-faint); font-weight: 500; }
+.board-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  background: currentColor;
+}
+.board-lines {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 4px;
+}
+.board-line {
+  display: inline-block;
+  min-width: 30px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: var(--line-train);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 800;
+  text-align: center;
+  line-height: 1.3;
+}
+.board-line.metro { background: var(--line-metro); }
+.board-line.bus { background: var(--line-bus); }
+.board-line.coach { background: var(--line-coach); }
+.board-line.ferry { background: var(--line-ferry); }
+.board-line.light_rail { background: var(--line-light_rail); }
+.board-line.more { background: var(--bg-alt); color: var(--text-muted); }
+.departure-body {
+  display: grid;
+  gap: 10px;
+  padding: 4px 14px 14px 14px;
+  background: var(--bg-alt);
+  border-top: 1px dashed var(--border);
+}
+.board-legs {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.board-leg {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  font-size: 14px;
+}
+.board-leg.wait,
+.board-leg.walk,
+.board-leg.cycle {
+  color: var(--text-faint);
+  font-size: 13px;
+}
+.board-leg-mark {
+  flex: none;
+  width: 6px;
+  align-self: stretch;
+  min-height: 20px;
+  margin-top: 2px;
+  border-radius: 3px;
+  background: var(--border-accent);
+}
+.board-leg-mark.train { background: var(--line-train); }
+.board-leg-mark.metro { background: var(--line-metro); }
+.board-leg-mark.bus { background: var(--line-bus); }
+.board-leg-mark.coach { background: var(--line-coach); }
+.board-leg-mark.ferry { background: var(--line-ferry); }
+.board-leg-mark.light_rail { background: var(--line-light_rail); }
+.board-leg-main {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.board-leg-text {
+  font-weight: 600;
+}
+.board-leg.wait .board-leg-text,
+.board-leg.walk .board-leg-text,
+.board-leg.cycle .board-leg-text {
+  font-weight: 500;
+}
+.board-leg-sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-faint);
+}
+.board-note {
+  margin: 0;
+  font-size: 12px;
+}
+.recent-trips {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 2px 2px 6px;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.recent-trips::-webkit-scrollbar {
+  display: none;
+}
+.recent-trip {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 220px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--text);
+  text-align: left;
+  font-size: 13px;
+}
+.recent-trip svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--accent-text);
+}
+.recent-trip > span {
+  display: grid;
+  min-width: 0;
+}
+.recent-trip strong,
+.recent-trip .faint {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.recent-trip .faint {
+  font-size: 11px;
+}

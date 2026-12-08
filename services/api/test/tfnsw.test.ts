@@ -121,6 +121,11 @@ describe('Transport for NSW readers', () => {
       ['walk', 'Walk to Castle Hill Station', null, false, 0.5],
       ['metro', 'M1 from Castle Hill Station to Chatswood Station (towards Sydenham)', 'M1', true, null],
     ]);
+    // Each leg says where it starts and ends, the platform when TfNSW names one, and how late a tracked service runs.
+    expect(journey!.legs.map((item) => [item.from, item.fromPlatform, item.to, item.toPlatform, item.lateMinutes])).toEqual([
+      ['Castle Hill', null, 'Castle Hill Station', 'Platform 1', null],
+      ['Castle Hill Station', 'Platform 1', 'Chatswood Station', null, 3],
+    ]);
     expect(journeysFromTrip({ error: 'x' })).toEqual({ journeys: [], skipped: {} });
   });
 

@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { LngLatBounds, Marker, type ExpressionSpecification, type GeoJSONSource, type Map as MapLibreMap, type MapLayerMouseEvent } from 'maplibre-gl';
 import type { FeatureCollection } from 'geojson';
-import { OPAL_CARD_LABELS } from '@moveau/shared-types';
-import { api, ApiRequestError, type FoodPick, type FoodSuggestions, type Place, type Route, type RouteCamera, type RouteIncident, type RoutePreference, type TransitOption, type TravelMode, type TripBriefing, type TripMode } from '../api';
+import { api, ApiRequestError, type FoodPick, type FoodSuggestions, type Place, type Route, type RouteCamera, type RouteIncident, type RoutePreference, type TravelMode, type TripBriefing } from '../api';
 import { Icon } from '../components';
 import { recordProblem } from '../diagnostics';
-import { age, clock, dayTime, duration } from '../format';
+import { age, dayTime, duration } from '../format';
 import { FoodItem } from '../TripView';
-import { alongRoute, driveCostText, fareText, isTravel, legChips, optionLabels, ridesText, singleOption, thinPath, trackworkLabels, travelOf, wayCostText, wayTitle, type Travel } from '../ways';
+import { alongRoute, driveCostText, thinPath } from '../ways';
 import { retryLocation, startLocation, useLocation } from '../location';
 import {
   advance,
@@ -41,6 +40,7 @@ import { instantPlaces, kindLabel, SEARCH_DEBOUNCE_MS, searchPlaces } from '../p
 import { foodToSend, opalCardToSend, type Settings } from '../settings';
 import { useSpeech } from '../voice';
 import { useCommands, type Command, type CommandResult } from '../commands';
+import { requestTrip } from '../mapFocus';
 
 type Stage = 'search' | 'preview' | 'navigate';
 
@@ -53,12 +53,8 @@ const PREFERENCES: Array<{ id: RoutePreference; label: string; hint: string }> =
 /** How long a camera card and a route offer stay on screen. */
 const CAMERA_CARD_MS = 8_000;
 const OFFER_MS = 30_000;
-const MODES: Array<{ id: Travel; label: string; icon: string }> = [
-  { id: 'drive', label: 'Drive', icon: 'drive' },
-  { id: 'transit', label: 'Transit', icon: 'public_transport' },
-  { id: 'walk', label: 'Walk', icon: 'walk' },
-  { id: 'cycle', label: 'Cycle', icon: 'cycle' },
-];
+/** What the traveller hears when a spoken command asks the map for another way to go. */
+const TRIPS_TAB = 'Public transport, Park&Ride, walking and cycling are on the Trips tab. Opening it.';
 /** How long a food card stays while driving, and how far ahead a place is announced. */
 const FOOD_CARD_MS = 12_000;
 const FOOD_AHEAD_M = 3_000;
@@ -89,13 +85,14 @@ function routeLabels(routes: Route[]): Map<number, string[]> {
   return labels;
 }
 
-function readMode(): Travel {
+/** The map's Directions are for driving; other ways to go live on the Trips tab. A travel mode saved by an earlier version is forgotten. */
+function readMode(): TravelMode {
   try {
-    const saved = localStorage.getItem(MODE_KEY);
-    return isTravel(saved) ? saved : 'drive';
+    localStorage.removeItem(MODE_KEY);
   } catch {
-    return 'drive';
+    // Nothing saved.
   }
+  return 'drive';
 }
 
 /** The road most of the route is on, for "via ...". */
@@ -189,7 +186,7 @@ export function Directions({
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<Place[] | null>(null);
   const [searchNote, setSearchNote] = useState<string | null>(null);
-  const [mode, setMode] = useState<Travel>(readMode);
+  const [mode] = useState<TravelMode>(readMode);
   const [preference, setPreference] = useState<RoutePreference>(readPreference);
   const [routes, setRoutes] = useState<Route[] | null>(null);
   const [selected, setSelected] = useState(0);
@@ -207,8 +204,6 @@ export function Directions({
   const [offer, setOffer] = useState<{ route: Route; saving: number; avoidsClosure: boolean; at: number } | null>(null);
   /** Every way to make this trip with its cost, from the trip briefing; null while it loads or when it failed. */
   const [briefing, setBriefing] = useState<TripBriefing | null>(null);
-  const [briefingNote, setBriefingNote] = useState<string | null>(null);
-  const [waysRetry, setWaysRetry] = useState(0);
   const briefingKey = useRef<string | null>(null);
   /** Places to eat along the chosen driving route. */
   const [food, setFood] = useState<FoodSuggestions | null>(null);
@@ -216,7 +211,6 @@ export function Directions({
   /** The place to eat coming up while driving, shown for a few seconds. */
   const [foodCard, setFoodCard] = useState<{ pick: FoodPick; metresAlong: number } | null>(null);
   /** Which public transport journey is unfolded. */
-  const [openOption, setOpenOption] = useState<number | 'park_and_ride' | null>(null);
   const speech = useSpeech(settings.voice);
   const voiceRef = useRef(voiceOn);
   voiceRef.current = voiceOn;
@@ -334,12 +328,6 @@ export function Directions({
   );
   useEffect(() => {
     if (stage !== 'preview' || !to || !haveStart) return;
-    if (mode === 'transit') {
-      setRoutes(null);
-      setRouteNote(null);
-      setLoading(false);
-      return;
-    }
     void loadRoutes(start!, to, mode);
     // A new position does not reload the preview; the route starts where the traveller was when it was asked for.
   }, [stage, to, from, mode, haveStart, retry, loadRoutes]);
@@ -352,14 +340,6 @@ export function Directions({
     }
   }, [preference]);
 
-  useEffect(() => {
-    try {
-      localStorage.setItem(MODE_KEY, mode);
-    } catch {
-      // Remembered for this visit only.
-    }
-  }, [mode]);
-
   // ── Every way to go, with its cost ────────────────────────────────────
   const startRef = useRef(start);
   startRef.current = start;
@@ -367,12 +347,10 @@ export function Directions({
     const begin = startRef.current;
     if (stage !== 'preview' || !to || !begin) return;
     // One briefing per trip: a new position does not ask again, a new start or destination does.
-    const key = `${from ? `${from.location.lng},${from.location.lat}` : 'here'}>${to.location.lng},${to.location.lat}|${settings.opalCard}|${waysRetry}`;
+    const key = `${from ? `${from.location.lng},${from.location.lat}` : 'here'}>${to.location.lng},${to.location.lat}|${settings.opalCard}`;
     if (briefingKey.current === key) return;
     briefingKey.current = key;
     setBriefing(null);
-    setBriefingNote(null);
-    setOpenOption(null);
     let cancelled = false;
     const preferences = foodToSend(settings);
     api
@@ -391,13 +369,12 @@ export function Directions({
         if (cancelled) return;
         briefingKey.current = null;
         const status = error instanceof ApiRequestError ? error.status : -1;
-        setBriefingNote(status === 0 ? 'Connecting to MoveAU for public transport and prices…' : status === 400 ? (error as Error).message : "Public transport and prices aren't available just now.");
         if (status > 0 && status !== 400) recordProblem('ways', (error as Error).message, { report: true });
       });
     return () => {
       cancelled = true;
     };
-  }, [stage, to, from, haveStart, settings, waysRetry]);
+  }, [stage, to, from, haveStart, settings]);
 
   // Food along the chosen driving route (the briefing's picks follow the straight line; these follow the road).
   useEffect(() => {
@@ -565,13 +542,12 @@ export function Directions({
   // ── Voice commands ────────────────────────────────────────────────────
   const fuelPrice = briefing?.fuel?.centsPerLitre ?? null;
   const onTheWay = food?.onTheWay ?? briefing?.food?.onTheWay ?? [];
-  const nearDestination = briefing?.food?.nearDestination ?? [];
   /** Guidance starts by itself once routes have loaded, after "take me to…" or "switch to walking" while on the way. */
   const autoStart = useRef(false);
   const beginRef = useRef(beginNavigation);
   beginRef.current = beginNavigation;
   useEffect(() => {
-    if (!autoStart.current || stage !== 'preview' || !routes?.length || mode === 'transit') return;
+    if (!autoStart.current || stage !== 'preview' || !routes?.length) return;
     autoStart.current = false;
     beginRef.current();
   }, [routes, stage, mode]);
@@ -582,27 +558,28 @@ export function Directions({
         const navigating = stage === 'navigate';
         switch (command.type) {
           case 'navigate': {
+            if (command.travel && command.travel !== 'drive') {
+              if (navigating) return 'End this trip first, then ask again and I will open the Trips tab.';
+              requestTrip(command.to);
+              return TRIPS_TAB;
+            }
             if (navigating) endNavigation();
             nav.current = null;
             setFrom(null);
             setTo(command.to);
             setQuery('');
             setResults(null);
-            if (command.travel) setMode(command.travel);
             setStage('preview');
-            // While driving, the next destination starts at once; from the map, the traveller sees every way first.
-            autoStart.current = navigating && (command.travel ?? mode) !== 'transit';
+            // While driving, the next destination starts at once; from the map, the traveller sees the routes first.
+            autoStart.current = navigating;
             return true;
           }
           case 'mode': {
             if (!to) return 'Tell me where to go first.';
-            if (navigating) {
-              if (command.travel === 'transit') return 'Public transport is on the Transit tab, which I can show once you end this trip.';
-              endNavigation();
-              autoStart.current = true;
-            }
-            setMode(command.travel);
-            return true;
+            if (command.travel === 'drive') return 'This is the driving route.';
+            if (navigating) return 'End this trip first, then ask again and I will open the Trips tab.';
+            requestTrip(to);
+            return TRIPS_TAB;
           }
           case 'preference': {
             if (mode !== 'drive') return 'Fastest or shortest only applies to driving.';
@@ -612,7 +589,6 @@ export function Directions({
           case 'start': {
             if (navigating) return 'Guidance is already running.';
             if (!to) return 'Tell me where to go first.';
-            if (mode === 'transit') return 'Public transport trips are guided by the Transit tab, not turn by turn.';
             if (!routeRef.current) {
               autoStart.current = true;
               return true;
@@ -659,7 +635,7 @@ export function Directions({
               if (!coming.length) return mode === 'drive' ? 'No places to eat are left on this route. Try Nearby when you stop.' : 'Places to eat are listed at your destination.';
               return `Coming up: ${coming.map((item) => `${item.pick.place.name} in ${shortDistance(item.metresAlong - along)}`).join('. ')}.`;
             }
-            const picks = mode === 'drive' ? onTheWay : nearDestination;
+            const picks = onTheWay;
             if (!picks.length) return food === null && briefing === null ? 'Still looking for places to eat.' : 'No places to eat were found for this trip.';
             return `${mode === 'drive' ? 'On the way' : 'Near your destination'}: ${foodWords(picks)}.`;
           }
@@ -669,7 +645,7 @@ export function Directions({
             return 'I did not get that.';
         }
       },
-      [stage, mode, to, endNavigation, onTheWay, nearDestination, food, briefing, fuelPrice],
+      [stage, mode, to, endNavigation, onTheWay, food, briefing, fuelPrice],
     ),
   );
 
@@ -881,9 +857,6 @@ export function Directions({
 
   const labels = useMemo(() => routeLabels(routes ?? []), [routes]);
   const incidentsOnRoute = useMemo(() => (stage === 'navigate' ? liveIncidents : (route?.incidents ?? [])), [stage, liveIncidents, route]);
-  const ways = briefing?.modes ?? null;
-  const transitWay = ways?.find((way) => way.kind === 'public_transport') ?? null;
-  const parkRideWay = ways?.find((way) => way.kind === 'park_and_ride') ?? null;
 
   // ── Views ─────────────────────────────────────────────────────────────
   if (stage === 'navigate' && route) {
@@ -1069,13 +1042,6 @@ export function Directions({
         </button>
         {fields}
       </div>
-      <div className="segmented dir-modes" role="radiogroup" aria-label="How to travel">
-        {MODES.map((item) => (
-          <button key={item.id} type="button" role="radio" aria-checked={mode === item.id} onClick={() => { tap(); setMode(item.id); }}>
-            <Icon name={item.icon} /> {item.label}
-          </button>
-        ))}
-      </div>
       {mode === 'drive' ? (
         <div className="segmented dir-modes dir-pref" role="radiogroup" aria-label="Which route first">
           {PREFERENCES.map((item) => (
@@ -1083,51 +1049,6 @@ export function Directions({
               {item.label}
             </button>
           ))}
-        </div>
-      ) : null}
-      {haveStart ? (
-        <div className="dir-ways" role="group" aria-label="Every way to go, with its cost">
-          {ways ? (
-            ways.map((way) => {
-              const target = travelOf(way.kind);
-              const current = target === mode && (way.kind !== 'park_and_ride' || openOption === 'park_and_ride') && (way.kind !== 'public_transport' || openOption !== 'park_and_ride');
-              const badge = briefing!.cheapest === way.kind ? 'Cheapest' : briefing!.fastest === way.kind ? 'Fastest' : null;
-              return (
-                <button
-                  key={way.kind}
-                  type="button"
-                  className={`dir-way${way.available && way.journey ? '' : ' off'}`}
-                  aria-pressed={current}
-                  title={way.available ? way.basis : (way.reason ?? '')}
-                  onClick={() => {
-                    tap();
-                    setMode(target);
-                    setOpenOption(way.kind === 'park_and_ride' ? 'park_and_ride' : null);
-                  }}
-                >
-                  <span className="dir-way-head"><Icon name={way.kind} /> {wayTitle(way)}</span>
-                  {way.available && way.journey ? (
-                    <>
-                      <strong>{duration(way.journey.totalMinutes)}</strong>
-                      <span className="dir-way-cost">{wayCostText(way)}</span>
-                      {badge ? <span className={`tag ${badge === 'Cheapest' ? 'good' : 'neutral'}`}>{badge}</span> : null}
-                    </>
-                  ) : (
-                    <span className="dir-way-cost">Not an option</span>
-                  )}
-                </button>
-              );
-            })
-          ) : briefingNote ? (
-            <p className="faint dir-note">
-              {briefingNote}{' '}
-              <button type="button" className="link-btn" onClick={() => setWaysRetry((value) => value + 1)}>
-                Try again
-              </button>
-            </p>
-          ) : (
-            <p className="faint dir-note" aria-busy="true">Comparing every way to go and what each costs…</p>
-          )}
         </div>
       ) : null}
       {!haveStart ? (
@@ -1140,8 +1061,6 @@ export function Directions({
             'Finding your location…'
           )}
         </div>
-      ) : mode === 'transit' ? (
-        <TransitTab briefing={briefing} note={briefingNote} transit={transitWay} parkRide={parkRideWay} open={openOption} setOpen={setOpenOption} card={settings.opalCard} destination={to?.name ?? 'your destination'} food={nearDestination} />
       ) : loading && !routes ? (
         <div className="empty" aria-busy="true">Finding routes…</div>
       ) : routeNote ? (
@@ -1201,12 +1120,12 @@ export function Directions({
               ) : null}
             </div>
           ) : null}
-          {settings.suggestFood && (mode === 'drive' ? onTheWay.length || food || briefing : nearDestination.length) ? (
+          {settings.suggestFood && (onTheWay.length || food || briefing) ? (
             <div className="dir-food">
-              <h3 className="group-title">{mode === 'drive' ? 'Something to eat on the way' : `Something to eat near ${to?.name ?? 'the destination'}`}</h3>
-              {(mode === 'drive' ? onTheWay : nearDestination).length ? (
+              <h3 className="group-title">Something to eat on the way</h3>
+              {onTheWay.length ? (
                 <ul className="cells">
-                  {(mode === 'drive' ? onTheWay : nearDestination).slice(0, 3).map((pick) => (
+                  {onTheWay.slice(0, 3).map((pick) => (
                     <FoodItem key={pick.place.id} pick={pick} />
                   ))}
                 </ul>
@@ -1232,146 +1151,6 @@ export function Directions({
         </>
       ) : null}
     </div>
-  );
-}
-
-/** One way to go by public transport (or Park&Ride): times, the services ridden, the fare, and when unfolded every leg. */
-function WayRow({ time, departAt, arriveAt, legs, live, price, priceDetail, disruptions, labels, trackwork, open, toggle, kicker }: {
-  time: number; departAt: number; arriveAt: number; legs: TransitOption['legs']; live: boolean; price: string; priceDetail: string[]; disruptions: TripMode['disruptions'];
-  labels: string[]; trackwork: string; open: boolean; toggle: () => void; kicker?: string;
-}) {
-  const chips = legChips(legs);
-  return (
-    <div className={`dir-transit${open ? ' open' : ''}`} role="listitem">
-      <button type="button" className="dir-transit-head" aria-expanded={open} onClick={() => { tap(); toggle(); }}>
-        <span className="dir-route-time">{duration(time)}</span>
-        <span className="dir-transit-info">
-          <span>
-            {kicker ? <span className="dir-route-labels">{kicker}</span> : null}
-            <strong>{clock(departAt)}</strong> → <strong>{clock(arriveAt)}</strong>
-            {live ? <span className="tag good">live</span> : null}
-            {labels.length ? <span className="dir-route-labels">{labels.join(' · ')}</span> : null}
-          </span>
-          <span className="legs">
-            {chips.map((chip, index) => (
-              <span key={index} className={`leg ${chip.mode}`}>{chip.text}</span>
-            ))}
-          </span>
-        </span>
-        <span className="dir-route-tags">
-          <span className={`tag ${price.startsWith('$') ? 'accent' : 'neutral'}`}>{price}</span>
-          {trackwork ? <span className={`tag ${trackwork === 'Trackwork' ? 'bad' : 'good'}`}>{trackwork}</span> : null}
-          {disruptions.length ? <span className="tag warn">{disruptions.length} {disruptions.length === 1 ? 'delay' : 'delays'}</span> : null}
-        </span>
-      </button>
-      {open ? (
-        <div className="dir-transit-body">
-          <ol className="steps">
-            {legs.map((leg, index) => (
-              <li key={index} className={`step ${leg.mode}`}>
-                <span>{leg.label}</span>
-                <span className="faint">{duration(leg.durationMinutes)}{leg.state === 'LIVE' ? ' · live' : ''}</span>
-              </li>
-            ))}
-          </ol>
-          <div className="costs">
-            {priceDetail.map((line) => (
-              <p key={line} className="faint">{line}</p>
-            ))}
-          </div>
-          {disruptions.map((item) => (
-            <p key={item.id} className="dir-disruption">
-              <Icon name="alert" /> {item.title}{item.detail ? <span className="faint"> · {item.detail}</span> : null}
-            </p>
-          ))}
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
-/** The Transit tab: every public transport journey Transport for NSW offers, Park&Ride, the fares, trackwork, and food near the destination. */
-function TransitTab({ briefing, note, transit, parkRide, open, setOpen, card, destination, food }: {
-  briefing: TripBriefing | null; note: string | null; transit: TripMode | null; parkRide: TripMode | null;
-  open: number | 'park_and_ride' | null; setOpen: (value: number | 'park_and_ride' | null) => void; card: Settings['opalCard']; destination: string; food: FoodPick[];
-}) {
-  if (!briefing) {
-    return note ? <div className="notice calm" role="status">{note}</div> : <div className="empty" aria-busy="true">Asking Transport for NSW for trains, Metro, buses, light rail and ferries…</div>;
-  }
-  const single = transit && !transit.options ? singleOption(transit) : null;
-  const options = transit?.options ?? (single ? [single] : []);
-  const labels = optionLabels(options);
-  const trackwork = trackworkLabels(options);
-  const anyTrackwork = options.some((option) => option.trackwork);
-  const priceLines = (items: Array<{ label: string; amountCents: number | null; minCents?: number; explanation: string }>) =>
-    items.map((item) => `${item.label}: ${fareText({ fare: { ...item, kind: 'fare', certainty: 'ESTIMATED', optional: false } })}. ${item.explanation}`);
-  return (
-    <>
-      {anyTrackwork ? (
-        <div className="notice calm" role="status">
-          Trackwork affects some of these journeys: those marked <strong>Trackwork</strong> use replacement buses or run through it. The ones marked <strong>Avoids trackwork</strong> go another way, such as Metro or a bus. You choose.
-        </div>
-      ) : null}
-      {options.length ? (
-        <div className="dir-routes" role="list" aria-label="Public transport journeys">
-          {options.map((option, index) => (
-            <WayRow
-              key={`${option.departAt}:${index}`}
-              time={option.totalMinutes}
-              departAt={option.departAt}
-              arriveAt={option.arriveAt}
-              legs={option.legs}
-              live={option.live}
-              price={fareText(option)}
-              priceDetail={[`${option.fare.label}: ${fareText(option)}. ${option.fare.explanation}`]}
-              disruptions={option.disruptions}
-              labels={labels[index] ?? []}
-              trackwork={trackwork[index] ?? ''}
-              kicker={ridesText(option.modes)}
-              open={open === index}
-              toggle={() => setOpen(open === index ? null : index)}
-            />
-          ))}
-        </div>
-      ) : (
-        <div className="notice calm" role="status">{transit?.reason ?? 'Public transport could not be planned for this trip.'}</div>
-      )}
-      {parkRide?.available && parkRide.journey ? (
-        <div className="dir-routes" role="list" aria-label="Park and Ride">
-          <WayRow
-            time={parkRide.journey.totalMinutes}
-            departAt={parkRide.journey.departAt}
-            arriveAt={parkRide.journey.arriveAt}
-            legs={parkRide.journey.legs}
-            live={false}
-            price={wayCostText(parkRide)}
-            priceDetail={priceLines(parkRide.journey.cost.items)}
-            disruptions={parkRide.disruptions}
-            labels={[]}
-            trackwork=""
-            kicker={`Park&Ride: ${parkRide.parkAndRide?.name.replace(/^Park&Ride – /, '') ?? 'car park'}${parkRide.parkAndRide?.availableSpaces !== null && parkRide.parkAndRide?.availableSpaces !== undefined ? ` · ~${parkRide.parkAndRide.availableSpaces} spaces` : ' · spaces unknown'}`}
-            open={open === 'park_and_ride'}
-            toggle={() => setOpen(open === 'park_and_ride' ? null : 'park_and_ride')}
-          />
-        </div>
-      ) : parkRide ? (
-        <p className="faint dir-note">Park&Ride: {parkRide.reason}</p>
-      ) : null}
-      {food.length ? (
-        <div className="dir-food">
-          <h3 className="group-title">Something to eat near {destination}</h3>
-          <ul className="cells">
-            {food.slice(0, 3).map((pick) => (
-              <FoodItem key={pick.place.id} pick={pick} />
-            ))}
-          </ul>
-          <p className="faint dir-note">Places to eat: © OpenStreetMap contributors. No ratings or prices: the picks suit your preferences, are open when you arrive, and are a short walk away.</p>
-        </div>
-      ) : null}
-      <p className="faint dir-note">
-        Fares are for your {OPAL_CARD_LABELS[card]} Opal card, worked out from Transport for NSW\u2019s published fares (change the card in Profile). Times are from the Transport for NSW Trip Planner, real-time where a service is tracked. MoveAU is not a ticket: tap on with your Opal or contactless card. Turn-by-turn guidance is for driving, walking and cycling.
-      </p>
-    </>
   );
 }
 

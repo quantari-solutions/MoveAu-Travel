@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { FoodPick, FuelPick, ParkingPick, TripBriefing, TripDisruption, TripMode } from './api';
+import type { FoodPick, FuelPick, ParkingPick, TripBriefing, TripDisruption, TripMode, TripModeKind } from './api';
 import { DemoTag, Icon, Notices } from './components';
 import { clock, distance, duration, money, priceText } from './format';
 import { requestDirections, showOnMap } from './mapFocus';
@@ -11,7 +11,7 @@ import { wayCostText as costText } from './ways';
 const SEVERITY_TEXT: Record<TripDisruption['severity'], string> = { info: 'Info', warning: 'Warning', minor: 'Minor', moderate: 'Moderate', major: 'Major', severe: 'Severe', unknown: 'Severity unknown' };
 const serious = (item: TripDisruption) => item.isClosure || item.severity === 'major' || item.severity === 'severe';
 
-function DisruptionItem({ item }: { item: TripDisruption }) {
+export function DisruptionItem({ item }: { item: TripDisruption }) {
   return (
     <li className="cell">
       <span className={`cell-icon ${serious(item) ? 'bad' : 'warn'}`}><Icon name="alert" /></span>
@@ -161,14 +161,20 @@ function ParkingItem({ pick, label }: { pick: ParkingPick; label: string }) {
   );
 }
 
-export function TripView({ briefing, compact = false }: { briefing: TripBriefing; compact?: boolean }) {
-  const [open, setOpen] = useState<string | null>(compact ? null : briefing.recommended);
-  const driving = briefing.modes.some((mode) => mode.available && (mode.kind === 'drive' || mode.kind === 'park_and_ride'));
-  const transit = briefing.modes.some((mode) => mode.available && (mode.kind === 'public_transport' || mode.kind === 'park_and_ride'));
+/**
+ * `hide` leaves ways out (the Trips tab shows public transport on its own
+ * board and never driving); the fuel, parking and food sections then follow
+ * the ways that remain.
+ */
+export function TripView({ briefing, compact = false, hide = [], waysTitle = 'Ways to go', head = !compact }: { briefing: TripBriefing; compact?: boolean; hide?: TripModeKind[]; waysTitle?: string; head?: boolean }) {
+  const modes = briefing.modes.filter((mode) => !hide.includes(mode.kind));
+  const [open, setOpen] = useState<string | null>(compact ? null : modes.some((mode) => mode.kind === briefing.recommended) ? briefing.recommended : null);
+  const driving = modes.some((mode) => mode.available && (mode.kind === 'drive' || mode.kind === 'park_and_ride'));
+  const transit = modes.some((mode) => mode.available && (mode.kind === 'public_transport' || mode.kind === 'park_and_ride'));
   const { parking, fuel, food } = briefing;
   return (
     <div className="trip">
-      {!compact ? (
+      {head ? (
         <div className="trip-head">
           <h2>{briefing.from.name} <span className="accent">→</span> {briefing.to.name}</h2>
           <p className="muted">{briefing.recommendation}</p>
@@ -176,14 +182,15 @@ export function TripView({ briefing, compact = false }: { briefing: TripBriefing
       ) : null}
 
       <section className="group">
-        <h3 className="group-title">Ways to go</h3>
+        <h3 className="group-title">{waysTitle}</h3>
         <ul className="cells">
-          {briefing.modes.map((mode) => (
+          {modes.map((mode) => (
             <ModeItem key={mode.kind} mode={mode} briefing={briefing} open={open === mode.kind} toggle={() => setOpen(open === mode.kind ? null : mode.kind)} />
           ))}
         </ul>
       </section>
 
+      {!hide.includes('drive') ? (
       <section className="group">
         <h3 className="group-title">Delays on the way</h3>
         {briefing.disruptions.length ? (
@@ -192,6 +199,7 @@ export function TripView({ briefing, compact = false }: { briefing: TripBriefing
           <p className="group-empty">No track, Metro or road incidents are reported on these routes right now.</p>
         )}
       </section>
+      ) : null}
 
       {fuel && driving ? (
         <section className="group">

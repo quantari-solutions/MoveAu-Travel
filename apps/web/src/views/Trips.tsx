@@ -4,13 +4,14 @@ import { api, ApiRequestError, type Journey, type Place as FoundPlace, type Savi
 import { instantPlaces, kindLabel, SEARCH_DEBOUNCE_MS, searchPlaces } from '../places';
 import { Card, DemoTag, ErrorNote, Icon, Loading, Notices, ScreenTitle } from '../components';
 import { clock, duration, journeyLabel, money, priceText } from '../format';
-import { useTripFocus } from '../mapFocus';
+import { useTripFocus, useTripRequest } from '../mapFocus';
 import { currentPosition, getLocation, LocationError, startLocation, useLocation } from '../location';
 import { tap } from '../native';
 import { onRefresh, trackRefresh } from '../refresh';
 import { foodToSend, opalCardToSend, type Settings } from '../settings';
 import { useApi } from '../settings';
-import { TripView } from '../TripView';
+import { readRecentTrips, rememberTrip, type RecentTrip } from '../recentTrips';
+import { Board } from './Board';
 
 const SORTS = ['fastest', 'cheapest', 'fewest_transfers', 'least_walking'] as const;
 
@@ -350,7 +351,7 @@ function PlaceField({ label, value, onPick, onHere }: { label: string; value: Sp
   );
 }
 
-/** Where from, where to, and when: every way to go, delays, fuel, food and parking. */
+/** Where from, where to, and when: public transport as a departures board, then every other way that isn't driving. */
 function PlanTrip({ settings }: { settings: Settings }) {
   // From where the traveller is, when the phone already knows; otherwise a sample commute until they pick.
   const [from, setFrom] = useState<Spot>(() => {
@@ -365,6 +366,8 @@ function PlanTrip({ settings }: { settings: Settings }) {
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [focus, clearFocus] = useTripFocus();
+  const [wanted, clearWanted] = useTripRequest();
+  const [recent, setRecent] = useState<RecentTrip[]>(() => readRecentTrips());
   const latest = useRef(0);
 
   const plan = useCallback(
@@ -373,6 +376,8 @@ function PlanTrip({ settings }: { settings: Settings }) {
       setLoading(true);
       setError(null);
       const food = foodToSend(settings);
+      // Remembered on this device only, so the trip is one tap away next time.
+      setRecent(rememberTrip({ from: { name: start.name, location: start.name === HERE ? null : start.location }, to: { name: end.name, location: end.name === HERE ? null : end.location }, at: Date.now() }));
       try {
         const response = await api.planTrip({
           from: start,
@@ -396,7 +401,7 @@ function PlanTrip({ settings }: { settings: Settings }) {
     [settings, when, at],
   );
 
-  // A trip opened from Ask MoveAU arrives already planned; otherwise plan the commute once, so the screen is never empty.
+  // A trip opened from Ask MoveAU arrives already planned; a destination asked for on the map (or spoken) is planned from here; otherwise the last trip is planned once, so the screen is never empty.
   const first = useRef(true);
   useEffect(() => {
     if (focus) {
@@ -406,11 +411,45 @@ function PlanTrip({ settings }: { settings: Settings }) {
       setBriefing(focus);
       setError(null);
       clearFocus();
+    } else if (wanted) {
+      const end = { name: wanted.name, location: wanted.location };
+      const known = getLocation().fix;
+      const start = known ? { name: HERE, location: { lng: known.lng, lat: known.lat } } : from;
+      setFrom(start);
+      setTo(end);
+      setWhen('now');
+      clearWanted();
+      void plan(start, end);
     } else if (first.current) {
-      void plan(from, to);
+      const last = recent[0];
+      if (last) {
+        const spot = (item: RecentTrip['from'], fallback: Spot): Spot => (item.location ? { name: item.name, location: item.location } : fallback);
+        const start = spot(last.from, from);
+        const end = spot(last.to, to);
+        setFrom(start);
+        setTo(end);
+        void plan(start, end);
+      } else {
+        void plan(from, to);
+      }
     }
     first.current = false;
-  }, [focus]);
+  }, [focus, wanted]);
+
+  const pickRecent = (item: RecentTrip) => {
+    tap();
+    const fix = getLocation().fix;
+    const here: Spot | null = fix ? { name: HERE, location: { lng: fix.lng, lat: fix.lat } } : null;
+    const start = item.from.location ? { name: item.from.name, location: item.from.location } : here;
+    const end = item.to.location ? { name: item.to.name, location: item.to.location } : here;
+    if (!start || !end) {
+      setNote('Your location is not known yet. Pick a station or suburb instead.');
+      return;
+    }
+    setFrom(start);
+    setTo(end);
+    void plan(start, end);
+  };
 
   const pickHere = (which: 'from' | 'to') => async () => {
     const set = which === 'from' ? setFrom : setTo;
@@ -487,9 +526,22 @@ function PlanTrip({ settings }: { settings: Settings }) {
           {loading ? 'Planning…' : 'Plan trip'}
         </button>
       </form>
+      {recent.length > 1 ? (
+        <div className="recent-trips" role="group" aria-label="Recent trips">
+          {recent.map((item) => (
+            <button key={`${item.from.name}>${item.to.name}`} type="button" className="recent-trip" onClick={() => pickRecent(item)}>
+              <Icon name="trips" />
+              <span>
+                <strong>{item.to.name}</strong>
+                <span className="faint">from {item.from.name}</span>
+              </span>
+            </button>
+          ))}
+        </div>
+      ) : null}
       {error ? <p className="notice error" role="alert">{error}</p> : null}
-      {loading && !briefing ? <Loading what="every way to go" /> : null}
-      {briefing ? <div className={loading ? 'is-stale' : ''}><TripView briefing={briefing} /></div> : null}
+      {loading && !briefing ? <Loading what="trains, Metro, buses, light rail and ferries" /> : null}
+      {briefing ? <Board briefing={briefing} settings={settings} loading={loading} /> : null}
     </>
   );
 }

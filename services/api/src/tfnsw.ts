@@ -218,6 +218,18 @@ function stopName(stop: Obj | null): string | null {
   return str(stop.disassembledName, 80) ?? str(stop.name, 80);
 }
 
+const PLATFORM_WORD = /^(?:platform|stand|wharf|stop|bay|side)\b/i;
+
+/** "Platform 1", "Stand B", "Wharf 3": the part of a stop a service leaves from, when the planner names one. */
+export function platformOf(stop: Obj | null): string | null {
+  if (!stop) return null;
+  const type = str(stop.type, 20)?.toLowerCase();
+  const own = str(stop.disassembledName, 40);
+  if (type === 'platform' && own && PLATFORM_WORD.test(own)) return own;
+  const tail = /,\s*((?:Platform|Stand|Wharf|Stop|Bay|Side)\s+[\w-]+)\s*$/i.exec(str(stop.name, 120) ?? '');
+  return tail ? tail[1]! : null;
+}
+
 export interface TripParse {
   journeys: LiveTransitJourney[];
   /** Journeys left out, and why: e.g. a cancelled service. */
@@ -300,7 +312,12 @@ export function journeysFromTrip(body: unknown, options: TripParseOptions = {}):
         ? `${line ?? 'Service'}${fromName ? ` from ${fromName}` : ''}${toName ? ` to ${toName}` : ''}${towards ? ` (towards ${towards})` : ''}`
         : `Walk${toName ? ` to ${toName}` : ''}`;
       const live = raw.isRealtimeControlled === true || statuses.includes('MONITORED');
-      legs.push({ mode, label: label.slice(0, 160), startAt: start, endAt: end, distanceKm: distance !== null ? Math.round(distance / 100) / 10 : null, line: transit ? line : null, live: transit && live });
+      const estimatedStart = time(origin?.departureTimeEstimated);
+      const lateMinutes = transit && live && plannedStart !== null && estimatedStart !== null ? Math.max(0, Math.round((estimatedStart - plannedStart) / 60_000)) : null;
+      legs.push({
+        mode, label: label.slice(0, 160), startAt: start, endAt: end, distanceKm: distance !== null ? Math.round(distance / 100) / 10 : null, line: transit ? line : null, live: transit && live,
+        from: fromName, to: toName, fromPlatform: platformOf(origin), toPlatform: platformOf(destination), lateMinutes,
+      });
       if (transit) {
         const from = fareStop(origin);
         const to = fareStop(destination);

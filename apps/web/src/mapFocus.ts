@@ -60,6 +60,31 @@ export function useTripFocus(): [TripBriefing | null, () => void] {
   return [trip, clear];
 }
 
+/** A request to plan a trip on the Trips screen (public transport, Park&Ride, walking, cycling) to a place, from another screen or a spoken command. */
+let pendingTripTo: Place | null = null;
+const tripToListeners = new Set<() => void>();
+
+export function requestTrip(to: Place): void {
+  pendingTripTo = to;
+  tripToListeners.forEach((listener) => listener());
+  location.hash = 'trips';
+}
+
+export function useTripRequest(): [Place | null, () => void] {
+  const wanted = useSyncExternalStore(
+    (listener) => {
+      tripToListeners.add(listener);
+      return () => tripToListeners.delete(listener);
+    },
+    () => pendingTripTo,
+  );
+  const clear = useCallback(() => {
+    pendingTripTo = null;
+    tripToListeners.forEach((listener) => listener());
+  }, []);
+  return [wanted, clear];
+}
+
 /** A request to open Directions on the map, from another screen: to a place, or with the destination still to choose. */
 let pendingDirections: { to: Place | null } | null = null;
 const directionListeners = new Set<() => void>();

@@ -357,6 +357,18 @@ export interface JourneyLeg {
   durationMinutes: number;
   distanceKm: number | null;
   state: DataState;
+  /** When the leg starts and ends (epoch ms), for legs from a live journey planner. */
+  startAt?: number;
+  endAt?: number;
+  /** Where the leg starts and ends: the station or stop, and its platform, stand or wharf when the planner names one. */
+  from?: string | null;
+  to?: string | null;
+  fromPlatform?: string | null;
+  toPlatform?: string | null;
+  /** The line ridden, e.g. "T1", for a ride. */
+  line?: string | null;
+  /** For a tracked ride: minutes behind the timetable at departure (0 when on time). Null when the service is not tracked. */
+  lateMinutes?: number | null;
 }
 
 // ---------------------------------------------------------------------------

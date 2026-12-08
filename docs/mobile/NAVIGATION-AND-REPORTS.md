@@ -44,11 +44,19 @@ While navigating, the map tilts and follows you, zooming out as you go faster. A
 
 If you leave the route, MoveAU waits for two readings in a row off it (allowing for GPS accuracy), then finds a new route from where you are, at most once every 12 seconds. Incidents ahead are refreshed every minute.
 
-### Every way to go, with its cost
+### Map tab: driving only. Trips tab: everything else
 
-Above the routes, a strip shows **every way to make the trip** from the trip briefing: Drive, each public transport journey the TfNSW Trip Planner found (named by its lines, "T1", "M1 + 320"), Park&Ride, Walk and Cycle, each with its time and its cost. Driving shows the fuel for the route (the route's kilometres, your car's consumption from Profile and the current price nearby) plus "tolls?", because tolls are not known. Public transport shows the Opal fare for the card chosen in Profile (Adult, Child/Youth, Concession, Senior/Pensioner), from TfNSW's published fare tables. Walking and cycling are free. The cheapest and the fastest ways are tagged. A way that does not work for this trip says "Not an option".
+Directions on the map are for **driving**: the fastest and shortest routes, the fuel for the route (the route's kilometres, your car's consumption from Profile and the current price nearby) plus "tolls?", because tolls are not known, incidents, cameras and turn-by-turn guidance. Public transport, Park&Ride, walking and cycling moved to the **Trips** tab. A spoken "navigate to Parramatta by train" or "switch to walking" on the map opens the Trips tab with that destination.
 
-The **Transit** tab lists the journeys (soonest first, with Soonest, Quickest and Cheapest labels), each unfolding into its legs with walking times, and the Park&Ride journey when there is one. Public transport trips are not guided turn by turn.
+The Trips tab is laid out like a train departures app. Under From, To and Leave now / Leave at / Arrive by (places search as you type, suburbs instantly), a **Service information** bar says how many alerts and delays touch the trip and unfolds them on tap. Then **Departures**: every public transport journey the TfNSW Trip Planner found, soonest first, each as one row:
+
+- a band on the left, coloured for the kind of service (Sydney's colours: train orange, Metro teal, bus blue, light rail red, ferry green), with the minutes until it leaves ("Now", "9 mins", or the clock time when it is more than an hour and a half away; "Gone" once it has left; the countdown ticks every half minute);
+- the stop and platform the first service leaves from and its departure time ("Schofields Platform 1 · 7:58"), then where the last service arrives and when ("Martin Place Platform 4 · 8:59"), platforms exactly as TfNSW names them (stand or wharf for buses and ferries) and left out when it names none;
+- the real-time status: **On time** (green), **N min late** (amber; red from 10 minutes), or **Real-time data unavailable** when TfNSW does not track that service; "On time (some services not tracked)" when only part of the journey is tracked;
+- the journey time, the Opal fare for the card chosen in Profile (from TfNSW's published fare tables) and a Trackwork or Avoids trackwork tag;
+- the line codes on the right ("T1", "M1"), coloured the same way.
+
+Tapping a departure unfolds its **legs**: each ride as "Schofields Platform 1 7:58 → Central Platform 16 8:51" with its line, its direction ("towards Berowra") and its own status, the walks by their length and the stop they lead to, and the waits between services as "4 mins wait". Below the departures, **Other ways to go** lists Park&Ride (with the car park's spaces), Walk and Cycle with their times and costs; driving is never listed there. The last five trips planned are kept on the phone only (never sent anywhere) and offered as one-tap chips above the board; a trip from "My location" is looked up afresh when picked. Public transport trips are not guided turn by turn.
 
 **Trackwork.** A journey whose alerts mention trackwork or replacement buses is marked **Trackwork**, and the other journeys that avoid it are marked **Avoids trackwork**: a train, a metro, a bus or a different line, each with its own fare, so the traveller chooses. Nothing is chosen for them. This depends on TfNSW publishing the alert on the journey; weekend trackwork normally is.
 
@@ -62,8 +70,9 @@ The **microphone button** on the map (and above the bottom bar while navigating)
 
 | Say | MoveAU does |
 | --- | --- |
-| "Take me to Chatswood", "navigate to Parramatta by train" | Finds the place and opens Directions; while already driving, guidance starts straight away |
-| "Switch to walking", "go by train", "fastest route", "shortest route" | Changes the way or the route preference |
+| "Take me to Chatswood", "navigate to Parramatta" | Finds the place and opens driving Directions; while already driving, guidance starts straight away |
+| "Navigate to Parramatta by train", "switch to walking", "go by train" | Opens the Trips tab with that destination: public transport, Park&Ride, walking and cycling live there |
+| "Fastest route", "shortest route" | Changes the route preference |
 | "Start", "stop navigation", "cancel the trip" | Starts or ends guidance |
 | "Repeat", "what's next" | Says the next turn again |
 | "How long", "when do I arrive" | Says the distance, minutes and arrival time left |
