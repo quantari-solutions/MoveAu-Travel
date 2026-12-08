@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { estimateOpalFare, opalModeOf, peakAt, type FareLeg, type FareMode, type FareStop, type RailDistances } from '../src/opal-fares';
+import { airportFeeFor, estimateOpalFare, opalModeOf, peakAt, type FareLeg, type FareMode, type FareStop, type RailDistances } from '../src/opal-fares';
 
 const stop = (name: string, lat: number | null, lng: number | null, ids: string[] = []): FareStop => ({ ids, name, location: lat === null || lng === null ? null : { lat, lng } });
 const CENTRAL = stop('Central Station', -33.8832, 151.2063, ['2000334', '200060']);
 const PARRAMATTA = stop('Parramatta Station', -33.817, 151.0045, ['215020']);
 const DOMESTIC = stop('Domestic Airport Station', -33.9337, 151.1813, ['202030']);
 const MASCOT = stop('Mascot Station', -33.9213, 151.1878, ['202010']);
+const INTERNATIONAL = stop('International Airport Station, Sydney International Airport', -33.9354, 151.1662, ['202020']);
+const GREEN_SQUARE = stop('Green Square Station, Zetland', -33.9055, 151.2028, ['201710']);
 const CIRCULAR_QUAY = stop('Circular Quay, Wharf 3', -33.8615, 151.2108);
 const MANLY = stop('Manly Wharf', -33.8003, 151.2846);
 
@@ -78,8 +80,17 @@ describe('Opal fares from TfNSW’s published fares', () => {
     expect(fare.explanation).toMatch(/plus the \$18\.61 airport station access fee/);
   });
 
-  it('does not guess the flat fee between Airport Link stations', () => {
-    expect(estimateOpalFare([leg('rail', MASCOT, DOMESTIC, TUESDAY_8AM, 4)], RAIL)).toMatchObject({ minCents: null, maxCents: null, explanation: expect.stringMatching(/flat station access fee/) });
+  it('charges the flat fee between Airport Link stations', () => {
+    const fare = estimateOpalFare([leg('rail', MASCOT, DOMESTIC, TUESDAY_8AM, 4)], RAIL)!;
+    expect(fare).toMatchObject({ minCents: 433 + 1034, maxCents: 433 + 1034 });
+    expect(fare.explanation).toMatch(/plus the \$10\.34 airport station access fee/);
+    expect(airportFeeFor(GREEN_SQUARE, INTERNATIONAL)).toBe(1274);
+    expect(airportFeeFor(DOMESTIC, MASCOT)).toBe(1034);
+    expect(airportFeeFor(DOMESTIC, INTERNATIONAL)).toBe(520);
+    expect(airportFeeFor(INTERNATIONAL, CENTRAL)).toBe(1861);
+    // Neither end at the airport: no fee, even on the Airport Link.
+    expect(airportFeeFor(MASCOT, GREEN_SQUARE)).toBe(0);
+    expect(airportFeeFor(CENTRAL, PARRAMATTA)).toBe(0);
   });
 
   it('stops at the daily cap', () => {
@@ -132,6 +143,7 @@ describe('peak times', () => {
   it('is unsure of an Intercity morning, whose peak depends on the station', () => {
     expect(peakAt(TUESDAY_8AM - 2 * 60 * MINUTE, false)).toBe(false); // 6am
     expect(peakAt(TUESDAY_8AM - 2 * 60 * MINUTE, true)).toBeNull();
+    expect(peakAt(TUESDAY_8AM - 150 * MINUTE, true)).toBe(false); // 5:30am, before any Intercity peak
   });
 });
 

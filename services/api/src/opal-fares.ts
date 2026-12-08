@@ -20,15 +20,21 @@ import type { LngLat } from '@moveau/shared-types';
  *   determination 2025–2028).
  * - Peak: Monday to Thursday except public holidays, 6:30–10am and 3–7pm,
  *   for metro, train, bus and light rail; 30% off at other times. Intercity
- *   morning peaks vary by station, so MoveAU shows both fares then.
+ *   trains: 6–10am and 3–7pm, but "morning peak travel times can vary for
+ *   some Intercity stations", so MoveAU shows both fares on Intercity
+ *   mornings.
  * - Transfers: the same mode within 60 minutes of the last tap off is one
  *   journey with one fare; switching modes within 60 minutes takes $2 off
  *   (transportnsw.info "Opal benefits").
  * - Caps: $19.30 a day Monday to Thursday, $9.65 Friday to Sunday and
  *   public holidays, $50 a week. The Opal day starts at 4am.
- * - Sydney Airport station access fee: $18.61 adult, outside the caps, and
- *   the 60-minute transfer doesn't apply at the airport stations
- *   (transportnsw.info "Getting to and from Sydney Airport").
+ * - Sydney Airport station access fee: $18.61 adult, outside the caps, with
+ *   its own $37.75 weekly cap. Between Airport Link stations it is a flat
+ *   fee instead: $12.74 to or from Green Square, $10.34 to or from Mascot,
+ *   $5.20 between the Domestic and International stations. The 60-minute
+ *   transfer doesn't apply at the airport stations (transportnsw.info
+ *   "Getting to and from Sydney Airport", read with TinyFish on 8 December
+ *   2026).
  *
  * When MoveAU can't be sure of a band or of peak, it gives both fares as a
  * range. A leg Opal doesn't cover (a booked coach, a private ferry, a bus
@@ -81,6 +87,11 @@ export const OPAL_ADULT = {
   weeklyCap: 5000,
   transferDiscount: 200,
   airportFee: 1861,
+  /** Flat station access fees between Airport Link stations. */
+  airportFeeGreenSquare: 1274,
+  airportFeeMascot: 1034,
+  airportFeeBetweenAirports: 520,
+  airportFeeWeeklyCap: 3775,
   transferMinutes: 60,
 } as const;
 
@@ -174,7 +185,8 @@ export function peakAt(departAt: number, intercity: boolean): boolean | null {
     const at = sydney(departAt - before * 60_000);
     const day = peakDay(at.date, at.weekday);
     if (day === false) answers.add(false);
-    else if (intercity && at.minutes >= 300 && at.minutes < 600) answers.add(null);
+    // Intercity mornings: 6–10am, but later or shorter at some stations, so either fare.
+    else if (intercity && at.minutes >= 360 && at.minutes < 600) answers.add(null);
     else if (day === null) answers.add(inPeakWindow(at.minutes) ? null : false);
     else answers.add(inPeakWindow(at.minutes));
   }
@@ -201,9 +213,31 @@ function fareRange(bands: Band[], low: number, high: number, peak: boolean | nul
   };
 }
 
-const AIRPORT = /\b(domestic|international) airport\b/i;
-const AIRPORT_LINE = /\b(domestic airport|international airport|mascot|green square)\b/i;
-const isAirport = (stop: FareStop) => Boolean(stop.name && AIRPORT.test(stop.name));
+type AirportLinkStation = 'domestic' | 'international' | 'mascot' | 'green_square';
+
+/** Which Airport Link station a stop is, by the station's name (before any ", suburb"). */
+function airportLinkStation(stop: FareStop): AirportLinkStation | null {
+  const name = (stop.name ?? '').split(',')[0]!.trim();
+  if (/\bdomestic airport\b/i.test(name)) return 'domestic';
+  if (/\binternational airport\b/i.test(name)) return 'international';
+  if (/^mascot\b/i.test(name)) return 'mascot';
+  if (/^green square\b/i.test(name)) return 'green_square';
+  return null;
+}
+const isAirportStation = (station: AirportLinkStation | null) => station === 'domestic' || station === 'international';
+const isAirport = (stop: FareStop) => isAirportStation(airportLinkStation(stop));
+
+/** The Sydney Airport station access fee for a train trip from `a` to `b`, in cents. */
+export function airportFeeFor(a: FareStop, b: FareStop): number {
+  const from = airportLinkStation(a);
+  const to = airportLinkStation(b);
+  if (!isAirportStation(from) && !isAirportStation(to)) return 0;
+  if (isAirportStation(from) && isAirportStation(to)) return from === to ? 0 : OPAL_ADULT.airportFeeBetweenAirports;
+  const other = isAirportStation(from) ? to : from;
+  if (other === 'green_square') return OPAL_ADULT.airportFeeGreenSquare;
+  if (other === 'mascot') return OPAL_ADULT.airportFeeMascot;
+  return OPAL_ADULT.airportFee;
+}
 
 function metres(a: FareStop, b: FareStop): number | null {
   return a.location && b.location ? straightMetres(a.location, b.location) : null;
@@ -229,8 +263,8 @@ interface Priced {
   min: number;
   max: number;
   line: string;
-  /** Airport station access fees for this part, or null when MoveAU doesn't know the fee. */
-  airportFee: number | null;
+  /** Airport station access fees for this part. */
+  airportFee: number;
 }
 
 function priceGroup(group: Group, rail: RailDistances | null): Priced | { unknown: string } {
@@ -259,12 +293,7 @@ function priceGroup(group: Group, rail: RailDistances | null): Priced | { unknow
       how = path === null ? `about ${km(low)}–${km(high)} km` : `about ${km(path)} km along the line`;
     }
     const { min, max } = fareRange(RAIL, low, high, peak);
-    let airportFee: number | null = 0;
-    const ends = [first.from, last.to];
-    if (ends.some(isAirport)) {
-      // Between Airport Link stations a lower flat fee applies, which MoveAU doesn't have.
-      airportFee = ends.every((stop) => stop.name && AIRPORT_LINE.test(stop.name)) ? null : OPAL_ADULT.airportFee;
-    }
+    const airportFee = airportFeeFor(first.from, last.to);
     return { min, max, line: `${MODE_WORD.rail} ${how}, ${when}: ${range(min, max)}`, airportFee };
   }
 
@@ -301,7 +330,6 @@ export function estimateOpalFare(legs: FareLeg[], rail: RailDistances | null): F
   for (const group of groups) {
     const priced = priceGroup(group, rail);
     if ('unknown' in priced) return { minCents: null, maxCents: null, explanation: priced.unknown };
-    if (priced.airportFee === null) return { minCents: null, maxCents: null, explanation: 'Trips between the Airport Link stations pay a flat station access fee that MoveAU does not have.' };
     let partMin = priced.min;
     let partMax = priced.max;
     let line = priced.line;
@@ -324,6 +352,7 @@ export function estimateOpalFare(legs: FareLeg[], rail: RailDistances | null): F
     min = Math.min(min, cap.cents);
   }
   if (airport) {
+    airport = Math.min(airport, OPAL_ADULT.airportFeeWeeklyCap);
     notes.push(`plus the ${money(airport)} airport station access fee`);
     min += airport;
     max += airport;

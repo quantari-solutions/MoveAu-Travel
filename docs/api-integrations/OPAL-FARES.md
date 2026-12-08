@@ -20,10 +20,10 @@ TfNSW publishes, for developers, everything its fare engine uses: the fare value
 | When these fares started | 14 July 2025; no change since | IPART fact sheet "Opal fares from 14 July 2025", and the same figures on transportnsw.info today |
 | Distance: metro and train | The shortest track distance between the two stations | [How Opal fares work](https://transportnsw.info/tickets-fares/fares/how-opal-fares-work); the table is in TfNSW's [Opal Fares dataset](https://opendata.transport.nsw.gov.au/dataset/opal-fares) |
 | Distance: bus, light rail, ferry | The straight line between tap on and tap off | IPART determination 2025–2028; TfNSW Opal Fares business rules v1.5 |
-| Peak | Monday to Thursday, not public holidays: 6:30–10am and 3–7pm, for metro, train, bus and light rail. Intercity morning peaks vary by station. | [Opal peak and off-peak fares](https://transportnsw.info/tickets-fares/fares/opal-peak-off-peak-fares) |
+| Peak | Monday to Thursday, not public holidays: 6:30–10am and 3–7pm, for metro, train, bus and light rail. Intercity trains: 6–10am and 3–7pm; "morning peak travel times can vary for some Intercity stations, depending on where you tap on." | [Opal peak and off-peak fares](https://transportnsw.info/tickets-fares/fares/opal-peak-off-peak-fares) (the Intercity section read with TinyFish, 8 Dec 2026) |
 | Transfers | The same mode within 60 minutes of the last tap off is one journey with one fare. Switching modes within 60 minutes takes $2 off the adult fare. Metro, Sydney Trains and Intercity count as one mode. | [Opal benefits](https://transportnsw.info/tickets-fares/fares/opal-benefits) |
 | Caps | $19.30 a day Monday to Thursday; $9.65 Friday to Sunday and public holidays; $50 a week. The Opal day starts at 4am. | Adult Opal fares page; NSW Government release of 12 April 2026 |
-| Sydney Airport station access fee | $18.61 adult per trip to or from Domestic or International Airport station. It is outside the caps, with a separate $37.75 weekly cap. The 60-minute transfer doesn't apply at the airport stations. | [Getting to and from Sydney Airport](https://transportnsw.info/travel-info/airport-travel/getting-to-from-sydney-airport) |
+| Sydney Airport station access fee | $18.61 adult per trip to or from Domestic or International Airport station. Between Airport Link stations it is a flat fee instead: $12.74 between an airport station and Green Square, $10.34 between an airport station and Mascot, $5.20 between the Domestic and International stations (each plus the train fare). It is outside the caps, with a separate $37.75 weekly cap. The 60-minute transfer doesn't apply at the airport stations. | [Getting to and from Sydney Airport](https://transportnsw.info/travel-info/airport-travel/getting-to-from-sydney-airport) (read with TinyFish, 8 Dec 2026) |
 | Public holidays | NSW public holidays 2026 and 2027. The Bank Holiday is not one. | [nsw.gov.au](https://www.nsw.gov.au/about-nsw/public-holidays) |
 
 ## Track distances
@@ -38,13 +38,12 @@ Until the copy is there, a train fare uses the length of the line the planner's 
 
 ## What MoveAU won't guess
 
-- **Ranges, not guesses.** The fare is a range when MoveAU can't be sure of the band (no track table, or within 200 m of a band's edge for bus, light rail and ferry) or of peak. A departure within 10 minutes after the start or end of a peak counts as unsure, because you tap on before the service leaves. An Intercity morning between 5am and 10am counts as unsure too. Totals use the higher figure, and the trip shows both.
+- **Ranges, not guesses.** The fare is a range when MoveAU can't be sure of the band (no track table, or within 200 m of a band's edge for bus, light rail and ferry) or of peak. A departure within 10 minutes after the start or end of a peak counts as unsure, because you tap on before the service leaves. An Intercity morning between 6am and 10am counts as unsure too, because TfNSW's per-station Intercity morning peaks are not on a public page MoveAU can read. Totals use the higher figure, and the trip shows both.
 - **Unknown, never free.** The fare is unknown, with the reason, when part of the trip is:
   - a NSW TrainLink coach or regional train;
   - a private ferry (OpalPay fares differ);
   - a bus outside the Opal area (Sydney, the Blue Mountains, Central Coast, the Hunter and the Illawarra);
-  - a replacement bus;
-  - a trip between Airport Link stations (a flat station fee MoveAU doesn't have).
+  - a replacement bus.
 - **Adult only.** Child/Youth, concession and Senior fares are not shown yet.
 - **One trip at a time.** The daily cap is applied to the trip on its own. Each explanation ends "Less if you have already travelled today."
 
