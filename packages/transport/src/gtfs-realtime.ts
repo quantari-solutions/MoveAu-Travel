@@ -35,6 +35,10 @@ const obj = (value: unknown): Obj => (value && typeof value === 'object' && !Arr
 const arr = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 const str = (value: unknown): string | null => (typeof value === 'string' && value.trim() !== '' ? value : null);
 const num = (value: unknown): number | null => (typeof value === 'number' && Number.isFinite(value) ? value : null);
+/** A heading in degrees from north, wrapped into 0–360; null when missing. */
+const bearingOf = (value: number | null): number | null => (value === null ? null : ((value % 360) + 360) % 360);
+/** Speed in m/s; a negative one is a feed error, so unknown. */
+const speedOf = (value: number | null): number | null => (value === null || value < 0 ? null : value);
 
 /** Decode a GTFS-Realtime protobuf payload into validated plain objects. */
 export function decodeGtfsRealtime(payload: Uint8Array): DecodedFeed {
@@ -81,8 +85,9 @@ export function decodeGtfsRealtime(payload: Uint8Array): DecodedFeed {
             startDate: str(trip.startDate),
             // protobuf float32 -> trim noise to ~1 cm
             location: { lat: Math.round(lat * 1e7) / 1e7, lng: Math.round(lng * 1e7) / 1e7 },
-            bearing: num(position.bearing),
-            speedMetresPerSecond: num(position.speed),
+            // Some feeds send 360 or more for due north; keep 0–359.99, as the database expects.
+            bearing: bearingOf(num(position.bearing)),
+            speedMetresPerSecond: speedOf(num(position.speed)),
             occupancy: str(vehicle.occupancyStatus),
             timestamp: own ?? feedTimestamp,
             timestampFromHeader: own === null,

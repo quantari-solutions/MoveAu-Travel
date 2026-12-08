@@ -172,4 +172,19 @@ describe('GTFS-Realtime protobuf decoding', () => {
       { stopSequence: 5, stopId: null, departureDelay: null, departureTime: null, skipped: true },
     ]);
   });
+
+  it('wraps a heading of 360° or more into 0–360 and drops a negative speed', () => {
+    // A live bus or ferry feed sent 360 for due north, which the database refuses.
+    const payload = encodeGtfsRealtime({
+      header: { gtfsRealtimeVersion: '2.0', timestamp: 1_800_000_000 },
+      entity: [
+        { id: 'a', vehicle: { vehicle: { id: 'V1' }, position: { latitude: -33.69, longitude: 150.9, bearing: 360, speed: -1 } } },
+        { id: 'b', vehicle: { vehicle: { id: 'V2' }, position: { latitude: -33.7, longitude: 150.91, bearing: 450 } } },
+        { id: 'c', vehicle: { vehicle: { id: 'V3' }, position: { latitude: -33.71, longitude: 150.92, bearing: -90 } } },
+      ],
+    });
+    const decoded = decodeGtfsRealtime(payload);
+    expect(decoded.vehicles.map((vehicle) => vehicle.bearing)).toEqual([0, 90, 270]);
+    expect(decoded.vehicles[0]!.speedMetresPerSecond).toBeNull();
+  });
 });
