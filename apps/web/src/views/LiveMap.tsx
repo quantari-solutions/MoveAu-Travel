@@ -16,6 +16,7 @@ import type { Settings } from '../settings';
 import { useApi } from '../settings';
 import { MAP_MODES, modeColour, vehicleKey } from '../transitLines';
 import { Directions } from './Directions';
+import { VoiceCommand } from '../VoiceCommand';
 import { FacilitySheet, FuelSheet, IncidentSheet, MeSheet, SegmentSheet, VehicleSheet } from './Sheets';
 
 type LayerKey = 'parking' | 'fuel' | 'traffic' | 'transport';
@@ -677,8 +678,11 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved }: {
               <Icon name="directions" />
             </button>
           ) : null}
+          <VoiceCommand settings={settings} update={onSettings} navigating={false} />
         </div>
-      ) : null}
+      ) : (
+        <VoiceCommand settings={settings} update={onSettings} navigating />
+      )}
 
       {locationStatus === 'denied' && !navigating && !directionsOpen ? (
         <div className="map-note glass" role="status">

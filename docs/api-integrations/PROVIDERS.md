@@ -51,9 +51,9 @@ Verification levels for an adapter:
 
 Off by default. Without it the built-in parser answers, at no cost.
 
-## Places for food suggestions (to choose)
+## Places for food suggestions
 
-Trip briefings suggest something to eat on the way or near the destination. In demo mode they use synthetic places labelled DEMO. **In live mode there is no places provider yet**, so the briefing says food suggestions are not connected.
+Trip briefings suggest something to eat on the way (driving) or near the destination (other ways). In demo mode they use synthetic places labelled DEMO. **In live mode the provider is OpenStreetMap through the Overpass API** (`ENABLE_FOOD_PLACES`, on by default; `OVERPASS_URL`, default the public `overpass-api.de`): restaurants, cafés, fast food, pubs, bars, food courts and ice cream within about 500 m of the route or 900 m of the destination, cached for an hour per square kilometre, one request per trip. OpenStreetMap has no ratings or price levels, so none are shown; diets come from `diet:*` tags and are a hard filter. The public server has fair-use limits (the server sends a MoveAU user agent and backs off on errors); many users mean hosting a copy or choosing a paid provider below. Attribution "© OpenStreetMap contributors" is returned with every answer and shown in the app. Logs carry counts only, never place names or positions.
 
 A provider has to give, for places along a route: name, location, cuisine, opening hours, price level, and ideally whether it caters for vegetarian, vegan, halal, kosher and gluten-free diets. Diets are a hard filter: a place that doesn't say is left out, so dietary data decides how useful suggestions are.
 
@@ -64,7 +64,7 @@ A provider has to give, for places along a route: name, location, cuisine, openi
 | Foursquare Places API | Category and attribute data | Paid; check the current price list and any free tier | |
 | TomTom Search API | Categories and opening hours | Paid beyond a free tier; check the current price list | Could share a contract with TomTom traffic and routing (Phase 3). |
 
-This is a cost decision for Quantari Solutions. Whichever is chosen becomes a provider adapter like the others and is metered in the pricing register; nothing is called until it is chosen, budgeted and switched on.
+A paid provider is a cost decision for Quantari Solutions. Whichever is chosen becomes a provider adapter like the Overpass one and is metered in the pricing register; nothing paid is called until it is chosen, budgeted and switched on.
 
 ## Coverage by state today
 

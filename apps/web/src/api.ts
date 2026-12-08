@@ -17,10 +17,17 @@ import type {
 import type { AssistantAnswer, AssistantOption } from '@moveau/assistant';
 import { apiUrl } from './apiBase';
 import { recordRequest } from './diagnostics';
-import type { FoodPick, FuelPick, ParkingPick, TripBriefing, TripDisruption, TripMode, TripModeKind } from '@moveau/trips';
+import type { FoodPick, FuelPick, ParkingPick, TransitOption, TripBriefing, TripDisruption, TripMode, TripModeKind } from '@moveau/trips';
 
 export type { AssistantAnswer, AssistantOption };
-export type { FoodPick, FuelPick, ParkingPick, TripBriefing, TripDisruption, TripMode, TripModeKind };
+export type { FoodPick, FuelPick, ParkingPick, TransitOption, TripBriefing, TripDisruption, TripMode, TripModeKind };
+
+export interface FoodSuggestions {
+  onTheWay: FoodPick[];
+  nearDestination: FoodPick[];
+  note: string | null;
+  attribution: string | null;
+}
 
 export interface TripPlanBody {
   from: { name?: string; location: { lng: number; lat: number } };
@@ -32,6 +39,8 @@ export interface TripPlanBody {
   suggestFood?: boolean;
   /** Which Opal card to price fares for; Adult when left out. */
   opalCard?: import('@moveau/shared-types').OpalCard;
+  /** The chosen driving route's shape (at most 80 points), so food on the way follows the road. */
+  via?: Array<{ lng: number; lat: number }>;
 }
 export type { CongestionLevel, CostItem, DataState, FuelType, ParkingFacility, ParkingOccupancy, ServiceAlert, TrafficIncident, TrafficSegment, VehiclePosition };
 
@@ -332,6 +341,9 @@ export const api = {
   /** Routes from A to B with turn-by-turn steps, the live incidents and the cameras on the way. `avoid` keeps the route away from closures. */
   directions: (body: { from: { lng: number; lat: number }; to: { lng: number; lat: number }; mode: TravelMode; alternatives?: boolean; preference?: RoutePreference; avoid?: Array<{ lng: number; lat: number }> }) =>
     request<{ routes: Route[] }>('/directions', { method: 'POST', body: JSON.stringify(body) }),
+  /** Three places to eat on the way (a driving route's shape) and three near the destination. Preferences are sent only with the request. */
+  foodSuggest: (body: { along?: Array<{ lng: number; lat: number }>; near?: { lng: number; lat: number }; at?: string; minutes?: number; food?: import('@moveau/shared-types').FoodPreferences }) =>
+    request<FoodSuggestions>('/trips/food', { method: 'POST', body: JSON.stringify(body) }),
   /** Places and addresses in Australia. `near` ranks nearby results first; the server rounds it to about 1 km. */
   places: (q: string, near?: { lng: number; lat: number } | null) =>
     request<Place[]>(`/places/search?q=${encodeURIComponent(q)}${near ? `&lng=${near.lng.toFixed(3)}&lat=${near.lat.toFixed(3)}` : ''}`),

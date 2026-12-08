@@ -2,6 +2,7 @@ import { fileURLToPath } from 'node:url';
 import { loadConfig } from '@moveau/configuration';
 import { IngestionWorker, openStore } from '@moveau/ingestion-worker';
 import { CAMERA_FILES, CAMERA_URLS, createCameras } from './cameras';
+import { createFoodPlaces } from './food-places';
 import { createOpalDistances, OPAL_DISTANCES_FILE } from './opal-distances';
 import { checkProviders, summariseVehicles } from './provider-check';
 import { USER_AGENT } from './routing';
@@ -22,7 +23,11 @@ let logCameras: (event: Record<string, unknown>) => void = () => undefined;
 const cameras = config.ENABLE_ROUTING ? createCameras({ fetch, urls: CAMERA_URLS, files: CAMERA_FILES, now: Date.now, userAgent: USER_AGENT, log: (event) => logCameras(event) }) : null;
 // Every Australian suburb with its postcode, so suburb search answers at once. Without the file, suburbs come from the outside services only.
 const suburbs = config.ENABLE_ROUTING ? await loadSuburbs().catch(() => null) : null;
-const app = await buildServer({ config, store, storeNotices: notices, logger: true, webRoot, opalDistances, cameras, suburbs });
+// Places to eat from OpenStreetMap (Overpass), asked for per trip and cached for an hour.
+let logFood: (event: Record<string, unknown>) => void = () => undefined;
+const foodPlaces = config.ENABLE_FOOD_PLACES ? createFoodPlaces({ fetch, url: config.OVERPASS_URL, now: Date.now, userAgent: USER_AGENT, log: (event) => logFood(event) }) : null;
+const app = await buildServer({ config, store, storeNotices: notices, logger: true, webRoot, opalDistances, cameras, suburbs, foodPlaces });
+logFood = (event) => app.log.info(event);
 if (config.ENABLE_ROUTING) app.log.info({ event: 'suburbs', loaded: suburbs?.size ?? 0 });
 logDistances = (event) => app.log.info(event);
 logCameras = (event) => app.log.info(event);

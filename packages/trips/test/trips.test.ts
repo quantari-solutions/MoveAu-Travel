@@ -2,13 +2,23 @@ import { describe, expect, it } from 'vitest';
 import { rideBetween, routeTransit, estimateDrive, estimateWalk, isPeak } from '@moveau/journey-planner';
 import { DEMO_NETWORK, demoAlerts, demoFoodPlaces, demoIncidents } from '@moveau/provider-adapters';
 import type { FoodPlace, FuelPrice, FuelStation, ParkingFacility, ParkingOccupancy, SourceInfo } from '@moveau/shared-types';
-import { alertsForRides, destinationParking, foodNearDestination, foodOnTheWay, fuelOnTheWay, openAt, planTrip, roadDisruptions, type TripData, type TripRequest } from '../src/index';
+import { alertsForRides, destinationParking, foodNearDestination, foodOnTheWay, fuelOnTheWay, openAt, planTrip, roadDisruptions, type LiveTransitJourney, type TripData, type TripRequest } from '../src/index';
 
 const NOW = Date.parse('2026-12-07T22:00:00.000Z'); // Tuesday 9 am in Sydney
 const CASTLE_HILL = { lng: 151.004, lat: -33.7297 };
 const CHATSWOOD = { lng: 151.1806, lat: -33.7969 };
 const KELLYVILLE = { lng: 150.9353, lat: -33.7135 };
 const PARRAMATTA = { lng: 151.0049, lat: -33.817 };
+const journeyFixture = (departAt: number, line: string): LiveTransitJourney => ({
+  departAt,
+  arriveAt: departAt + 30 * 60_000,
+  legs: [{ mode: line.startsWith('M') ? 'metro' : 'train', label: `${line} from A to B`, startAt: departAt, endAt: departAt + 30 * 60_000, distanceKm: 10, line, live: false }],
+  lines: [line],
+  fareCents: 500,
+  fareEstimates: null,
+  alerts: [],
+  delays: [],
+});
 const source = (synthetic = true): SourceInfo => ({ providerId: 'test', providerName: 'Test', synthetic, observedAt: null, ingestedAt: new Date(NOW).toISOString() });
 
 describe('public transport routing', () => {
@@ -176,6 +186,48 @@ describe('the briefing', () => {
     // Tolls are unknown without a routing engine, so the drive total is unknown rather than understated.
     expect(briefing.modes[0]!.journey!.cost.totalCents).toBeNull();
     expect(briefing.synthetic).toBe(true);
+  });
+
+  it('lists every live public transport journey with its fare on the chosen card', () => {
+    const minute = 60_000;
+    const journey = (departAt: number, lines: string[], modes: Array<'train' | 'metro' | 'light_rail' | 'bus' | 'ferry'>, fare: number | null): LiveTransitJourney => ({
+      departAt,
+      arriveAt: departAt + 40 * minute,
+      legs: [
+        { mode: 'walk', label: 'Walk to the stop', startAt: departAt, endAt: departAt + 5 * minute, distanceKm: 0.4, line: null, live: false },
+        ...modes.map((mode, index) => ({ mode, label: `${lines[index]} to town`, startAt: departAt + (5 + index * 15) * minute, endAt: departAt + (20 + index * 15) * minute, distanceKm: 8, line: lines[index]!, live: index === 0 })),
+      ],
+      lines,
+      fareCents: fare,
+      fareEstimates: { adult: { minCents: fare, maxCents: fare, explanation: 'Adult' }, child: { minCents: fare === null ? null : fare / 2, maxCents: fare === null ? null : fare / 2, explanation: 'Child/Youth' }, concession: { minCents: fare === null ? null : fare / 2, maxCents: fare === null ? null : fare / 2, explanation: 'Concession' } },
+      alerts: [],
+      delays: [],
+    });
+    const journeys = [journey(NOW + 20 * minute, ['M1'], ['metro'], 520), journey(NOW - 10 * minute, ['T1'], ['train'], 520), journey(NOW + 2 * minute, ['T1', 'L1'], ['train', 'light_rail'], null), journey(NOW + 35 * minute, ['F1'], ['ferry'], 880)];
+    const live = { transit: { journeys, gap: null }, parkAndRide: null, parkAndRideGap: 'none' };
+    const briefing = planTrip({ ...request, opalCard: 'child' }, { ...data, network: null, live });
+    const transit = briefing.modes.find((mode) => mode.kind === 'public_transport')!;
+    expect(transit.available).toBe(true);
+    // Soonest first, the one already gone left out, each with the kinds of service, the lines and the child fare.
+    expect(transit.options!.map((option) => option.lines.join('+'))).toEqual(['T1+L1', 'M1', 'F1']);
+    expect(transit.options![0]).toMatchObject({ modes: ['train', 'light_rail'], live: true, totalMinutes: 40 });
+    expect(transit.options![0]!.fare).toMatchObject({ amountCents: null, certainty: 'UNKNOWN', label: 'Opal fare (Child/Youth)' });
+    expect(transit.options![1]!.fare).toMatchObject({ amountCents: 260, label: 'Opal fare (Child/Youth)' });
+    expect(transit.options![2]!.legs.map((leg) => leg.mode)).toEqual(['walk', 'ferry']);
+    // The adult card uses the planner's own fare.
+    expect(planTrip(request, { ...data, network: null, live }).modes.find((mode) => mode.kind === 'public_transport')!.options![1]!.fare.amountCents).toBe(520);
+    expect(briefing.fuel).toMatchObject({ centsPerLitre: null });
+  });
+
+  it('flags trackwork on a journey, by a replacement bus or an alert, so the other options read as the way around it', () => {
+    const minute = 60_000;
+    const base = journeyFixture(NOW + 5 * minute, 'T1');
+    const byBus = { ...base, legs: [{ ...base.legs[0]!, mode: 'bus' as const, label: 'T1 Replacement Bus from Schofields Station to Blacktown Station' }] };
+    const byAlert = { ...journeyFixture(NOW + 9 * minute, 'T1'), alerts: [{ id: 'a1', title: 'Trackwork between Blacktown and Schofields', detail: 'Buses replace trains this weekend.', severity: 'warning' as const }] };
+    const metro = journeyFixture(NOW + 12 * minute, 'M1');
+    const live = { transit: { journeys: [byBus, byAlert, metro], gap: null }, parkAndRide: null, parkAndRideGap: 'none' };
+    const transit = planTrip(request, { ...data, network: null, live }).modes.find((mode) => mode.kind === 'public_transport')!;
+    expect(transit.options!.map((option) => option.trackwork)).toEqual([true, true, false]);
   });
 
   it('times an arrive-by trip backwards', () => {

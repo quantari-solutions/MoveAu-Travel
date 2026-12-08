@@ -26,6 +26,7 @@ import { appUpdateRoutes } from './routes/app-updates';
 import type { OpalDistances } from './opal-distances';
 import type { Cameras } from './cameras';
 import type { SuburbIndex } from './suburbs';
+import type { FoodPlaces } from './food-places';
 import { createTfnswClient } from './tfnsw';
 
 export const API_VERSION = '0.2.0';
@@ -54,6 +55,8 @@ export interface ServerOptions {
   cameras?: Cameras | null;
   /** Australian suburbs with postcodes for instant suburb search; null or absent when not loaded. */
   suburbs?: SuburbIndex | null;
+  /** Places to eat from OpenStreetMap; null or absent when switched off. */
+  foodPlaces?: FoodPlaces | null;
 }
 
 export async function buildServer(options: ServerOptions): Promise<FastifyInstance> {
@@ -142,6 +145,7 @@ export async function buildServer(options: ServerOptions): Promise<FastifyInstan
           log: () => undefined,
           ...(options.opalDistances ? { rail: () => options.opalDistances!.table() } : {}),
         },
+        food: options.foodPlaces ?? null,
       });
       directionsRoutes(api, context, { fetch: upstreamFetch, tfnsw, cameras: options.cameras ?? null, suburbs: options.suburbs ?? null });
       reportRoutes(api, context, { fetch: upstreamFetch });

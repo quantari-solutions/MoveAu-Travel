@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { loadConfig } from '@moveau/configuration';
 import { MemoryStore, seedStore } from '@moveau/database';
+import type { Cuisine, FoodPlace } from '@moveau/shared-types';
 import { FOOD_GAP, NETWORK_GAP } from '../src/routes/trips';
 import { buildServer } from '../src/index';
 
@@ -77,5 +78,58 @@ describe('trip briefing', () => {
     expect(body.data.fuel.picks).toEqual([]);
     expect(body.meta.containsSyntheticData).toBe(false);
     await live.close();
+  });
+});
+
+describe('places to eat from OpenStreetMap', () => {
+  const place = (id: string, name: string, lng: number, lat: number, cuisines: Cuisine[] = ['cafe']): FoodPlace => ({
+    id, providerId: 'openstreetmap', name, location: { lng, lat }, cuisines, diets: {}, priceLevel: null, openingHours: null, takeaway: null,
+    source: { providerId: 'openstreetmap', providerName: 'OpenStreetMap', synthetic: false, observedAt: null, ingestedAt: new Date(NOW).toISOString() },
+  });
+  const calls: string[] = [];
+  const foodPlaces = {
+    async near(center: { lng: number; lat: number }) {
+      calls.push('near');
+      return [place('osm:node/1', 'Quay Cafe', center.lng + 0.001, center.lat, ['cafe']), place('osm:node/2', 'Far Away Thai', center.lng + 0.2, center.lat, ['thai'])];
+    },
+    async along(path: Array<{ lng: number; lat: number }>) {
+      calls.push('along');
+      const mid = path[Math.floor(path.length / 2)]!;
+      return [place('osm:node/3', 'Halfway Thai', mid.lng, mid.lat + 0.001, ['thai']), place('osm:node/4', 'Start Bakery', path[0]!.lng, path[0]!.lat, ['bakery'])];
+    },
+  };
+
+  it('suggests three on the way along the route and three near the destination, by the preferences sent', async () => {
+    const live = await buildServer({ config: loadConfig({ DATA_MODE: 'live' }), store: new MemoryStore({ now: () => NOW }), now: () => NOW, assistantUnderstander: null, foodPlaces });
+    const along = [ROUSE_HILL.location, { lng: 151.0, lat: -33.75 }, { lng: 151.1, lat: -33.8 }, MARTIN_PLACE.location];
+    const response = await live.inject({ method: 'POST', url: '/api/v1/trips/food', payload: { along, near: MARTIN_PLACE.location, minutes: 50, food: { likes: ['thai'] } } });
+    expect(response.statusCode).toBe(200);
+    const body = response.json();
+    expect(body.data.onTheWay.map((pick: { place: { name: string } }) => pick.place.name)).toEqual(['Halfway Thai']);
+    expect(body.data.nearDestination.map((pick: { place: { name: string } }) => pick.place.name)).toEqual(['Quay Cafe']);
+    expect(body.data.attribution).toMatch(/OpenStreetMap/);
+    expect(body.meta.containsSyntheticData).toBe(false);
+    // The trip briefing uses the same places, and the way's shape when the app sends it.
+    const { status, body: plan } = await (async () => {
+      const reply = await live.inject({ method: 'POST', url: '/api/v1/trips/plan', payload: { from: ROUSE_HILL, to: MARTIN_PLACE, via: along, food: { likes: ['thai'] } } });
+      return { status: reply.statusCode, body: reply.json() };
+    })();
+    expect(status).toBe(200);
+    expect(plan.data.food.onTheWay.map((pick: { place: { name: string } }) => pick.place.name)).toEqual(['Halfway Thai']);
+    expect(plan.data.food.nearDestination.map((pick: { place: { name: string } }) => pick.place.name)).toEqual(['Quay Cafe']);
+    expect(plan.data.notices).toEqual(expect.arrayContaining([expect.stringMatching(/OpenStreetMap contributors/)]));
+    await live.close();
+  });
+
+  it('says so when OpenStreetMap cannot be asked, and when no provider is on', async () => {
+    const failing = { near: async () => null, along: async () => null };
+    const live = await buildServer({ config: loadConfig({ DATA_MODE: 'live' }), store: new MemoryStore({ now: () => NOW }), now: () => NOW, assistantUnderstander: null, foodPlaces: failing });
+    const response = await live.inject({ method: 'POST', url: '/api/v1/trips/food', payload: { near: MARTIN_PLACE.location } });
+    expect(response.json().data).toMatchObject({ onTheWay: [], nearDestination: [], note: expect.stringMatching(/didn't answer/) });
+    await live.close();
+    const off = await buildServer({ config: loadConfig({ DATA_MODE: 'live' }), store: new MemoryStore({ now: () => NOW }), now: () => NOW, assistantUnderstander: null });
+    expect((await off.inject({ method: 'POST', url: '/api/v1/trips/food', payload: { near: MARTIN_PLACE.location } })).json().data.note).toBe(FOOD_GAP);
+    expect((await off.inject({ method: 'POST', url: '/api/v1/trips/food', payload: {} })).statusCode).toBe(400);
+    await off.close();
   });
 });

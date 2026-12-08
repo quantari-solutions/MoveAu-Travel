@@ -4,16 +4,9 @@ import { DemoTag, Icon, Notices } from './components';
 import { clock, distance, duration, money, priceText } from './format';
 import { requestDirections, showOnMap } from './mapFocus';
 import { tap } from './native';
+import { wayCostText as costText } from './ways';
 
 /** A trip briefing: every way to go, what might delay it, and fuel, food and parking for the trip. */
-
-function costText(mode: TripMode): string {
-  const cost = mode.journey!.cost;
-  // A fare MoveAU can't pin to one band is a range; the total then is too.
-  const spread = cost.items.reduce((sum, item) => sum + (item.amountCents !== null && item.minCents !== undefined && item.minCents < item.amountCents ? item.amountCents - item.minCents : 0), 0);
-  if (cost.totalCents !== null) return cost.totalCents === 0 ? 'Free' : spread ? `${money(cost.totalCents - spread)}–${money(cost.totalCents)}` : money(cost.totalCents);
-  return cost.knownSubtotalCents > 0 ? `${money(cost.knownSubtotalCents)} + ${cost.unknownRequired.join(', ').toLowerCase()}?` : 'Cost unknown';
-}
 
 const SEVERITY_TEXT: Record<TripDisruption['severity'], string> = { info: 'Info', warning: 'Warning', minor: 'Minor', moderate: 'Moderate', major: 'Major', severe: 'Severe', unknown: 'Severity unknown' };
 const serious = (item: TripDisruption) => item.isClosure || item.severity === 'major' || item.severity === 'severe';
@@ -124,7 +117,7 @@ function FuelItem({ pick, best }: { pick: FuelPick; best: boolean }) {
   );
 }
 
-function FoodItem({ pick }: { pick: FoodPick }) {
+export function FoodItem({ pick }: { pick: FoodPick }) {
   return (
     <li className="cell">
       <span className={`cell-icon ${pick.liked ? 'good' : ''}`}><Icon name="food" /></span>

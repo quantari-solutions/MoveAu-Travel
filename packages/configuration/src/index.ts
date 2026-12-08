@@ -148,6 +148,13 @@ export const envSchema = z.object({
   VALHALLA_URL: z.string().url().default('https://valhalla1.openstreetmap.de'),
   /** Place and address search (Photon, OpenStreetMap data). The default public server is for light use. */
   GEOCODER_URL: z.string().url().default('https://photon.komoot.io'),
+  /**
+   * Places to eat on the way and near the destination, from OpenStreetMap
+   * through the Overpass API (free, ODbL; no ratings or prices). The default
+   * public server is for light use: answers are cached for an hour.
+   */
+  ENABLE_FOOD_PLACES: bool(true),
+  OVERPASS_URL: z.string().url().default('https://overpass-api.de/api/interpreter'),
 
   /**
    * Problem reports from the app. They are always written to the server log;

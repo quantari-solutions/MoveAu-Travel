@@ -1190,6 +1190,186 @@
         }
       }
     },
+    "/api/v1/trips/food": {
+      "post": {
+        "summary": "Three places to eat on the way (driving a route) and three near the destination, from OpenStreetMap, suited to the preferences sent",
+        "tags": [
+          "journeys"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "anyOf": [
+                  {
+                    "required": [
+                      "along"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "near"
+                    ]
+                  }
+                ],
+                "properties": {
+                  "along": {
+                    "type": "array",
+                    "minItems": 2,
+                    "maxItems": 80,
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "lng",
+                        "lat"
+                      ],
+                      "properties": {
+                        "lng": {
+                          "type": "number",
+                          "minimum": 112,
+                          "maximum": 154.5
+                        },
+                        "lat": {
+                          "type": "number",
+                          "minimum": -44.5,
+                          "maximum": -9
+                        }
+                      }
+                    },
+                    "description": "Points along the chosen driving route, start to end (at most 80)."
+                  },
+                  "near": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "lng",
+                      "lat"
+                    ],
+                    "properties": {
+                      "lng": {
+                        "type": "number",
+                        "minimum": 112,
+                        "maximum": 154.5
+                      },
+                      "lat": {
+                        "type": "number",
+                        "minimum": -44.5,
+                        "maximum": -9
+                      }
+                    },
+                    "description": "The destination, for places within a short walk of it."
+                  },
+                  "at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "description": "When the trip starts (for which places are open). Defaults to now."
+                  },
+                  "minutes": {
+                    "type": "number",
+                    "minimum": 1,
+                    "maximum": 1440,
+                    "description": "How long the drive takes, so each place is checked for the time you pass it."
+                  },
+                  "food": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "description": "Eating preferences, used for this request only and never stored.",
+                    "properties": {
+                      "diets": {
+                        "type": "array",
+                        "maxItems": 5,
+                        "uniqueItems": true,
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "vegetarian",
+                            "vegan",
+                            "halal",
+                            "kosher",
+                            "gluten_free"
+                          ]
+                        }
+                      },
+                      "likes": {
+                        "type": "array",
+                        "maxItems": 17,
+                        "uniqueItems": true,
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "australian",
+                            "cafe",
+                            "bakery",
+                            "thai",
+                            "indian",
+                            "chinese",
+                            "japanese",
+                            "korean",
+                            "vietnamese",
+                            "italian",
+                            "pizza",
+                            "burgers",
+                            "mexican",
+                            "lebanese",
+                            "greek",
+                            "seafood",
+                            "healthy"
+                          ]
+                        }
+                      },
+                      "avoid": {
+                        "type": "array",
+                        "maxItems": 17,
+                        "uniqueItems": true,
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "australian",
+                            "cafe",
+                            "bakery",
+                            "thai",
+                            "indian",
+                            "chinese",
+                            "japanese",
+                            "korean",
+                            "vietnamese",
+                            "italian",
+                            "pizza",
+                            "burgers",
+                            "mexican",
+                            "lebanese",
+                            "greek",
+                            "seafood",
+                            "healthy"
+                          ]
+                        }
+                      },
+                      "maxPriceLevel": {
+                        "type": [
+                          "integer",
+                          "null"
+                        ],
+                        "minimum": 1,
+                        "maximum": 4
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
     "/api/v1/trips/plan": {
       "post": {
         "summary": "A trip briefing: every way to travel with its time and cost, delays on the way, fuel on the way, food, and parking at the destination",
@@ -1405,6 +1585,32 @@
                   "suggestFood": {
                     "type": "boolean",
                     "default": true
+                  },
+                  "via": {
+                    "type": "array",
+                    "minItems": 2,
+                    "maxItems": 80,
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "lng",
+                        "lat"
+                      ],
+                      "properties": {
+                        "lng": {
+                          "type": "number",
+                          "minimum": 112,
+                          "maximum": 154.5
+                        },
+                        "lat": {
+                          "type": "number",
+                          "minimum": -44.5,
+                          "maximum": -9
+                        }
+                      }
+                    },
+                    "description": "Points along the chosen driving route, start to end (at most 80)."
                   },
                   "opalCard": {
                     "type": "string",

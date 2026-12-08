@@ -28,6 +28,7 @@ import {
   type FuelStation,
   type FuelType,
   type JourneyLeg,
+  type LegMode,
   type LngLat,
   type OpalCard,
   type OpeningPeriod,
@@ -180,6 +181,8 @@ export interface TripData {
   /** Null when no places provider is connected; `foodGap` says why. */
   food: FoodPlace[] | null;
   foodGap: string;
+  /** The chosen driving route's shape, so food on the way follows the road. */
+  path?: LngLat[];
   curated: CuratedOption[];
 }
 
@@ -197,6 +200,25 @@ export interface TripDisruption {
   source: string;
 }
 
+/** One public transport journey the traveller could take, with its fare on their Opal card. A live planner gives several; a timetable network gives one. */
+export interface TransitOption {
+  departAt: number;
+  arriveAt: number;
+  totalMinutes: number;
+  legs: JourneyLeg[];
+  /** Line codes ridden, in order, e.g. ["T1", "M1"]. */
+  lines: string[];
+  /** The kinds of service ridden, in order, without repeats: train, metro, bus, light_rail, ferry, coach. */
+  modes: LegMode[];
+  fare: CostItem;
+  /** Late running and alerts on this journey, as the planner reports them. */
+  disruptions: TripDisruption[];
+  /** True when at least one leg's times come from real-time tracking. */
+  live: boolean;
+  /** True when trackwork touches this journey: a replacement bus leg, or an alert about trackwork on a line it rides. */
+  trackwork: boolean;
+}
+
 export interface TripMode {
   kind: TripModeKind;
   title: string;
@@ -210,6 +232,8 @@ export interface TripMode {
   basis: string;
   synthetic: boolean;
   parkAndRide?: { facilityId: string; name: string; availableSpaces: number | null; state: DataState };
+  /** For public transport: every journey the planner offered around the asked time, soonest first, each with its fare. */
+  options?: TransitOption[];
 }
 
 export interface FuelPick {
@@ -265,7 +289,7 @@ export interface TripBriefing {
   cheapest: TripModeKind | null;
   recommendation: string;
   disruptions: TripDisruption[];
-  fuel: { fuelType: FuelType; litres: number; picks: FuelPick[]; note: string } | null;
+  fuel: { fuelType: FuelType; litres: number; picks: FuelPick[]; note: string; /** The middle price per litre along the way, which the fuel costs use; null when none is known. */ centsPerLitre: number | null } | null;
   food: { onTheWay: FoodPick[]; nearDestination: FoodPick[]; preferencesUsed: boolean; note: string | null } | null;
   parking: { closest: ParkingPick | null; cheapest: ParkingPick | null; options: ParkingPick[]; note: string | null };
   notices: string[];
@@ -474,12 +498,37 @@ function pickFood(candidates: Array<{ place: FoodPlace; distanceMetres: number; 
     .map(({ rank: _rank, ...pick }) => pick);
 }
 
-/** Places a driver passes between a quarter and nine tenths of the way, open when they pass. */
-export function foodOnTheWay(from: LngLat, to: LngLat, places: FoodPlace[], preferences: FoodPreferences | null, departAt: number, driveMinutes: number): FoodPick[] {
-  const corridor = Math.min(2000, Math.max(800, (straightMetres(from, to) / 1000) * 40));
+/** Where a point sits against a path: metres off it, and how far along it (0 at the start, 1 at the end). */
+export function nearestOnPath(point: LngLat, path: LngLat[]): { metres: number; along: number } {
+  if (path.length < 2) return { metres: path.length ? straightMetres(point, path[0]!) : Infinity, along: 0 };
+  const lengths: number[] = [];
+  let total = 0;
+  for (let index = 1; index < path.length; index += 1) {
+    lengths.push(total);
+    total += straightMetres(path[index - 1]!, path[index]!);
+  }
+  let best = { metres: Infinity, along: 0 };
+  for (let index = 1; index < path.length; index += 1) {
+    const segment = distanceToSegment(point, path[index - 1]!, path[index]!);
+    if (segment.metres < best.metres) {
+      const length = straightMetres(path[index - 1]!, path[index]!);
+      best = { metres: segment.metres, along: total ? (lengths[index - 1]! + segment.along * length) / total : 0 };
+    }
+  }
+  return best;
+}
+
+/**
+ * Places a driver passes between a quarter and nine tenths of the way, open
+ * when they pass. With `path` (the route's geometry) the corridor follows
+ * the road; without it, the straight line.
+ */
+export function foodOnTheWay(from: LngLat, to: LngLat, places: FoodPlace[], preferences: FoodPreferences | null, departAt: number, driveMinutes: number, path?: LngLat[]): FoodPick[] {
+  const routed = path !== undefined && path.length >= 2;
+  const corridor = routed ? 400 : Math.min(2000, Math.max(800, (straightMetres(from, to) / 1000) * 40));
   const candidates = places.flatMap((place) => {
-    const { metres, along } = distanceToSegment(place.location, from, to);
-    if (metres > corridor || along < 0.25 || along > 0.9) return [];
+    const { metres, along } = routed ? nearestOnPath(place.location, path) : distanceToSegment(place.location, from, to);
+    if (metres > corridor || along < (routed ? 0.1 : 0.25) || along > 0.9) return [];
     const passAt = departAt + Math.round(along * driveMinutes) * 60_000;
     return [{ place, distanceMetres: metres, at: passAt, passAt }];
   });
@@ -561,6 +610,37 @@ interface Draft {
   basis: string;
   synthetic: boolean;
   parkAndRide?: TripMode['parkAndRide'];
+  options?: TransitOption[];
+}
+
+const TRACKWORK = /track ?work|buses? (?:will )?replac|rail replacement|replacement bus|no trains|trains (?:do not|don't|will not|won't) run/i;
+
+/** Whether trackwork touches a live journey: a replacement bus among its legs, or an alert that speaks of trackwork. */
+export function trackworkOn(journey: Pick<LiveTransitJourney, 'legs' | 'alerts'>): boolean {
+  return journey.legs.some((leg) => leg.mode === 'bus' && TRACKWORK.test(leg.label)) || journey.alerts.some((alert) => TRACKWORK.test(alert.title) || TRACKWORK.test(alert.detail ?? ''));
+}
+
+/** Up to `limit` live journeys around the asked time, soonest first, each with its legs, fare and disruptions. */
+export function transitOptions(journeys: LiveTransitJourney[], timeKind: 'depart' | 'arrive', at: number, card: OpalCard, limit = 6): TransitOption[] {
+  const fitting = journeys.filter((journey) => (timeKind === 'arrive' ? journey.arriveAt <= at + 60_000 : journey.departAt >= at - 2 * 60_000));
+  const sorted = timeKind === 'arrive' ? [...fitting].sort((a, b) => b.departAt - a.departAt || a.arriveAt - b.arriveAt) : [...fitting].sort((a, b) => a.departAt - b.departAt || a.arriveAt - b.arriveAt);
+  return sorted.slice(0, limit).map((journey) => {
+    const legs = liveLegs(journey, journey.departAt);
+    const modes: LegMode[] = [];
+    for (const item of legs) if (item.mode !== 'walk' && item.mode !== 'wait' && !modes.includes(item.mode)) modes.push(item.mode);
+    return {
+      departAt: journey.departAt,
+      arriveAt: journey.arriveAt,
+      totalMinutes: Math.max(1, Math.round((journey.arriveAt - journey.departAt) / 60_000)),
+      legs,
+      lines: journey.lines,
+      modes,
+      fare: fareItem(journey, card),
+      disruptions: liveDisruptions(journey),
+      live: journey.legs.some((item) => item.live),
+      trackwork: trackworkOn(journey),
+    };
+  });
 }
 
 /** The live journey that suits the request best: the earliest arrival, or the latest departure that arrives in time. */
@@ -657,7 +737,7 @@ export function planTrip(request: TripRequest, data: TripData): TripBriefing {
     else {
       drafts.push({
         kind: 'public_transport', available: true, reason: null, rides: [], roadFrom: null, roadTo: null, synthetic: false, fixed: true,
-        lines: journey.lines, extra: liveDisruptions(journey),
+        lines: journey.lines, extra: liveDisruptions(journey), options: transitOptions(transit.journeys, request.timeKind, request.at, request.opalCard ?? 'adult'),
         basis: journey.legs.some((item) => item.live) ? 'Transport for NSW Trip Planner, with real-time times where services are tracked.' : 'Transport for NSW Trip Planner timetable.',
         make: () => ({
           id: 'public_transport', title: journey.lines.join(' then ') || 'Public transport', kind: 'public_transport', legs: liveLegs(journey, journey.departAt), departAt: journey.departAt,
@@ -820,6 +900,7 @@ export function planTrip(request: TripRequest, data: TripData): TripBriefing {
       basis: draft.basis,
       synthetic: draft.synthetic,
       ...(draft.parkAndRide ? { parkAndRide: draft.parkAndRide } : {}),
+      ...(draft.options ? { options: draft.options } : {}),
     };
   });
 
@@ -853,7 +934,7 @@ export function planTrip(request: TripRequest, data: TripData): TripBriefing {
     if (!data.food) food = { onTheWay: [], nearDestination: [], preferencesUsed: preferences !== null, note: data.foodGap };
     else {
       const driveMinutes = driving?.journey?.legs.filter((item) => item.mode === 'drive').reduce((sum, item) => sum + item.durationMinutes, 0) ?? 0;
-      const onTheWay = driving?.journey ? foodOnTheWay(from.location, to.location, data.food, preferences, driving.journey.departAt, driveMinutes) : [];
+      const onTheWay = driving?.journey ? foodOnTheWay(from.location, to.location, data.food, preferences, driving.journey.departAt, driveMinutes, data.path) : [];
       const arrival = (transit ?? recommended)?.journey?.arriveAt ?? request.at;
       const nearDestination = foodNearDestination(to.location, data.food, preferences, arrival);
       const notes: string[] = [];
@@ -869,6 +950,7 @@ export function planTrip(request: TripRequest, data: TripData): TripBriefing {
         litres: vehicle.litres,
         picks: fuelRoute.picks,
         note: fuelRoute.picks.length ? 'Ranked by the cost of the fill plus the fuel for the detour. Detours are straight-line estimates.' : `No ${vehicle.fuelType} prices are known along this route.`,
+        centsPerLitre: fuelPrice,
       }
     : null;
 

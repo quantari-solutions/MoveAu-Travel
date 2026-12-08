@@ -43,6 +43,36 @@ While navigating, the map tilts and follows you, zooming out as you go faster. A
 
 If you leave the route, MoveAU waits for two readings in a row off it (allowing for GPS accuracy), then finds a new route from where you are, at most once every 12 seconds. Incidents ahead are refreshed every minute.
 
+### Every way to go, with its cost
+
+Above the routes, a strip shows **every way to make the trip** from the trip briefing: Drive, each public transport journey the TfNSW Trip Planner found (named by its lines, "T1", "M1 + 320"), Park&Ride, Walk and Cycle, each with its time and its cost. Driving shows the fuel for the route (the route's kilometres, your car's consumption from Profile and the current price nearby) plus "tolls?", because tolls are not known. Public transport shows the Opal fare for the card chosen in Profile (Adult, Child/Youth, Concession, Senior/Pensioner), from TfNSW's published fare tables. Walking and cycling are free. The cheapest and the fastest ways are tagged. A way that does not work for this trip says "Not an option".
+
+The **Transit** tab lists the journeys (soonest first, with Soonest, Quickest and Cheapest labels), each unfolding into its legs with walking times, and the Park&Ride journey when there is one. Public transport trips are not guided turn by turn.
+
+**Trackwork.** A journey whose alerts mention trackwork or replacement buses is marked **Trackwork**, and the other journeys that avoid it are marked **Avoids trackwork**: a train, a metro, a bus or a different line, each with its own fare, so the traveller chooses. Nothing is chosen for them. This depends on TfNSW publishing the alert on the journey; weekend trackwork normally is.
+
+### Something to eat
+
+With **Food on your trips** on in Profile, a driving route shows **three places to eat on the way** (within about 500 m of the road, between 10% and 90% of the way, matching the diets and cuisines in Profile, first choice first), and while you drive MoveAU says "Coming up in 2 km: Name, why" about 3 km before each, once, never over a turn or a camera warning. For public transport, Park&Ride, walking and cycling the three places are **near the destination** instead. Places come from OpenStreetMap (© OpenStreetMap contributors, ODbL): OpenStreetMap has no ratings or prices, so none are shown, and opening hours and diet tags are only as complete as mappers made them. The diet and cuisine preferences stay on the phone and travel only with the trip request; the server logs counts, never place names or positions.
+
+### Voice commands
+
+The **microphone button** on the map (and above the bottom bar while navigating) and the microphone in Ask MoveAU take a spoken request and act on it. Quick phrases are handled on the phone at once:
+
+| Say | MoveAU does |
+| --- | --- |
+| "Take me to Chatswood", "navigate to Parramatta by train" | Finds the place and opens Directions; while already driving, guidance starts straight away |
+| "Switch to walking", "go by train", "fastest route", "shortest route" | Changes the way or the route preference |
+| "Start", "stop navigation", "cancel the trip" | Starts or ends guidance |
+| "Repeat", "what's next" | Says the next turn again |
+| "How long", "when do I arrive" | Says the distance, minutes and arrival time left |
+| "Take the faster route", "keep this route" | Answers a faster-route offer |
+| "I'm hungry", "food on the way" | Says the next places to eat on the route, or the three at the destination |
+| "Fuel", "petrol" | Says the fuel price nearby and points to Nearby |
+| "Mute", "unmute" | Turns the spoken directions off or on |
+
+Anything else goes to Ask MoveAU, which answers aloud and acts on a trip or a food preference it understood ("I'm vegetarian now" updates Profile). Ask MoveAU understands with its built-in rules, or with Claude (Anthropic's `claude-opus-5-5`, the most capable current model, with server-side fallbacks) when the server has `ENABLE_AI_ASSISTANT`, `ENABLE_PAID_APIS`, a budget and `ANTHROPIC_API_KEY` set. Speech recognition and the spoken voice are the phone's own (en-AU); nothing is recorded or sent until the button is tapped, and the heard words go to MoveAU's server only, never to a third party from the phone. CarPlay and Android Auto are not built: in a car, use the phone's microphone or a Bluetooth microphone.
+
 ### Where the data comes from
 
 | What | Source | Notes |
@@ -54,6 +84,8 @@ If you leave the route, MoveAU waits for two readings in a row off it (allowing 
 | Suburbs and postcodes | The Australian Postcodes table (matthewproctor.com), a copy in the repository | 18,076 suburbs with positions; answers at once. |
 | Shortest route, closure avoidance | Valhalla's `shortest` costing option and `exclude_locations` | Sent by the server when the app asks for Shortest or lists closures to avoid. |
 | Map tiles | OpenFreeMap (`tiles.openfreemap.org`) | Free, no key. |
+| Every way with its cost | MoveAU's trip briefing: TfNSW Trip Planner journeys with Opal fares from TfNSW's fare tables, fuel from NSW FuelCheck prices and the car in Profile | Tolls are not known. Fares are estimates from the published tables, not what Opal charges on the day. |
+| Places to eat | OpenStreetMap through the Overpass API (`OVERPASS_URL`, default `overpass-api.de`), cached an hour per square kilometre | Free, ODbL, attribution shown. Public Overpass servers have fair-use limits; heavy use needs an own copy. No ratings or prices. |
 
 The router and Photon can be swapped on the server (`VALHALLA_URL`, `GEOCODER_URL`) without an app update.
 

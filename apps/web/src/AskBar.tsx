@@ -8,6 +8,9 @@ import { onBack, tap } from './native';
 import { foodToSend, opalCardToSend, type Settings } from './settings';
 import { TripView } from './TripView';
 import { useSpeech, useVoiceInput } from './voice';
+import { localCommand, sendCommand } from './commands';
+import { requestDirections } from './mapFocus';
+import { searchPlaces } from './places';
 
 const EXAMPLES = ['From Kellyville to Parramatta', 'Where can I park at Tallawong at 8am tomorrow?', 'Cheapest E10 near Castle Hill', 'Any traffic near Glenhaven?', "I'm vegetarian and I love Thai"];
 const MAX_LENGTH = 300;
@@ -143,6 +146,31 @@ export function AskBar({ settings, update, go }: { settings: Settings; update: (
     (guesses: string[], spoken: boolean) => {
       const heard = (guesses[0] ?? '').replace(/\s+/g, ' ').trim().slice(0, MAX_LENGTH);
       if (!heard) return;
+      // "Take me to Chatswood": said aloud, it starts directions on the map straight away.
+      const command = spoken ? localCommand(heard) : null;
+      if (command?.type === 'navigate-to') {
+        latest.current += 1;
+        speech.cancel();
+        setText(heard);
+        setOpen(false);
+        void searchPlaces(command.query, near)
+          .then((places) => {
+            const place = places[0];
+            if (!place) {
+              setOpen(true);
+              setError(`MoveAU doesn't know "${command.query}". Try the name of a suburb, a station or a street.`);
+              return;
+            }
+            if (settings.speakAnswers !== 'never') speech.speak(`Starting directions to ${place.name}${place.address ? `, ${place.address}` : ''}.`);
+            requestDirections(place);
+            sendCommand({ type: 'navigate', to: place, ...(command.travel ? { travel: command.travel } : {}) });
+          })
+          .catch((failure: Error) => {
+            setOpen(true);
+            setError(failure.message);
+          });
+        return;
+      }
       const offers = readingsToOffer(guesses, { soundAlikes: spoken });
       if (!understand(heard).sure && offers.length) {
         latest.current += 1;
@@ -160,7 +188,7 @@ export function AskBar({ settings, update, go }: { settings: Settings; update: (
       }
       void ask(heard, { spoken, offers });
     },
-    [ask, speech, settings.speakAnswers],
+    [ask, near, speech, settings.speakAnswers],
   );
 
   const voice = useVoiceInput((guesses) => consider(guesses, true));
