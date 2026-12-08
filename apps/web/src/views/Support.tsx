@@ -104,7 +104,7 @@ export function ReportCard({ settings, update }: { settings: Settings; update: (
         <span>Send a report by itself when the app hits an error</span>
       </label>
       <p className="faint">
-        Reports never include your location, saved places or food preferences. They include the app version, the phone's system (for example Android 16), recent server addresses without their details, and any note you write. Reports become issues on MoveAU's public GitHub page, so don't put personal details in the note.
+        Reports never include your location, saved places, food preferences or Opal card. They include the app version, the phone's system (for example Android 16), recent server addresses without their details, and any note you write. Reports become issues on MoveAU's public GitHub page, so don't put personal details in the note.
       </p>
     </Card>
   );

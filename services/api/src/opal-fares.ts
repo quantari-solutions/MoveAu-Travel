@@ -1,18 +1,20 @@
 import { straightMetres } from '@moveau/journey-planner';
-import type { LngLat } from '@moveau/shared-types';
+import { OPAL_CARD_LABELS, OPAL_CARDS, type LngLat, type OpalCard } from '@moveau/shared-types';
 
 /**
- * Adult Opal fares for a Trip Planner journey, worked out the way Opal
- * charges them.
+ * Opal fares for a Trip Planner journey, for an Adult, Child/Youth or
+ * Concession card, worked out the way Opal charges them.
  *
  * The Opal Travel app and transportnsw.info get fares from Transport for
  * NSW's own fare engine inside the Trip Planner. TfNSW stopped returning
  * those fares to the public Trip Planner API on 16 October 2023, so MoveAU
  * applies the fare rules TfNSW publishes instead:
  *
- * - Fare values: transportnsw.info "Adult Opal fares", read 8 December 2026.
- *   They are the fares in force since 14 July 2025 (IPART fact sheet
- *   "Opal fares from 14 July 2025").
+ * - Fare values: transportnsw.info "Adult Opal fares", "Child Opal fares" and
+ *   "Concession Opal fares", read 8 December 2026 (the last two with
+ *   TinyFish). They match the "Opal Fare Values 29 June 2026" sheet of
+ *   TfNSW's Opal Fares dataset. Child/Youth and Concession cards pay the same
+ *   fares, caps and airport fees.
  * - Distance: metro and train use the shortest track distance between the
  *   two stations, from TfNSW's "Opal Distance Tables" (Open Data Hub,
  *   CC BY 4.0; see opal-distances.ts). Bus, light rail and ferry use the straight line between tap
@@ -25,14 +27,16 @@ import type { LngLat } from '@moveau/shared-types';
  *   page on transportnsw.info prints its peak times, and the tap-on station
  *   decides (read with TinyFish on 8 December 2026).
  * - Transfers: the same mode within 60 minutes of the last tap off is one
- *   journey with one fare; switching modes within 60 minutes takes $2 off
- *   (transportnsw.info "Opal benefits").
- * - Caps: $19.30 a day Monday to Thursday, $9.65 Friday to Sunday and
- *   public holidays, $50 a week. The Opal day starts at 4am.
- * - Sydney Airport station access fee: $18.61 adult, outside the caps, with
- *   its own $37.75 weekly cap. Between Airport Link stations it is a flat
- *   fee instead: $12.74 to or from Green Square, $10.34 to or from Mascot,
- *   $5.20 between the Domestic and International stations. The 60-minute
+ *   journey with one fare; switching modes within 60 minutes takes $2 off,
+ *   $1 for Child/Youth and Concession (transportnsw.info "Opal benefits").
+ * - Caps: Adult $19.30 a day Monday to Thursday, $9.65 Friday to Sunday and
+ *   public holidays, $50 a week; Child/Youth and Concession $9.65, $4.80 and
+ *   $25. The Opal day starts at 4am.
+ * - Sydney Airport station access fee: $18.61 Adult, $16.64 Child/Youth and
+ *   Concession, outside the caps, with its own weekly cap ($37.75 and
+ *   $33.83). Between Airport Link stations it is a flat fee instead, the
+ *   same for every card: $12.74 to or from Green Square, $10.34 to or from
+ *   Mascot, $5.20 between the Domestic and International stations. The 60-minute
  *   transfer doesn't apply at the airport stations (transportnsw.info
  *   "Getting to and from Sydney Airport", read with TinyFish on 8 December
  *   2026).
@@ -44,6 +48,8 @@ import type { LngLat } from '@moveau/shared-types';
 
 export const OPAL_FARE_SOURCES = {
   fares: 'https://transportnsw.info/tickets-fares/fares/adult-opal-fares',
+  childFares: 'https://transportnsw.info/tickets-fares/fares/child-opal-fares',
+  concessionFares: 'https://transportnsw.info/tickets-fares/fares/concession-opal-fares',
   peak: 'https://transportnsw.info/tickets-fares/fares/opal-peak-off-peak-fares',
   rules: 'https://transportnsw.info/tickets-fares/fares/how-opal-fares-work',
   benefits: 'https://transportnsw.info/tickets-fares/fares/opal-benefits',
@@ -54,47 +60,97 @@ export const OPAL_FARE_SOURCES = {
 
 export const OPAL_FARES_CHECKED = '8 December 2026';
 
-interface Band {
+export interface Band {
   /** The band covers distances below this, in km. */
   belowKm: number;
   peak: number;
   offPeak: number;
 }
 
-/** Adult fares in cents, as printed on transportnsw.info. */
-const RAIL: Band[] = [
-  { belowKm: 10, peak: 433, offPeak: 303 },
-  { belowKm: 20, peak: 538, offPeak: 376 },
-  { belowKm: 35, peak: 620, offPeak: 434 },
-  { belowKm: 65, peak: 828, offPeak: 579 },
-  { belowKm: Infinity, peak: 1066, offPeak: 746 },
-];
-const BUS_AND_LIGHT_RAIL: Band[] = [
-  { belowKm: 3, peak: 330, offPeak: 231 },
-  { belowKm: 8, peak: 449, offPeak: 314 },
-  { belowKm: Infinity, peak: 577, offPeak: 403 },
-];
-/** Ferries have no off-peak fare. */
-const FERRY: Band[] = [
-  { belowKm: 9, peak: 735, offPeak: 735 },
-  { belowKm: Infinity, peak: 920, offPeak: 920 },
-];
-/** Newcastle's Stockton ferry, 0–3 km, is priced like a short bus trip. */
-const STOCKTON_FERRY: Band[] = [{ belowKm: Infinity, peak: 330, offPeak: 231 }];
+/** One card type's fares, caps and airport fees, in cents. */
+export interface OpalFareTable {
+  rail: Band[];
+  busAndLightRail: Band[];
+  /** Ferries have no off-peak fare. */
+  ferry: Band[];
+  /** Newcastle's Stockton ferry, 0–3 km, is priced like a short bus trip. */
+  stockton: Band[];
+  dailyCapWeekday: number;
+  dailyCapWeekend: number;
+  weeklyCap: number;
+  transferDiscount: number;
+  airportFee: number;
+  /** Flat station access fees between Airport Link stations. */
+  airportFeeGreenSquare: number;
+  airportFeeMascot: number;
+  airportFeeBetweenAirports: number;
+  airportFeeWeeklyCap: number;
+}
 
-export const OPAL_ADULT = {
+/** Adult fares, as printed on transportnsw.info. */
+const ADULT: OpalFareTable = {
+  rail: [
+    { belowKm: 10, peak: 433, offPeak: 303 },
+    { belowKm: 20, peak: 538, offPeak: 376 },
+    { belowKm: 35, peak: 620, offPeak: 434 },
+    { belowKm: 65, peak: 828, offPeak: 579 },
+    { belowKm: Infinity, peak: 1066, offPeak: 746 },
+  ],
+  busAndLightRail: [
+    { belowKm: 3, peak: 330, offPeak: 231 },
+    { belowKm: 8, peak: 449, offPeak: 314 },
+    { belowKm: Infinity, peak: 577, offPeak: 403 },
+  ],
+  ferry: [
+    { belowKm: 9, peak: 735, offPeak: 735 },
+    { belowKm: Infinity, peak: 920, offPeak: 920 },
+  ],
+  stockton: [{ belowKm: Infinity, peak: 330, offPeak: 231 }],
   dailyCapWeekday: 1930,
   dailyCapWeekend: 965,
   weeklyCap: 5000,
   transferDiscount: 200,
   airportFee: 1861,
-  /** Flat station access fees between Airport Link stations. */
   airportFeeGreenSquare: 1274,
   airportFeeMascot: 1034,
   airportFeeBetweenAirports: 520,
   airportFeeWeeklyCap: 3775,
-  transferMinutes: 60,
-} as const;
+};
+
+/** Child/Youth and Concession fares: one table for both, as printed on transportnsw.info. */
+const CHILD_AND_CONCESSION: OpalFareTable = {
+  rail: [
+    { belowKm: 10, peak: 216, offPeak: 151 },
+    { belowKm: 20, peak: 269, offPeak: 188 },
+    { belowKm: 35, peak: 310, offPeak: 217 },
+    { belowKm: 65, peak: 414, offPeak: 289 },
+    { belowKm: Infinity, peak: 533, offPeak: 373 },
+  ],
+  busAndLightRail: [
+    { belowKm: 3, peak: 165, offPeak: 115 },
+    { belowKm: 8, peak: 224, offPeak: 156 },
+    { belowKm: Infinity, peak: 288, offPeak: 201 },
+  ],
+  ferry: [
+    { belowKm: 9, peak: 367, offPeak: 367 },
+    { belowKm: Infinity, peak: 460, offPeak: 460 },
+  ],
+  stockton: [{ belowKm: Infinity, peak: 165, offPeak: 115 }],
+  dailyCapWeekday: 965,
+  dailyCapWeekend: 480,
+  weeklyCap: 2500,
+  transferDiscount: 100,
+  airportFee: 1664,
+  airportFeeGreenSquare: 1274,
+  airportFeeMascot: 1034,
+  airportFeeBetweenAirports: 520,
+  airportFeeWeeklyCap: 3383,
+};
+
+export const OPAL_FARE_TABLES: Record<OpalCard, OpalFareTable> = { adult: ADULT, child: CHILD_AND_CONCESSION, concession: CHILD_AND_CONCESSION };
+
+/** Same-mode trips within this many minutes of the last tap off are one journey; switching modes gets the transfer discount. */
+const TRANSFER_MINUTES = 60;
 
 /** NSW public holidays (nsw.gov.au, read 8 December 2026). The Bank Holiday is not one. */
 const PUBLIC_HOLIDAYS = new Set([
@@ -135,7 +191,7 @@ export interface RailDistances {
 }
 
 export interface FareEstimate {
-  /** Adult Opal fare in cents; min and max differ when MoveAU can't be sure of a band or of peak. Null when unknown. */
+  /** The Opal fare in cents; min and max differ when MoveAU can't be sure of a band or of peak. Null when unknown. */
   minCents: number | null;
   maxCents: number | null;
   explanation: string;
@@ -225,11 +281,11 @@ function morningStartFor(mode: FareMode, tapOn: FareStop): number | null {
 }
 
 /** The Opal day (from 4am) a moment falls in, and whether its cap is the lower Friday-to-Sunday one. */
-function capFor(epochMs: number): { cents: number; weekend: boolean | null } {
+function capFor(epochMs: number, table: OpalFareTable): { cents: number; weekend: boolean | null } {
   const at = sydney(epochMs - 4 * 3_600_000);
-  if (at.weekday > 4) return { cents: OPAL_ADULT.dailyCapWeekend, weekend: true };
-  if (at.date < HOLIDAYS_KNOWN_FROM || at.date > HOLIDAYS_KNOWN_TO) return { cents: OPAL_ADULT.dailyCapWeekday, weekend: null };
-  return PUBLIC_HOLIDAYS.has(at.date) ? { cents: OPAL_ADULT.dailyCapWeekend, weekend: true } : { cents: OPAL_ADULT.dailyCapWeekday, weekend: false };
+  if (at.weekday > 4) return { cents: table.dailyCapWeekend, weekend: true };
+  if (at.date < HOLIDAYS_KNOWN_FROM || at.date > HOLIDAYS_KNOWN_TO) return { cents: table.dailyCapWeekday, weekend: null };
+  return PUBLIC_HOLIDAYS.has(at.date) ? { cents: table.dailyCapWeekend, weekend: true } : { cents: table.dailyCapWeekday, weekend: false };
 }
 
 const bandIndex = (bands: Band[], distance: number) => Math.max(0, bands.findIndex((band) => distance < band.belowKm));
@@ -259,15 +315,16 @@ const isAirportStation = (station: AirportLinkStation | null) => station === 'do
 const isAirport = (stop: FareStop) => isAirportStation(airportLinkStation(stop));
 
 /** The Sydney Airport station access fee for a train trip from `a` to `b`, in cents. */
-export function airportFeeFor(a: FareStop, b: FareStop): number {
+export function airportFeeFor(a: FareStop, b: FareStop, card: OpalCard = 'adult'): number {
+  const table = OPAL_FARE_TABLES[card];
   const from = airportLinkStation(a);
   const to = airportLinkStation(b);
   if (!isAirportStation(from) && !isAirportStation(to)) return 0;
-  if (isAirportStation(from) && isAirportStation(to)) return from === to ? 0 : OPAL_ADULT.airportFeeBetweenAirports;
+  if (isAirportStation(from) && isAirportStation(to)) return from === to ? 0 : table.airportFeeBetweenAirports;
   const other = isAirportStation(from) ? to : from;
-  if (other === 'green_square') return OPAL_ADULT.airportFeeGreenSquare;
-  if (other === 'mascot') return OPAL_ADULT.airportFeeMascot;
-  return OPAL_ADULT.airportFee;
+  if (other === 'green_square') return table.airportFeeGreenSquare;
+  if (other === 'mascot') return table.airportFeeMascot;
+  return table.airportFee;
 }
 
 function metres(a: FareStop, b: FareStop): number | null {
@@ -281,7 +338,7 @@ function groupLegs(legs: FareLeg[]): Group[] {
     const mode = leg.mode!;
     const last = groups[groups.length - 1];
     const lastLeg = last?.legs[last.legs.length - 1];
-    const within = lastLeg ? leg.startAt - lastLeg.endAt <= OPAL_ADULT.transferMinutes * 60_000 : false;
+    const within = lastLeg ? leg.startAt - lastLeg.endAt <= TRANSFER_MINUTES * 60_000 : false;
     // The 60-minute transfer doesn't apply at the airport stations.
     const airportBreak = lastLeg ? isAirport(lastLeg.to) || isAirport(leg.from) : false;
     if (last && within && !airportBreak && last.mode === mode) last.legs.push(leg);
@@ -298,7 +355,8 @@ interface Priced {
   airportFee: number;
 }
 
-function priceGroup(group: Group, rail: RailDistances | null): Priced | { unknown: string } {
+function priceGroup(group: Group, rail: RailDistances | null, card: OpalCard): Priced | { unknown: string } {
+  const table = OPAL_FARE_TABLES[card];
   const first = group.legs[0]!;
   const last = group.legs[group.legs.length - 1]!;
   const peak = group.mode === 'ferry' && !first.stockton ? false : peakAt(first.startAt, morningStartFor(group.mode, first.from));
@@ -323,8 +381,8 @@ function priceGroup(group: Group, rail: RailDistances | null): Priced | { unknow
       if (low > high) low = high;
       how = path === null ? `about ${km(low)}–${km(high)} km` : `about ${km(path)} km along the line`;
     }
-    const { min, max } = fareRange(RAIL, low, high, peak);
-    const airportFee = airportFeeFor(first.from, last.to);
+    const { min, max } = fareRange(table.rail, low, high, peak);
+    const airportFee = airportFeeFor(first.from, last.to, card);
     return { min, max, line: `${MODE_WORD.rail} ${how}, ${when}: ${range(min, max)}`, airportFee };
   }
 
@@ -337,7 +395,7 @@ function priceGroup(group: Group, rail: RailDistances | null): Priced | { unknow
       longest = Math.max(longest, distance / 1000);
     }
   }
-  const bands = group.mode === 'ferry' ? (first.stockton ? STOCKTON_FERRY : FERRY) : BUS_AND_LIGHT_RAIL;
+  const bands = group.mode === 'ferry' ? (first.stockton ? table.stockton : table.ferry) : table.busAndLightRail;
   // Readers record where the vehicle is when you tap, so allow a little either side of a band's edge.
   const { min, max } = fareRange(bands, Math.max(0, longest - 0.2), longest + 0.2, peak);
   const word = first.stockton ? 'Stockton ferry' : MODE_WORD[group.mode];
@@ -345,10 +403,11 @@ function priceGroup(group: Group, rail: RailDistances | null): Priced | { unknow
 }
 
 /**
- * The adult Opal fare for a journey's legs, walking legs left out.
+ * The Opal fare for a journey's legs, walking legs left out, for one card type.
  * Null when the journey has no public transport.
  */
-export function estimateOpalFare(legs: FareLeg[], rail: RailDistances | null): FareEstimate | null {
+export function estimateOpalFare(legs: FareLeg[], rail: RailDistances | null, card: OpalCard = 'adult'): FareEstimate | null {
+  const table = OPAL_FARE_TABLES[card];
   if (!legs.length) return null;
   const notOpal = legs.find((leg) => leg.mode === null);
   if (notOpal) return { minCents: null, maxCents: null, explanation: notOpal.notOpal ?? 'Part of this trip is not on Opal, so its fare is unknown.' };
@@ -359,15 +418,15 @@ export function estimateOpalFare(legs: FareLeg[], rail: RailDistances | null): F
   let airport = 0;
   const lines: string[] = [];
   for (const group of groups) {
-    const priced = priceGroup(group, rail);
+    const priced = priceGroup(group, rail, card);
     if ('unknown' in priced) return { minCents: null, maxCents: null, explanation: priced.unknown };
     let partMin = priced.min;
     let partMax = priced.max;
     let line = priced.line;
     if (group.transfer) {
-      partMin = Math.max(0, partMin - OPAL_ADULT.transferDiscount);
-      partMax = Math.max(0, partMax - OPAL_ADULT.transferDiscount);
-      line += ` less the ${money(OPAL_ADULT.transferDiscount)} transfer discount`;
+      partMin = Math.max(0, partMin - table.transferDiscount);
+      partMax = Math.max(0, partMax - table.transferDiscount);
+      line += ` less the ${money(table.transferDiscount)} transfer discount`;
     }
     min += partMin;
     max += partMax;
@@ -375,7 +434,7 @@ export function estimateOpalFare(legs: FareLeg[], rail: RailDistances | null): F
     lines.push(line);
   }
 
-  const cap = capFor(legs[0]!.startAt);
+  const cap = capFor(legs[0]!.startAt, table);
   const notes: string[] = [];
   if (max > cap.cents) {
     notes.push(`capped at ${money(cap.cents)} a day`);
@@ -383,17 +442,23 @@ export function estimateOpalFare(legs: FareLeg[], rail: RailDistances | null): F
     min = Math.min(min, cap.cents);
   }
   if (airport) {
-    airport = Math.min(airport, OPAL_ADULT.airportFeeWeeklyCap);
+    airport = Math.min(airport, table.airportFeeWeeklyCap);
     notes.push(`plus the ${money(airport)} airport station access fee`);
     min += airport;
     max += airport;
   }
   if (cap.weekend === null) notes.push("MoveAU's public holiday list ends in 2027");
   const sure = min === max;
-  const explanation = [`Adult Opal ${sure ? 'fare' : 'fare range'} from TfNSW's published fares.`, `${lines.join('; ')}.`, notes.length ? `${notes.join('; ')}.` : '', 'Less if you have already travelled today.']
+  const explanation = [`${OPAL_CARD_LABELS[card]} Opal ${sure ? 'fare' : 'fare range'} from TfNSW's published fares.`, `${lines.join('; ')}.`, notes.length ? `${notes.join('; ')}.` : '', 'Less if you have already travelled today.']
     .filter(Boolean)
     .join(' ');
   return { minCents: min, maxCents: max, explanation: explanation.length > 300 ? `${explanation.slice(0, 297)}…` : explanation };
+}
+
+/** The fare for every Opal card type. Null when the journey has no public transport. */
+export function estimateOpalFares(legs: FareLeg[], rail: RailDistances | null): Record<OpalCard, FareEstimate> | null {
+  if (!legs.length) return null;
+  return Object.fromEntries(OPAL_CARDS.map((card) => [card, estimateOpalFare(legs, rail, card)!])) as Record<OpalCard, FareEstimate>;
 }
 
 /** Bus areas on Opal, as TfNSW names them: Sydney, the Blue Mountains, Central Coast, Hunter and Illawarra. MoveAU's own outline of them. */

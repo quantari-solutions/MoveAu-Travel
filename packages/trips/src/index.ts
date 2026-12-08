@@ -19,6 +19,7 @@ import { walkingMinutes } from '@moveau/parking';
 import {
   CUISINE_LABELS,
   DIET_LABELS,
+  OPAL_CARD_LABELS,
   type CostItem,
   type DataState,
   type FoodPlace,
@@ -28,6 +29,7 @@ import {
   type FuelType,
   type JourneyLeg,
   type LngLat,
+  type OpalCard,
   type OpeningPeriod,
   type ParkingAvailabilityState,
   type ParkingCategory,
@@ -69,6 +71,8 @@ export interface TripRequest {
   /** Null: suggest places without filtering. */
   food: FoodPreferences | null;
   suggestFood: boolean;
+  /** The Opal card to price public transport for. Adult when not given. */
+  opalCard?: OpalCard;
 }
 
 export interface ParkingRecordLike {
@@ -118,11 +122,11 @@ export interface LiveTransitJourney {
   /** Adult fare in cents, as the planner gives it; null when it gives none. */
   fareCents: number | null;
   /**
-   * The adult Opal fare MoveAU works out from TfNSW's published fares when the
-   * planner gives none: a range when the band or peak isn't certain, null
-   * amounts (with the reason) when part of the trip isn't on Opal.
+   * The Opal fare for each card type, which MoveAU works out from TfNSW's
+   * published fares: a range when the band or peak isn't certain, null amounts
+   * (with the reason) when part of the trip isn't on Opal.
    */
-  fareEstimate?: { minCents: number | null; maxCents: number | null; explanation: string } | null;
+  fareEstimates?: Record<OpalCard, { minCents: number | null; maxCents: number | null; explanation: string }> | null;
   /** Alerts the planner attaches to the legs of this journey. */
   alerts: LiveAlert[];
   /** Late-running services, as reported in real time. */
@@ -285,15 +289,16 @@ const cost = (kind: CostItem['kind'], label: string, cents: number | null, expla
   optional,
   explanation,
 });
-/** The adult fare for a live journey: TfNSW's own when it gives one, else MoveAU's from TfNSW's published fares. */
-function fareItem(journey: LiveTransitJourney): CostItem {
-  if (journey.fareCents !== null) return cost('fare', 'Opal fare (adult)', journey.fareCents, 'Adult Opal fare from Transport for NSW. Child, concession and daily caps differ.');
-  const estimate = journey.fareEstimate;
+/** The fare for a live journey on the traveller's Opal card: TfNSW's own adult fare when it gives one, else MoveAU's from TfNSW's published fares. */
+function fareItem(journey: LiveTransitJourney, card: OpalCard): CostItem {
+  const label = `Opal fare (${card === 'adult' ? 'adult' : OPAL_CARD_LABELS[card]})`;
+  if (card === 'adult' && journey.fareCents !== null) return cost('fare', label, journey.fareCents, 'Adult Opal fare from Transport for NSW. Less if you have already travelled today.');
+  const estimate = journey.fareEstimates?.[card];
   if (estimate && estimate.maxCents !== null && estimate.minCents !== null) {
-    const item = cost('fare', 'Opal fare (adult)', estimate.maxCents, estimate.explanation);
+    const item = cost('fare', label, estimate.maxCents, estimate.explanation);
     return estimate.minCents < estimate.maxCents ? { ...item, minCents: estimate.minCents } : item;
   }
-  return cost('fare', 'Opal fare (adult)', null, estimate?.explanation ?? 'Transport for NSW gave no fare for this trip.');
+  return cost('fare', label, null, estimate?.explanation ?? 'Transport for NSW gave no fare for this trip.');
 }
 const leg = (mode: JourneyLeg['mode'], label: string, minutes: number, distanceKm: number | null = null): JourneyLeg => ({ mode, label, durationMinutes: Math.max(1, Math.round(minutes)), distanceKm, state: 'ESTIMATED' });
 const dollars = (cents: number) => `$${(cents / 100).toFixed(2)}`;
@@ -657,7 +662,7 @@ export function planTrip(request: TripRequest, data: TripData): TripBriefing {
         make: () => ({
           id: 'public_transport', title: journey.lines.join(' then ') || 'Public transport', kind: 'public_transport', legs: liveLegs(journey, journey.departAt), departAt: journey.departAt,
           reliability: null, parking: null, disruptions: [],
-          costItems: [fareItem(journey)],
+          costItems: [fareItem(journey, request.opalCard ?? 'adult')],
         }),
       });
     }
@@ -680,7 +685,7 @@ export function planTrip(request: TripRequest, data: TripData): TripBriefing {
           costItems: [
             cost('fuel', 'Fuel', fuelPrice === null ? null : drivingFuelCents(site.drive.km, vehicle.consumption, fuelPrice), fuelPrice === null ? 'No fuel prices known nearby.' : `${site.drive.km} km at ${vehicle.consumption} L/100 km.`),
             cost('parking', 'Park&Ride', null, 'Transport Park&Ride is free for Opal customers at most sites when you tap on; check the signs. Not confirmed for this car park.'),
-            fareItem(site.journey),
+            fareItem(site.journey, request.opalCard ?? 'adult'),
           ],
         }),
       });

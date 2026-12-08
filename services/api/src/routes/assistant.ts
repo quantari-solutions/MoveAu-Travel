@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { parseRequest, runAssistant, type ApiCaller, type AssistantQuery } from '@moveau/assistant';
 import { budgetStatus, decidePaidRequest } from '@moveau/cost-engine';
 import { aiAssistantStatus, AI_ASSISTANT_DESCRIPTOR } from '@moveau/provider-adapters';
-import { FUEL_TYPES, type FoodPreferences, type FuelType, type LngLat } from '@moveau/shared-types';
+import { FUEL_TYPES, type FoodPreferences, type FuelType, type LngLat, type OpalCard } from '@moveau/shared-types';
 import type { Understander } from '../assistant-claude';
 import { modelSku } from '../assistant-models';
 import { ApiError, envelope, latSchema, lngSchema, type AppContext } from '../http';
@@ -48,6 +48,7 @@ interface Body {
   defaults?: { fuelType?: FuelType; litres?: number; consumption?: number };
   food?: Partial<FoodPreferences>;
   suggestFood?: boolean;
+  opalCard?: OpalCard;
 }
 
 export function assistantRoutes(app: FastifyInstance, context: AppContext, options: AssistantRouteOptions): void {
@@ -77,6 +78,7 @@ export function assistantRoutes(app: FastifyInstance, context: AppContext, optio
             },
             food: { ...tripBodySchema.properties.food, description: 'The traveller’s saved eating preferences, for food suggestions on trips. Never sent to Claude and never stored.' },
             suggestFood: { type: 'boolean' },
+            opalCard: { ...tripBodySchema.properties.opalCard, description: 'The traveller’s Opal card, for fares on trips. Never sent to Claude and never stored.' },
           },
         },
       },
@@ -126,6 +128,7 @@ export function assistantRoutes(app: FastifyInstance, context: AppContext, optio
         defaults: { fuelType: defaults.fuelType ?? 'U91', litres: defaults.litres ?? 50, consumption: defaults.consumption ?? 8 },
         food: request.body.food ? { diets: request.body.food.diets ?? [], likes: request.body.food.likes ?? [], avoid: request.body.food.avoid ?? [], maxPriceLevel: request.body.food.maxPriceLevel ?? null } : null,
         suggestFood: request.body.suggestFood ?? true,
+        opalCard: request.body.opalCard ?? 'adult',
         notices,
       });
       return envelope(context, answer);

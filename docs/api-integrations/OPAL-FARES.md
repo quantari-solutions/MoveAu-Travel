@@ -1,6 +1,6 @@
 # Opal fares
 
-MoveAU shows the adult Opal fare for every public transport and Park&Ride trip it plans in NSW.
+MoveAU shows the Opal fare for every public transport and Park&Ride trip it plans in NSW, for the card chosen in Profile > Opal card: Adult, Child/Youth or Concession.
 
 ## How the Opal app gets fares, and why MoveAU can't do the same
 
@@ -17,13 +17,14 @@ TfNSW publishes, for developers, everything its fare engine uses: the fare value
 | Metro and train, adult, peak / off-peak | 0–10 km $4.33 / $3.03; 10–20 km $5.38 / $3.76; 20–35 km $6.20 / $4.34; 35–65 km $8.28 / $5.79; 65+ km $10.66 / $7.46 | [transportnsw.info Adult Opal fares](https://transportnsw.info/tickets-fares/fares/adult-opal-fares) |
 | Bus and light rail, adult, peak / off-peak | 0–3 km $3.30 / $2.31; 3–8 km $4.49 / $3.14; 8+ km $5.77 / $4.03 | same page |
 | Ferry, adult (no off-peak fare) | 0–9 km $7.35; 9+ km $9.20; Newcastle Stockton ferry $3.30 ($2.31 off-peak) | same page |
+| Child/Youth and Concession (one table for both), peak / off-peak | Metro and train: 0–10 km $2.16 / $1.51; 10–20 km $2.69 / $1.88; 20–35 km $3.10 / $2.17; 35–65 km $4.14 / $2.89; 65+ km $5.33 / $3.73. Bus and light rail: 0–3 km $1.65 / $1.15; 3–8 km $2.24 / $1.56; 8+ km $2.88 / $2.01. Ferry: 0–9 km $3.67; 9+ km $4.60; Stockton ferry $1.65 ($1.15 off-peak) | [Child Opal fares](https://transportnsw.info/tickets-fares/fares/child-opal-fares) and [Concession Opal fares](https://transportnsw.info/tickets-fares/fares/concession-opal-fares) (read with TinyFish, 8 Dec 2026); the same as the "Opal Fare Values 29 June 2026" sheet |
 | When these fares started | 14 July 2025; no change since | IPART fact sheet "Opal fares from 14 July 2025", and the same figures on transportnsw.info today |
 | Distance: metro and train | The shortest track distance between the two stations | [How Opal fares work](https://transportnsw.info/tickets-fares/fares/how-opal-fares-work); the table is in TfNSW's [Opal Fares dataset](https://opendata.transport.nsw.gov.au/dataset/opal-fares) |
 | Distance: bus, light rail, ferry | The straight line between tap on and tap off | IPART determination 2025–2028; TfNSW Opal Fares business rules v1.5 |
 | Peak | Monday to Thursday, not public holidays: 6:30–10am and 3–7pm, for metro, train, bus and light rail. At stations only Intercity trains serve, the morning peak starts at 6am. The tap-on station decides. | [Opal peak and off-peak fares](https://transportnsw.info/tickets-fares/fares/opal-peak-off-peak-fares), and each station's page, for example [Cowan](https://transportnsw.info/stop?q=10101132) (read with TinyFish, 8 Dec 2026) |
-| Transfers | The same mode within 60 minutes of the last tap off is one journey with one fare. Switching modes within 60 minutes takes $2 off the adult fare. Metro, Sydney Trains and Intercity count as one mode. | [Opal benefits](https://transportnsw.info/tickets-fares/fares/opal-benefits) |
-| Caps | $19.30 a day Monday to Thursday; $9.65 Friday to Sunday and public holidays; $50 a week. The Opal day starts at 4am. | Adult Opal fares page; NSW Government release of 12 April 2026 |
-| Sydney Airport station access fee | $18.61 adult per trip to or from Domestic or International Airport station. Between Airport Link stations it is a flat fee instead: $12.74 between an airport station and Green Square, $10.34 between an airport station and Mascot, $5.20 between the Domestic and International stations (each plus the train fare). It is outside the caps, with a separate $37.75 weekly cap. The 60-minute transfer doesn't apply at the airport stations. | [Getting to and from Sydney Airport](https://transportnsw.info/travel-info/airport-travel/getting-to-from-sydney-airport) (read with TinyFish, 8 Dec 2026) |
+| Transfers | The same mode within 60 minutes of the last tap off is one journey with one fare. Switching modes within 60 minutes takes $2 off the adult fare, $1 off Child/Youth and Concession. Metro, Sydney Trains and Intercity count as one mode. | [Opal benefits](https://transportnsw.info/tickets-fares/fares/opal-benefits) |
+| Caps | Adult: $19.30 a day Monday to Thursday; $9.65 Friday to Sunday and public holidays; $50 a week. Child/Youth and Concession: $9.65, $4.80 and $25. The Opal day starts at 4am. | Adult Opal fares page; NSW Government release of 12 April 2026 |
+| Sydney Airport station access fee | $18.61 adult per trip to or from Domestic or International Airport station. Between Airport Link stations it is a flat fee instead: $12.74 between an airport station and Green Square, $10.34 between an airport station and Mascot, $5.20 between the Domestic and International stations (each plus the train fare). Child/Youth and Concession pay $16.64 instead of $18.61; the Airport Link flat fees are the same for every card. It is outside the caps, with a separate weekly cap: $37.75 Adult, $33.83 Child/Youth and Concession. The 60-minute transfer doesn't apply at the airport stations. | [Getting to and from Sydney Airport](https://transportnsw.info/travel-info/airport-travel/getting-to-from-sydney-airport) (read with TinyFish, 8 Dec 2026) |
 | Public holidays | NSW public holidays 2026 and 2027. The Bank Holiday is not one. | [nsw.gov.au](https://www.nsw.gov.au/about-nsw/public-holidays) |
 
 ## Track distances
@@ -56,7 +57,7 @@ So the line falls exactly where Sydney Trains ends: past Berowra, Emu Plains, Wa
   - a private ferry (OpalPay fares differ);
   - a bus outside the Opal area (Sydney, the Blue Mountains, Central Coast, the Hunter and the Illawarra);
   - a replacement bus.
-- **Adult only.** Child/Youth, concession and Senior fares are not shown yet.
+- **No Gold Senior/Pensioner fares yet.** Adult, Child/Youth and Concession are worked out. The card choice stays on the phone and is sent only with a trip or a question; the server neither stores nor logs it.
 - **One trip at a time.** The daily cap is applied to the trip on its own. Each explanation ends "Less if you have already travelled today."
 
 ## Checking it on Render
@@ -72,6 +73,7 @@ At start-up the server logs two lines. They carry counts, fixed words and field 
   - an Intercity train ("NSW Trains", line BMT) recognised by its operator.
 - `provider-check` with `check: "opal-fares"`, for the Central to Parramatta check trip:
   - how many journeys got an exact fare, a range or none (with the fixed reason);
+  - `childExact` and `childBelowAdult`: how many Child/Youth and Concession fares came out exact, and below the adult fare;
   - whether the planner's stations were found in the track table by station number or by name;
   - which operators, products and lines the planner named.
 

@@ -1,4 +1,4 @@
-import { CUISINE_LABELS, DIET_LABELS, type FoodPreferences, type FuelType, type LngLat, type ParkingFacility, type ParkingOccupancy, type TrafficIncident, type TrafficSegment } from '@moveau/shared-types';
+import { CUISINE_LABELS, DIET_LABELS, type FoodPreferences, type FuelType, type LngLat, type OpalCard, type ParkingFacility, type ParkingOccupancy, type TrafficIncident, type TrafficSegment } from '@moveau/shared-types';
 import type { TripBriefing, TripMode } from '@moveau/trips';
 import type { AssistantIntent, AssistantPriority, AssistantQuery, FoodStatement } from './parse';
 import { DEMO_HOME, resolvePlace, type Place } from './places';
@@ -31,6 +31,8 @@ export interface AssistantRun {
   food?: FoodPreferences | null;
   /** False when the traveller turned off food suggestions on trips. */
   suggestFood?: boolean;
+  /** The traveller's Opal card, from their device, for fares on trips. Adult when not given. */
+  opalCard?: OpalCard;
   notices?: string[];
 }
 
@@ -423,6 +425,7 @@ async function answerTrip(run: AssistantRun, from: Where, to: Where, food: FoodP
     vehicle: { fuelType: run.defaults.fuelType, litres: run.defaults.litres, consumption: run.defaults.consumption },
     ...(food ? { food } : {}),
     suggestFood: run.suggestFood ?? true,
+    ...(run.opalCard && run.opalCard !== 'adult' ? { opalCard: run.opalCard } : {}),
   });
   const body = response.body as { data?: TripBriefing; meta?: { notices?: string[] }; error?: { code?: string; message?: string } } | null;
   if (response.status >= 400 || !body?.data) return failed({ ok: false, status: response.status, code: body?.error?.code ?? 'ERROR', message: body?.error?.message ?? `Request failed (${response.status}).` });

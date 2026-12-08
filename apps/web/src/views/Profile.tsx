@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { CUISINES, CUISINE_LABELS, DIETS, DIET_LABELS, FUEL_TYPES, FUEL_TYPE_LABELS, type Cuisine, type Diet, type FuelType, type PriceLevel } from '@moveau/shared-types';
+import { CUISINES, CUISINE_LABELS, DIETS, DIET_LABELS, FUEL_TYPES, FUEL_TYPE_LABELS, OPAL_CARDS, OPAL_CARD_LABELS, type Cuisine, type Diet, type FuelType, type OpalCard, type PriceLevel } from '@moveau/shared-types';
 import { api, apiUrl } from '../api';
 import { Card, ErrorNote, Icon, Loading, ScreenTitle } from '../components';
 import { age } from '../format';
@@ -173,6 +173,32 @@ function Admin() {
           ))}
         </div>
       ) : null}
+    </Card>
+  );
+}
+
+/** Who pays Child/Youth and Concession fares, as transportnsw.info puts it (read 8 December 2026). */
+const OPAL_CARD_HINTS: Record<OpalCard, string> = {
+  adult: 'Adult fares. Choose Child/Youth or Concession if you travel on one of those cards.',
+  child: 'For children aged 4 to 15 and eligible school students aged 16 or older. Children aged 3 and under travel free.',
+  concession: 'For eligible tertiary students, Centrelink customers, and apprentices and trainees. Carry your proof of entitlement when you travel.',
+};
+
+/** Which Opal card public transport fares are worked out for. Kept on this device. */
+function OpalCardCard({ settings, update }: { settings: Settings; update: (patch: Partial<Settings>) => void }) {
+  return (
+    <Card title="Opal card">
+      <div className="segmented" role="group" aria-label="Opal card">
+        {OPAL_CARDS.map((card) => (
+          <button key={card} type="button" aria-pressed={settings.opalCard === card} onClick={() => update({ opalCard: card })}>
+            {OPAL_CARD_LABELS[card]}
+          </button>
+        ))}
+      </div>
+      <p className="muted" style={{ marginTop: 10 }}>{OPAL_CARD_HINTS[settings.opalCard] ?? OPAL_CARD_HINTS.adult}</p>
+      <p className="faint" style={{ marginTop: 6 }}>
+        Trip fares are worked out for this card. It stays on this phone and is sent only with a trip or a question; MoveAU doesn't store it. Gold Senior/Pensioner fares aren't worked out yet.
+      </p>
     </Card>
   );
 }
@@ -367,6 +393,7 @@ export function Profile({ settings, update }: { settings: Settings; update: (pat
             </p>
           </Card>
           <NavigationCard settings={settings} update={update} />
+          <OpalCardCard settings={settings} update={update} />
           <FoodCard settings={settings} update={update} />
           <Card title="Your car">
             <div className="form-grid">

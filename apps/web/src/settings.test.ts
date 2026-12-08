@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { foodToSend, NO_FOOD_PREFERENCES } from './settings';
+import { foodToSend, NO_FOOD_PREFERENCES, opalCardToSend } from './settings';
 
 describe('food preferences sent with a trip', () => {
   it('sends nothing when nothing is set', () => {
@@ -18,5 +18,15 @@ describe('food preferences sent with a trip', () => {
 
   it('never sends a first choice that is also avoided', () => {
     expect(foodToSend({ food: { ...NO_FOOD_PREFERENCES, avoid: ['indian'] }, favouriteCuisine: 'indian' })).toEqual({ ...NO_FOOD_PREFERENCES, avoid: ['indian'] });
+  });
+});
+
+describe('the Opal card sent with a trip', () => {
+  it('sends Child/Youth and Concession, and nothing for Adult or an unknown value', () => {
+    expect(opalCardToSend({ opalCard: 'child' })).toEqual({ opalCard: 'child' });
+    expect(opalCardToSend({ opalCard: 'concession' })).toEqual({ opalCard: 'concession' });
+    expect(opalCardToSend({ opalCard: 'adult' })).toEqual({});
+    // A value saved by a later version that this one doesn't know.
+    expect(opalCardToSend({ opalCard: 'senior' as never })).toEqual({});
   });
 });

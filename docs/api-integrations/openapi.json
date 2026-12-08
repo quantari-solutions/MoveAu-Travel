@@ -1405,6 +1405,16 @@
                   "suggestFood": {
                     "type": "boolean",
                     "default": true
+                  },
+                  "opalCard": {
+                    "type": "string",
+                    "enum": [
+                      "adult",
+                      "child",
+                      "concession"
+                    ],
+                    "default": "adult",
+                    "description": "The Opal card to price public transport fares for. Child/Youth and Concession pay the same fares. Used for this request only; never stored or logged."
                   }
                 }
               }
@@ -1933,6 +1943,16 @@
                   },
                   "suggestFood": {
                     "type": "boolean"
+                  },
+                  "opalCard": {
+                    "type": "string",
+                    "enum": [
+                      "adult",
+                      "child",
+                      "concession"
+                    ],
+                    "default": "adult",
+                    "description": "The traveller’s Opal card, for fares on trips. Never sent to Claude and never stored."
                   }
                 }
               }

@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { rideBetween, straightMetres } from '@moveau/journey-planner';
 import { DEMO_NETWORK, demoFoodPlaces, demoJourneyOptions } from '@moveau/provider-adapters';
-import { CUISINES, DIETS, FUEL_TYPES, type FoodPreferences, type FuelType, type LngLat } from '@moveau/shared-types';
+import { CUISINES, DIETS, FUEL_TYPES, OPAL_CARDS, type FoodPreferences, type FuelType, type LngLat, type OpalCard } from '@moveau/shared-types';
 import { planTrip, type CuratedOption, type TripRequest } from '@moveau/trips';
 import { ApiError, envelope, latSchema, lngSchema, type AppContext } from '../http';
 import { gatherLiveTrip, type LiveTripDeps } from '../live-trips';
@@ -50,6 +50,12 @@ export const tripBodySchema = {
       },
     },
     suggestFood: { type: 'boolean', default: true },
+    opalCard: {
+      type: 'string',
+      enum: [...OPAL_CARDS],
+      default: 'adult',
+      description: 'The Opal card to price public transport fares for. Child/Youth and Concession pay the same fares. Used for this request only; never stored or logged.',
+    },
   },
 } as const;
 
@@ -61,6 +67,7 @@ export interface TripBody {
   vehicle?: { fuelType?: FuelType; litres?: number; consumption?: number };
   food?: Partial<FoodPreferences>;
   suggestFood?: boolean;
+  opalCard?: OpalCard;
 }
 
 const ROUSE_HILL = { lng: 150.9244, lat: -33.6913 };
@@ -144,6 +151,7 @@ export function tripRoutes(app: FastifyInstance, context: AppContext, deps: { li
         vehicle,
         food,
         suggestFood: body.suggestFood ?? true,
+        opalCard: body.opalCard ?? 'adult',
       };
       const briefing = planTrip(tripRequest, {
         now,

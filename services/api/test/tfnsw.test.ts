@@ -311,6 +311,17 @@ describe('live trips and place search on the server', () => {
     expect(data.modes.find((mode) => mode.kind === 'drive')!.available).toBe(true);
   });
 
+  it('prices the fare for the Opal card the traveller chose, never the adult fare in its place', async () => {
+    const response = await app.inject({ method: 'POST', url: '/api/v1/trips/plan', payload: { from: CASTLE_HILL, to: CHATSWOOD, opalCard: 'child' } });
+    expect(response.statusCode).toBe(200);
+    const transit = (response.json().data as Awaited<ReturnType<typeof plan>>).modes.find((mode) => mode.kind === 'public_transport')!;
+    // TfNSW's fare here is the adult one, and this test trip's stops have no locations, so the Child/Youth fare is unknown, with the reason.
+    const fare = transit.journey!.costItems.find((item) => item.label.startsWith('Opal fare'))!;
+    expect(fare).toMatchObject({ label: 'Opal fare (Child/Youth)', amountCents: null, certainty: 'UNKNOWN', explanation: "MoveAU couldn't work out how far the train goes." });
+    const wrong = await app.inject({ method: 'POST', url: '/api/v1/trips/plan', payload: { from: CASTLE_HILL, to: CHATSWOOD, opalCard: 'senior' } });
+    expect(wrong.statusCode).toBe(400);
+  });
+
   it('says why when the key is not subscribed to the Trip Planner', async () => {
     tripStatus = 403;
     const data = await plan();
@@ -450,15 +461,20 @@ describe('Opal fares when the planner gives none', () => {
     const rail = { km: (a: { ids: string[] }, b: { ids: string[] }) => (a.ids.includes('200060') && b.ids.includes('215020') ? 23.23 : null), has: () => true };
     const [journey] = journeysFromTrip(body, { rail }).journeys;
     expect(journey!.fareCents).toBeNull();
-    expect(journey!.fareEstimate).toMatchObject({ minCents: 620, maxCents: 620, explanation: expect.stringMatching(/track distance table, peak: \$6\.20/) });
+    expect(journey!.fareEstimates?.adult).toMatchObject({ minCents: 620, maxCents: 620, explanation: expect.stringMatching(/^Adult Opal fare.*track distance table, peak: \$6\.20/) });
+    // Child/Youth and Concession: the same band at their own fare.
+    expect(journey!.fareEstimates?.child).toMatchObject({ minCents: 310, maxCents: 310, explanation: expect.stringMatching(/^Child\/Youth Opal fare.*peak: \$3\.10/) });
+    expect(journey!.fareEstimates?.concession).toMatchObject({ minCents: 310, maxCents: 310, explanation: expect.stringMatching(/^Concession Opal fare/) });
     // Without the table: from the line the train follows.
-    expect(journeysFromTrip(body).journeys[0]!.fareEstimate).toMatchObject({ minCents: 620, maxCents: 620, explanation: expect.stringMatching(/along the line/) });
+    expect(journeysFromTrip(body).journeys[0]!.fareEstimates?.adult).toMatchObject({ minCents: 620, maxCents: 620, explanation: expect.stringMatching(/along the line/) });
   });
 
   it('keeps Transport for NSW’s own fare when it gives one', () => {
     const [journey] = journeysFromTrip(TRIP).journeys;
     expect(journey!.fareCents).toBe(476);
-    expect(journey!.fareEstimate).toBeNull();
+    // TfNSW's fare is the adult one; MoveAU still answers for every card (here unknown: the stops have no locations).
+    expect(Object.keys(journey!.fareEstimates ?? {})).toEqual(['adult', 'child', 'concession']);
+    expect(journey!.fareEstimates?.child).toMatchObject({ maxCents: null, explanation: "MoveAU couldn't work out how far the train goes." });
   });
 });
 

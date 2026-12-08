@@ -348,6 +348,15 @@ export interface JourneyLeg {
 }
 
 // ---------------------------------------------------------------------------
+// Public transport fares
+// ---------------------------------------------------------------------------
+
+/** The Opal card a traveller pays with. Child/Youth and Concession cards pay the same fares. */
+export const OPAL_CARDS = ['adult', 'child', 'concession'] as const;
+export type OpalCard = (typeof OPAL_CARDS)[number];
+export const OPAL_CARD_LABELS: Record<OpalCard, string> = { adult: 'Adult', child: 'Child/Youth', concession: 'Concession' };
+
+// ---------------------------------------------------------------------------
 // Food on the way
 // ---------------------------------------------------------------------------
 

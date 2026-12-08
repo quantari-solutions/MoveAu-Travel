@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Cuisine, FoodPreferences, FuelType, TransportMode } from '@moveau/shared-types';
+import { OPAL_CARDS, type Cuisine, type FoodPreferences, type FuelType, type OpalCard, type TransportMode } from '@moveau/shared-types';
 import { setStatusBar } from './native';
 import { onRefresh, trackRefresh } from './refresh';
 
@@ -28,13 +28,21 @@ export interface Settings {
   mapStyle: 'light' | 'dark';
   /** Which kinds of transport the map's Transport layer shows. */
   transitModes: TransportMode[];
+  /** The Opal card public transport fares are worked out for. Kept on this device; sent only with a trip. */
+  opalCard: OpalCard;
 }
 
 export const NO_FOOD_PREFERENCES: FoodPreferences = { diets: [], likes: [], avoid: [], maxPriceLevel: null };
 const DEFAULTS: Settings = {
   theme: 'dark', fuelType: 'U91', consumption: 8, litres: 50, speakAnswers: 'voice', voice: null, food: NO_FOOD_PREFERENCES, favouriteCuisine: null, suggestFood: true, autoReports: true, navVoice: true, mapStyle: 'light',
   transitModes: ['train', 'metro', 'bus', 'ferry', 'light_rail', 'coach', 'replacement_bus'],
+  opalCard: 'adult',
 };
+
+/** The Opal card to send with a trip or a question: nothing for Adult, which the server assumes. */
+export function opalCardToSend(settings: Pick<Settings, 'opalCard'>): { opalCard?: OpalCard } {
+  return (OPAL_CARDS as readonly string[]).includes(settings.opalCard) && settings.opalCard !== 'adult' ? { opalCard: settings.opalCard } : {};
+}
 
 /**
  * The preferences to send with a trip, or null when none are set (the server then suggests without filtering).

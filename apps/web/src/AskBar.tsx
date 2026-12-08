@@ -5,7 +5,7 @@ import { DemoTag, Icon, Notices } from './components';
 import { openTrip, showOnMap } from './mapFocus';
 import { currentPosition, LocationError } from './location';
 import { onBack, tap } from './native';
-import { foodToSend, type Settings } from './settings';
+import { foodToSend, opalCardToSend, type Settings } from './settings';
 import { TripView } from './TripView';
 import { useSpeech, useVoiceInput } from './voice';
 
@@ -110,6 +110,7 @@ export function AskBar({ settings, update, go }: { settings: Settings; update: (
           defaults: { fuelType: settings.fuelType, litres: settings.litres, consumption: settings.consumption },
           ...(food ? { food } : {}),
           suggestFood: settings.suggestFood,
+          ...opalCardToSend(settings),
         });
         if (ticket !== latest.current) return;
         setResult(answer);

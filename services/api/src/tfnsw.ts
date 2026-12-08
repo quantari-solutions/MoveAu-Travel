@@ -1,7 +1,7 @@
 import type { LngLat } from '@moveau/shared-types';
 import type { LiveAlert, LiveLeg, LiveTransitJourney } from '@moveau/trips';
 import { straightMetres } from '@moveau/journey-planner';
-import { estimateOpalFare, opalModeOf, type FareLeg, type FareStop, type RailDistances } from './opal-fares';
+import { estimateOpalFares, opalModeOf, type FareLeg, type FareStop, type RailDistances } from './opal-fares';
 import type { Place } from './routing';
 
 /**
@@ -358,7 +358,7 @@ export function journeysFromTrip(body: unknown, options: TripParseOptions = {}):
       legs,
       lines: [...new Set(legs.flatMap((leg) => (leg.line ? [leg.line] : [])))],
       fareCents,
-      fareEstimate: fareCents === null ? estimateOpalFare(fareLegs, options.rail ?? null) : null,
+      fareEstimates: estimateOpalFares(fareLegs, options.rail ?? null),
       alerts: [...alerts.values()].slice(0, 8),
       delays,
     });

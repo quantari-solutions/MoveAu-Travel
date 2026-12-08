@@ -250,6 +250,18 @@ describe('answers come only from MoveAU data', () => {
     expect(api.paths).toEqual(['/trips/plan']);
   });
 
+  it('plans the trip with the traveller’s Opal card, and leaves it out for Adult', async () => {
+    const bodies: unknown[] = [];
+    const call: ApiCaller = async (_method, _path, body) => {
+      bodies.push(body);
+      return { status: 503, body: { error: { code: 'UNAVAILABLE', message: 'Down.' } } };
+    };
+    await run('fastest way to Martin Place', call, { near: { lng: 151.0, lat: -33.73 }, opalCard: 'concession' });
+    await run('fastest way to Martin Place', call, { near: { lng: 151.0, lat: -33.73 }, opalCard: 'adult' });
+    expect(bodies[0]).toMatchObject({ opalCard: 'concession' });
+    expect(bodies[1]).not.toHaveProperty('opalCard');
+  });
+
   it('answers an unknown place honestly', async () => {
     const answer = await run('parking in Bondi', fakeApi({}).call, { dataMode: 'demo' });
     expect(answer.status).toBe('UNKNOWN_PLACE');

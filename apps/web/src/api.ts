@@ -30,6 +30,8 @@ export interface TripPlanBody {
   vehicle?: { fuelType?: FuelType; litres?: number; consumption?: number };
   food?: import('@moveau/shared-types').FoodPreferences;
   suggestFood?: boolean;
+  /** Which Opal card to price fares for; Adult when left out. */
+  opalCard?: import('@moveau/shared-types').OpalCard;
 }
 export type { CongestionLevel, CostItem, DataState, FuelType, ParkingFacility, ParkingOccupancy, ServiceAlert, TrafficIncident, TrafficSegment, VehiclePosition };
 
@@ -293,7 +295,7 @@ export const api = {
   projections: () => request<Projection[]>('/costs/projections'),
   /** Ask MoveAU. `near` is sent only when the traveller chose to share their location. */
   planTrip: (body: TripPlanBody) => request<TripBriefing>('/trips/plan', { method: 'POST', body: JSON.stringify(body) }),
-  assistant: (body: { text: string; near?: { lng: number; lat: number }; defaults?: { fuelType: FuelType; litres: number; consumption: number }; food?: import('@moveau/shared-types').FoodPreferences; suggestFood?: boolean }) =>
+  assistant: (body: { text: string; near?: { lng: number; lat: number }; defaults?: { fuelType: FuelType; litres: number; consumption: number }; food?: import('@moveau/shared-types').FoodPreferences; suggestFood?: boolean; opalCard?: import('@moveau/shared-types').OpalCard }) =>
     request<AssistantAnswer>('/assistant/query', { method: 'POST', body: JSON.stringify(body) }),
   /** Routes from A to B with turn-by-turn steps and the live incidents on the way. */
   directions: (body: { from: { lng: number; lat: number }; to: { lng: number; lat: number }; mode: TravelMode; alternatives?: boolean }) =>

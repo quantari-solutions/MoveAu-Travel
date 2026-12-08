@@ -7,7 +7,7 @@ import { useTripFocus } from '../mapFocus';
 import { currentPosition, getLocation, LocationError, useLocation } from '../location';
 import { tap } from '../native';
 import { onRefresh, trackRefresh } from '../refresh';
-import { foodToSend, type Settings } from '../settings';
+import { foodToSend, opalCardToSend, type Settings } from '../settings';
 import { useApi } from '../settings';
 import { TripView } from '../TripView';
 
@@ -375,6 +375,7 @@ function PlanTrip({ settings }: { settings: Settings }) {
           vehicle: { fuelType: settings.fuelType, litres: settings.litres, consumption: settings.consumption },
           ...(food ? { food } : {}),
           suggestFood: settings.suggestFood,
+          ...opalCardToSend(settings),
         });
         if (ticket === latest.current) setBriefing(response.data);
       } catch (failure) {

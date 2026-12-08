@@ -59,7 +59,7 @@ export async function checkProviders(deps: ProviderCheckDeps): Promise<void> {
       const body = await tfnsw.get('/v1/tp/trip', tripParams(CENTRAL, PARRAMATTA, deps.now() + 10 * 60_000, 'depart'));
       const rail = (await deps.rail?.()) ?? null;
       const { journeys, skipped } = journeysFromTrip(body, { rail });
-      deps.log({ event: 'provider-check', check: 'opal-fares', ok: journeys.some((journey) => journey.fareCents !== null || journey.fareEstimate?.maxCents != null), ...opalFareCheck(body, journeys, rail) });
+      deps.log({ event: 'provider-check', check: 'opal-fares', ok: journeys.some((journey) => journey.fareCents !== null || journey.fareEstimates?.adult.maxCents != null), ...opalFareCheck(body, journeys, rail) });
       // Where fares are in the answer, by field names and types only.
       const first = (body as { journeys?: Array<Record<string, unknown>> } | null)?.journeys?.[0];
       const firstTicket = (first?.fare as { tickets?: Array<Record<string, unknown>> } | undefined)?.tickets?.[0];
@@ -113,7 +113,8 @@ export async function checkProviders(deps: ProviderCheckDeps): Promise<void> {
  */
 export function opalFareCheck(body: unknown, journeys: ReturnType<typeof journeysFromTrip>['journeys'], rail: RailDistances | null): Record<string, unknown> {
   const count = (values: string[]) => Object.fromEntries([...values.reduce((map, value) => map.set(value, (map.get(value) ?? 0) + 1), new Map<string, number>())].slice(0, 12));
-  const estimates = journeys.map((journey) => journey.fareEstimate ?? null);
+  const estimates = journeys.map((journey) => journey.fareEstimates?.adult ?? null);
+  const reduced = journeys.map((journey) => journey.fareEstimates?.child ?? null);
   type RawLeg = { origin?: Record<string, unknown>; destination?: Record<string, unknown>; coords?: unknown; transportation?: { disassembledName?: unknown; product?: Record<string, unknown>; operator?: Record<string, unknown> } };
   const legs = ((body as { journeys?: Array<{ legs?: RawLeg[] }> } | null)?.journeys ?? []).flatMap((journey) => journey.legs ?? []);
   const rides = legs.filter((leg) => typeof leg.transportation?.product?.class === 'number' && ![99, 100, 107].includes(leg.transportation.product.class as number));
@@ -127,6 +128,9 @@ export function opalFareCheck(body: unknown, journeys: ReturnType<typeof journey
     fromPlanner: journeys.filter((journey) => journey.fareCents !== null).length,
     exact: estimates.filter((estimate) => estimate?.maxCents != null && estimate.minCents === estimate.maxCents).length,
     ranges: estimates.filter((estimate) => estimate?.maxCents != null && estimate.minCents !== estimate.maxCents).length,
+    // Child/Youth and Concession fares (one table): how many came out exact, and whether each is below the adult fare.
+    childExact: reduced.filter((estimate) => estimate?.maxCents != null && estimate.minCents === estimate.maxCents).length,
+    childBelowAdult: reduced.filter((estimate, index) => estimate?.maxCents != null && estimates[index]?.maxCents != null && estimate.maxCents < estimates[index]!.maxCents!).length,
     // Unknown fares carry a fixed sentence (no places or prices).
     unknown: count(estimates.filter((estimate) => estimate && estimate.maxCents == null).map((estimate) => estimate!.explanation.slice(0, 120))),
     railStops: {
