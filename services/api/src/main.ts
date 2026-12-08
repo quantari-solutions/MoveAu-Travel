@@ -43,7 +43,7 @@ if (config.PROVIDER_CHECK_AT_START && config.DATA_MODE !== 'demo') {
   // The vehicle feeds the worker just read: which route codes arrive, so the app's line names can be checked.
   if (worker) {
     void store
-      .vehicles({ bbox: null })
+      .vehicles({ bbox: null, limit: 20_000 })
       .then((vehicles) => app.log.info({ event: 'provider-check', ...summariseVehicles(vehicles) }))
       .catch((error: unknown) => app.log.warn({ event: 'provider-check', check: 'vehicle-fields', error: error instanceof Error ? error.name : 'Error' }));
   }

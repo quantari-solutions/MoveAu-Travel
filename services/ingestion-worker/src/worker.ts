@@ -40,6 +40,14 @@ const FEEDS: Record<string, Partial<Record<JobCapability, FeedSettings>>> = {
   'tfnsw-vehicle-positions': {
     transport: { group: 'tfnsw', priority: 1, desiredIntervalSeconds: 15, minIntervalSeconds: 10, maxIntervalSeconds: 120, activeHoursPerDay: 20, requestsPerPoll: 2 },
   },
+  // Buses, ferries and light rail: 7 feeds every 30 s is about 16,800 requests over a 20-hour day.
+  'tfnsw-vehicle-positions-sydney': {
+    transport: { group: 'tfnsw', priority: 2, desiredIntervalSeconds: 30, minIntervalSeconds: 20, maxIntervalSeconds: 300, activeHoursPerDay: 20, requestsPerPoll: 7 },
+  },
+  // NSW TrainLink and 13 regional bus feeds: 14 feeds every 3 min is about 5,600 requests over 20 hours.
+  'tfnsw-vehicle-positions-regional': {
+    transport: { group: 'tfnsw', priority: 3, desiredIntervalSeconds: 180, minIntervalSeconds: 60, maxIntervalSeconds: 1800, activeHoursPerDay: 20, requestsPerPoll: 14 },
+  },
   'nsw-fuelcheck': {
     fuel: { group: 'fuelcheck', priority: 2, desiredIntervalSeconds: 1800, minIntervalSeconds: 900, maxIntervalSeconds: 7200, activeHoursPerDay: 24 },
   },
@@ -53,6 +61,8 @@ export const USAGE_SKU: Record<string, string> = {
   'tfnsw-carpark': 'tfnsw-open-data',
   'tfnsw-hazards': 'tfnsw-open-data',
   'tfnsw-vehicle-positions': 'tfnsw-open-data',
+  'tfnsw-vehicle-positions-sydney': 'tfnsw-open-data',
+  'tfnsw-vehicle-positions-regional': 'tfnsw-open-data',
   'nsw-fuelcheck': 'nsw-fuelcheck-free',
   'melbourne-parking-sensors': 'melbourne-parking-sensors',
 };

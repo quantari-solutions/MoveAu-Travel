@@ -277,7 +277,13 @@ export const api = {
   incidents: (bbox?: string) => request<TrafficIncident[]>(`/traffic/incidents${bbox ? `?bbox=${bbox}` : ''}`),
   flow: (bbox?: string) =>
     request<{ segments: TrafficSegment[]; legend: Record<CongestionLevel, { colour: string; dash: number[]; symbol: string; label: string }> }>(`/traffic/flow${bbox ? `?bbox=${bbox}` : ''}`),
-  vehicles: (bbox?: string) => request<VehiclePosition[]>(`/transport/vehicles${bbox ? `?bbox=${bbox}` : ''}`),
+  vehicles: (bbox?: string, modes?: string[]) => {
+    const query = new URLSearchParams();
+    if (bbox) query.set('bbox', bbox);
+    if (modes?.length) query.set('modes', modes.join(','));
+    const text = query.toString();
+    return request<VehiclePosition[]>(`/transport/vehicles${text ? `?${text}` : ''}`);
+  },
   stops: (lng: number, lat: number, radius = 20000) => request<Array<TransportStop & { distanceMetres: number }>>(`/transport/stops?lng=${lng}&lat=${lat}&radius=${radius}`),
   alerts: () => request<ServiceAlert[]>('/transport/alerts'),
   demoCommute: (sortBy?: string) => request<{ journeys: Journey[]; excluded: Array<{ id: string; reason: string }>; notes: string[] }>(`/journeys/demo-commute${sortBy ? `?sortBy=${sortBy}` : ''}`),

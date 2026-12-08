@@ -14,7 +14,7 @@ import { onBack, tap } from '../native';
 import { onRefresh } from '../refresh';
 import type { Settings } from '../settings';
 import { useApi } from '../settings';
-import { vehicleKey } from '../transitLines';
+import { MAP_MODES, modeColour, vehicleKey } from '../transitLines';
 import { Directions } from './Directions';
 import { FacilitySheet, FuelSheet, IncidentSheet, MeSheet, SegmentSheet, VehicleSheet } from './Sheets';
 
@@ -137,7 +137,7 @@ class StyleSwitcher {
   }
 }
 
-export function LiveMap({ settings, theme, savedToggle, isSaved }: { settings: Settings; theme: 'dark' | 'light'; savedToggle: (item: { id: string; kind: 'car_park' | 'fuel_station'; name: string; location?: { lng: number; lat: number } }) => void; isSaved: (id: string) => boolean }) {
+export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved }: { settings: Settings; onSettings: (patch: Partial<Settings>) => void; theme: 'dark' | 'light'; savedToggle: (item: { id: string; kind: 'car_park' | 'fuel_station'; name: string; location?: { lng: number; lat: number } }) => void; isSaved: (id: string) => boolean }) {
   const container = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const styles = useRef<StyleSwitcher | null>(null);
@@ -173,7 +173,20 @@ export function LiveMap({ settings, theme, savedToggle, isSaved }: { settings: S
   );
   const incidents = useApi(() => (layers.traffic && area ? api.incidents(area.bbox) : Promise.resolve(null)), [layers.traffic, area?.key], 60_000);
   const flow = useApi(() => (layers.traffic && area ? api.flow(area.bbox) : Promise.resolve(null)), [layers.traffic, area?.key], 60_000);
-  const vehicles = useApi(() => (layers.transport && area ? api.vehicles(area.bbox) : Promise.resolve(null)), [layers.transport, area?.key], 15_000);
+  // Replacement buses go with coaches in the filter.
+  const shownModes = settings.transitModes.includes('coach') ? [...new Set([...settings.transitModes, 'replacement_bus' as const])] : settings.transitModes.filter((mode) => mode !== 'replacement_bus');
+  const modesKey = [...shownModes].sort().join(',');
+  const vehicles = useApi(
+    () => (layers.transport && area && shownModes.length ? api.vehicles(area.bbox, shownModes.length >= MAP_MODES.length + 1 ? undefined : shownModes) : Promise.resolve(null)),
+    [layers.transport, area?.key, modesKey],
+    15_000,
+  );
+  const toggleMode = (mode: (typeof MAP_MODES)[number]['mode']) => {
+    tap();
+    const on = settings.transitModes.includes(mode);
+    onSettings({ transitModes: on ? settings.transitModes.filter((entry) => entry !== mode) : [...settings.transitModes, mode] });
+  };
+  const vehicleNote = vehicles.data?.meta.notices.find((notice) => notice.startsWith('Showing the nearest')) ?? null;
 
   // Create the map once.
   useEffect(() => {
@@ -396,7 +409,7 @@ export function LiveMap({ settings, theme, savedToggle, isSaved }: { settings: S
     });
     ensure('vehicles', {
       type: 'FeatureCollection',
-      features: (vehicles.data?.data ?? []).map((vehicle, index) => ({ type: 'Feature', properties: { key: vehicleKey(vehicle, index), estimated: vehicle.positionSource === 'ESTIMATED' || vehicle.state !== 'LIVE', label: vehicle.label }, geometry: { type: 'Point', coordinates: [vehicle.location.lng, vehicle.location.lat] } })),
+      features: (layers.transport ? (vehicles.data?.data ?? []).filter((vehicle) => shownModes.includes(vehicle.mode)) : []).map((vehicle, index) => ({ type: 'Feature', properties: { key: vehicleKey(vehicle, index), colour: modeColour(vehicle.mode), mode: vehicle.mode, estimated: vehicle.positionSource === 'ESTIMATED' || vehicle.state !== 'LIVE', label: vehicle.label }, geometry: { type: 'Point', coordinates: [vehicle.location.lng, vehicle.location.lat] } })),
     });
     if (!map.getSource('me-accuracy')) {
       map.addSource('me-accuracy', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
@@ -420,7 +433,7 @@ export function LiveMap({ settings, theme, savedToggle, isSaved }: { settings: S
     if (!map.getLayer('vehicles')) {
       map.addLayer({
         id: 'vehicles', type: 'circle', source: 'vehicles',
-        paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, 3, 15, 7], 'circle-color': '#f0c44c', 'circle-stroke-color': '#050508', 'circle-stroke-width': 1.5, 'circle-opacity': ['case', ['get', 'estimated'], 0.45, 1] },
+        paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, 3, 15, 7], 'circle-color': ['get', 'colour'], 'circle-stroke-color': '#050508', 'circle-stroke-width': 1.5, 'circle-opacity': ['case', ['get', 'estimated'], 0.45, 1] },
       });
     }
     // The tapped vehicle gets a ring, so it can be told apart from the others.
@@ -436,7 +449,7 @@ export function LiveMap({ settings, theme, savedToggle, isSaved }: { settings: S
     map.setLayoutProperty('vehicles', 'visibility', visible(layers.transport));
     map.setLayoutProperty('vehicle-selected', 'visibility', visible(layers.transport));
     }
-  }, [ready, flow.data, vehicles.data, layers.traffic, layers.transport, fix, placeAccuracy, selectedVehicleKey]);
+  }, [ready, flow.data, vehicles.data, layers.traffic, layers.transport, fix, placeAccuracy, selectedVehicleKey, modesKey]);
 
   // ── Taps on what MoveAU draws in the map itself: vehicles and traffic speeds ──
   // Markers (parking, fuel, incidents, you) are buttons with their own taps. A tap on empty map closes the details.
@@ -634,6 +647,18 @@ export function LiveMap({ settings, theme, savedToggle, isSaved }: { settings: S
             ))}
             {waiting ? <span className="chip glass calm" role="status">Updating live data…</span> : null}
           </div>
+          {layers.transport ? (
+            <div className="map-chips mode-chips" role="toolbar" aria-label="Kinds of transport to show">
+              {MAP_MODES.map((entry) => (
+                <button key={entry.mode} type="button" className="chip glass small" aria-pressed={settings.transitModes.includes(entry.mode)} onClick={() => toggleMode(entry.mode)}>
+                  <span className="mode-dot" style={{ background: entry.colour }} aria-hidden="true" />
+                  {entry.label}
+                </button>
+              ))}
+            </div>
+          ) : null}
+          {layers.transport && vehicleNote ? <div className="map-note-inline glass" role="status">{vehicleNote}</div> : null}
+          {layers.transport && !shownModes.length ? <div className="map-note-inline glass" role="status">Choose at least one kind of transport to show.</div> : null}
         </div>
       ) : null}
 
@@ -679,7 +704,12 @@ export function LiveMap({ settings, theme, savedToggle, isSaved }: { settings: S
               <div className="legend-row"><span className="pin unknown outline">P ?</span> unknown <span className="pin unknown dotted">P ?</span> out of date</div>
               <div className="legend-row"><span className="fuel-pin legend-sample"><small>fuel</small>¢/L</span> price, cents a litre <span className="fuel-pin legend-sample cheap"><small>★</small>¢/L</span> cheapest after the detour</div>
               <div className="legend-row"><span className="incident-pin small"><span>!</span></span> crash or hazard <span className="incident-pin small roadworks"><span>RW</span></span> roadworks</div>
-              <div className="legend-row"><span className="vehicle-dot" aria-hidden="true" /> train or Metro, live position <span className="vehicle-dot faded" aria-hidden="true" /> estimated or out of date</div>
+              <div className="legend-row legend-modes">
+                {MAP_MODES.map((entry) => (
+                  <span key={entry.mode}><span className="vehicle-dot" style={{ background: entry.colour }} aria-hidden="true" /> {entry.label}</span>
+                ))}
+              </div>
+              <div className="legend-row"><span className="vehicle-dot" aria-hidden="true" /> live position <span className="vehicle-dot faded" aria-hidden="true" /> estimated or out of date</div>
               {legend && hasFlow
                 ? LEVELS.map((level) => (
                     <div className="legend-row" key={level}>

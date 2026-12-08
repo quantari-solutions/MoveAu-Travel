@@ -62,7 +62,7 @@ These were run, and passed, on 7 December 2026:
 | Demo provider | Built | Contract-tested | n/a (synthetic) |
 | TfNSW Car Park API | Built | Mapping tested against the sample in the TfNSW Car Park API document | **Yes**, from the test server since 8 Dec 2026: all 12 default Park&Ride car parks parsed, none rejected |
 | TfNSW Live Traffic hazards | Built | Contract-tested against the GeoJSON shape | **Yes**, since 8 Dec 2026: 421 open hazards parsed, none rejected |
-| TfNSW GTFS-Realtime vehicle positions | Built | Protobuf decoding tested | **Yes**, since 8 Dec 2026: the Metro and Sydney Trains feeds (polled by default) gave about 245 vehicles, none rejected. Bus, ferry and light rail feeds are built but not polled. Trip ID joins not yet checked |
+| TfNSW GTFS-Realtime vehicle positions | Built, every feed polled | Protobuf decoding tested; one failing feed leaves the others | **Trains and Metro yes** (8 Dec 2026: 300 vehicles, none rejected). Buses, ferries, light rail, NSW TrainLink and regional buses polled from 8 Dec 2026 (third round): feed paths are from the TfNSW catalogue and confirmed by the start-up log (`vehicle-fields`, counts per operator). Trip ID joins not yet checked |
 | NSW FuelCheck (API.NSW) | Built | Field names confirmed by the live load | **Yes**, since 8 Dec 2026: the first load rejected every record (station codes come as numbers); after the fix, 9,659 prices parsed and 903 were for fuels MoveAU doesn't show (EV charging 902, B20 1) |
 | City of Melbourne parking bay sensors | Built | A real response from 7 Dec 2026 parses correctly | **Yes**, since 8 Dec 2026: 100 CBD bays, about half shown as stale because their status had not changed in over 72 hours |
 

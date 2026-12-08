@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { demoDepartures, demoStops } from '@moveau/provider-adapters';
+import { TRANSPORT_MODES, type TransportMode } from '@moveau/shared-types';
 import { ApiError, bboxSchema, envelope, latSchema, lngSchema, parseBbox, type AppContext } from '../http';
 
 const NOT_CONNECTED = 'Stops and departures need TfNSW GTFS static and the Trip Planner API, which are planned for Phase 2 and not connected yet.';
@@ -43,10 +44,29 @@ export function transportRoutes(app: FastifyInstance, context: AppContext): void
     },
   );
 
-  app.get<{ Querystring: { bbox?: string } }>(
+  app.get<{ Querystring: { bbox?: string; modes?: string; limit?: number } }>(
     '/transport/vehicles',
-    { schema: { tags: ['transport'], summary: 'Latest vehicle positions. ESTIMATED positions are labelled, never shown as GPS.', querystring: { type: 'object', properties: { bbox: bboxSchema } } } },
-    async (request) => envelope(context, await context.store.vehicles({ bbox: parseBbox(request.query.bbox) })),
+    {
+      schema: {
+        tags: ['transport'],
+        summary: 'Latest vehicle positions: trains, Metro, buses, ferries, light rail and coaches. ESTIMATED positions are labelled, never shown as GPS. With a box, the nearest to its centre come first.',
+        querystring: {
+          type: 'object',
+          properties: {
+            bbox: bboxSchema,
+            modes: { type: 'string', maxLength: 120, pattern: `^(${TRANSPORT_MODES.join('|')})(,(${TRANSPORT_MODES.join('|')}))*$`, description: 'Comma-separated modes to include; all when absent.' },
+            limit: { type: 'integer', minimum: 1, maximum: 3000, default: 1500 },
+          },
+        },
+      },
+    },
+    async (request) => {
+      const modes = request.query.modes ? (request.query.modes.split(',') as TransportMode[]) : undefined;
+      const limit = request.query.limit ?? 1500;
+      const vehicles = await context.store.vehicles({ bbox: parseBbox(request.query.bbox), modes, limit });
+      // A full answer means more were in the box: the app says to zoom in.
+      return envelope(context, vehicles, vehicles.length >= limit ? [`Showing the nearest ${limit} services. Zoom in to see all of them.`] : []);
+    },
   );
 
   app.get('/transport/alerts', { schema: { tags: ['transport'], summary: 'Service alerts, trackwork and disruptions' } }, async () => envelope(context, await context.store.alerts()));

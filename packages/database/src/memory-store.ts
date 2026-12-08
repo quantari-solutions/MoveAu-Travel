@@ -14,6 +14,7 @@ import {
   inBox,
   type BoxQuery,
   type DataStore,
+  type VehicleQuery,
   type FuelRecord,
   type HistoryRow,
   type IngestionRun,
@@ -175,10 +176,14 @@ export class MemoryStore implements DataStore {
     this.vehiclesByProvider.set(providerId, copy(vehicles));
   }
 
-  async vehicles(query: BoxQuery): Promise<VehiclePosition[]> {
+  async vehicles(query: VehicleQuery): Promise<VehiclePosition[]> {
+    const box = query.bbox;
+    const centre = box ? { lng: (box.west + box.east) / 2, lat: (box.south + box.north) / 2 } : null;
+    const away = (vehicle: VehiclePosition) => (centre ? (vehicle.location.lng - centre.lng) ** 2 + ((vehicle.location.lat - centre.lat) * 1.2) ** 2 : 0);
     return [...this.vehiclesByProvider.values()]
       .flat()
-      .filter((vehicle) => inBox(vehicle.location, query.bbox))
+      .filter((vehicle) => inBox(vehicle.location, query.bbox) && (!query.modes?.length || query.modes.includes(vehicle.mode)))
+      .sort((a, b) => away(a) - away(b))
       .slice(0, query.limit ?? 5000)
       .map(copy);
   }

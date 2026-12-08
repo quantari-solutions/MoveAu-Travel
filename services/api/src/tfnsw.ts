@@ -203,7 +203,7 @@ export function tripParams(from: LngLat, to: LngLat, at: number, timeKind: 'depa
 }
 
 /** TfNSW product classes. Walking legs are 99 or 100. */
-const MODE_OF_CLASS: Record<number, LiveLeg['mode']> = { 1: 'train', 2: 'metro', 4: 'light_rail', 5: 'bus', 7: 'bus', 9: 'ferry', 11: 'bus', 99: 'walk', 100: 'walk', 107: 'cycle' };
+const MODE_OF_CLASS: Record<number, LiveLeg['mode']> = { 1: 'train', 2: 'metro', 4: 'light_rail', 5: 'bus', 7: 'coach', 9: 'ferry', 11: 'bus', 99: 'walk', 100: 'walk', 107: 'cycle' };
 
 const SEVERITY_OF_PRIORITY: Record<string, LiveAlert['severity']> = { veryhigh: 'severe', high: 'major', normal: 'minor', low: 'info', verylow: 'info' };
 

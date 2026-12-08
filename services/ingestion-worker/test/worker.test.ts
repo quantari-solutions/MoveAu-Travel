@@ -29,7 +29,7 @@ describe('job planning', () => {
     const tfnsw = plan.plans.tfnsw!;
     expect(tfnsw.fits).toBe(true);
     expect(tfnsw.plannedRequestsPerDay).toBeLessThanOrEqual(liveTfnsw.TFNSW_DAILY_REQUEST_LIMIT);
-    expect(plan.jobs.map((job) => job.id).sort()).toEqual(['tfnsw-carpark:parking', 'tfnsw-hazards:incidents', 'tfnsw-vehicle-positions:transport']);
+    expect(plan.jobs.map((job) => job.id).sort()).toEqual(['tfnsw-carpark:parking', 'tfnsw-hazards:incidents', 'tfnsw-vehicle-positions-regional:transport', 'tfnsw-vehicle-positions-sydney:transport', 'tfnsw-vehicle-positions:transport']);
     expect(plan.jobs.some((job) => job.adapter.descriptor.id === 'moveau-demo')).toBe(false);
     expect(plan.skipped.filter((item) => /no polling settings/.test(item.reason))).toEqual([]);
   });

@@ -112,6 +112,8 @@ export interface VehiclePosition {
   tripId: string | null;
   routeId: string | null;
   mode: TransportMode;
+  /** Who runs the service, from the feed it came in ("Sydney Ferries", "NSW TrainLink"). */
+  operator?: string | null;
   label: string | null;
   location: LngLat;
   bearing: number | null;
@@ -332,7 +334,7 @@ export interface CostItem {
   explanation: string;
 }
 
-export const LEG_MODES = ['walk', 'drive', 'cycle', 'train', 'metro', 'bus', 'ferry', 'light_rail', 'wait', 'park'] as const;
+export const LEG_MODES = ['walk', 'drive', 'cycle', 'train', 'metro', 'bus', 'coach', 'ferry', 'light_rail', 'wait', 'park'] as const;
 export type LegMode = (typeof LEG_MODES)[number];
 
 export interface JourneyLeg {

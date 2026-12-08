@@ -1607,7 +1607,10 @@ html.navigating .update-strip {
 }
 .leg.metro,
 .leg.train,
-.leg.bus {
+.leg.bus,
+.leg.coach,
+.leg.ferry,
+.leg.light_rail {
   border-color: var(--primary-dark);
   color: var(--accent-text);
 }
@@ -2248,7 +2251,10 @@ button.row:active {
 }
 .step.metro::before,
 .step.train::before,
-.step.bus::before {
+.step.bus::before,
+.step.coach::before,
+.step.ferry::before,
+.step.light_rail::before {
   background: var(--primary);
   border-color: var(--primary-dark);
 }
@@ -2544,4 +2550,52 @@ button.row:active {
 }
 .alert-row .chev.up {
   transform: rotate(-90deg);
+}
+/* The kinds of transport the Transport layer shows: a second, smaller row of chips. */
+.mode-chips .chip.small {
+  padding: 5px 10px;
+  font-size: 12px;
+}
+.mode-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 1px solid rgba(5, 5, 8, 0.7);
+  flex: none;
+}
+.map-note-inline {
+  pointer-events: auto;
+  justify-self: start;
+  border-radius: 12px;
+  padding: 6px 10px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.legend-modes {
+  flex-wrap: wrap;
+  column-gap: 10px;
+  row-gap: 2px;
+}
+.legend-modes > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.mode-dot.inline {
+  display: inline-block;
+  vertical-align: 0;
+  margin-right: 2px;
+}
+/* On: a dark chip with a gold edge, so every mode's colour dot shows. Off: dimmed, the dot hollow. */
+.mode-chips .chip[aria-pressed='true'] {
+  background: var(--card);
+  color: var(--text);
+  border: 1.5px solid var(--primary);
+}
+.mode-chips .chip[aria-pressed='false'] {
+  opacity: 0.7;
+}
+.mode-chips .chip[aria-pressed='false'] .mode-dot {
+  background: transparent !important;
+  border-color: var(--text-faint);
 }

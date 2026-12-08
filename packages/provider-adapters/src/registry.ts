@@ -50,7 +50,9 @@ export function createAdapters(): ProviderAdapter[] {
     createDemoAdapter(),
     createTfnswCarparkAdapter({ budget: tfnsw }),
     createTfnswHazardsAdapter({ budget: tfnsw }),
-    createTfnswVehiclesAdapter({ budget: tfnsw }),
+    createTfnswVehiclesAdapter({ group: 'rail', budget: tfnsw }),
+    createTfnswVehiclesAdapter({ group: 'sydney', budget: tfnsw }),
+    createTfnswVehiclesAdapter({ group: 'regional', budget: tfnsw }),
     createFuelcheckAdapter(),
     createMelbourneParkingAdapter(),
   ];

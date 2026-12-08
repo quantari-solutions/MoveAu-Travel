@@ -66,6 +66,10 @@ export const envSchema = z.object({
   ENABLE_TFNSW_CARPARK: bool(false),
   ENABLE_TFNSW_HAZARDS: bool(false),
   ENABLE_TFNSW_VEHICLE_POSITIONS: bool(false),
+  /** With ENABLE_TFNSW_VEHICLE_POSITIONS: buses, ferries and light rail (7 requests every 30 s). */
+  ENABLE_TFNSW_BUS_FERRY_LIGHT_RAIL_POSITIONS: bool(true),
+  /** With ENABLE_TFNSW_VEHICLE_POSITIONS: NSW TrainLink and regional buses (14 requests every 3 min). */
+  ENABLE_TFNSW_REGIONAL_POSITIONS: bool(true),
   /** App-side daily cap. Keep it below the plan quota so retries have room. */
   TFNSW_DAILY_REQUEST_LIMIT: nonNegativeInt(48_000),
   /**

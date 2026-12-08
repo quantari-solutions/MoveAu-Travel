@@ -165,6 +165,27 @@ describe('traffic and transport', () => {
     expect((await get('/api/v1/transport/vehicles')).body.data.length).toBeGreaterThan(0);
   });
 
+  it('filters live vehicles by mode, nearest first, and says when the list was cut', async () => {
+    const store = new MemoryStore();
+    const at = (lng: number, lat: number, mode: 'bus' | 'ferry' | 'train', id: string) => ({
+      vehicleId: id, tripId: null, routeId: null, mode, operator: mode === 'ferry' ? 'Sydney Ferries' : null, label: null, location: { lng, lat }, bearing: null, speedMetresPerSecond: null,
+      occupancy: null, positionSource: 'GPS' as const, state: 'LIVE' as const,
+      source: { providerId: 'tfnsw-vehicle-positions-sydney', providerName: 'TfNSW live positions: buses, ferries and light rail', synthetic: false, observedAt: null, ingestedAt: new Date(NOW).toISOString() },
+    });
+    await store.saveVehicles('tfnsw-vehicle-positions-sydney', [at(151.3, -33.9, 'bus', 'far'), at(151.21, -33.86, 'bus', 'near'), at(151.2, -33.85, 'ferry', 'boat'), at(151.0, -33.8, 'train', 'rail')]);
+    const live = await buildServer({ config: loadConfig({ DATA_MODE: 'live' }), store, now: () => NOW });
+    const bbox = '151.0,-34.0,151.4,-33.7';
+    const buses = (await live.inject({ method: 'GET', url: `/api/v1/transport/vehicles?bbox=${bbox}&modes=bus` })).json();
+    expect(buses.data.map((vehicle: { vehicleId: string }) => vehicle.vehicleId)).toEqual(['near', 'far']);
+    const ferries = (await live.inject({ method: 'GET', url: `/api/v1/transport/vehicles?bbox=${bbox}&modes=ferry,train` })).json();
+    expect(ferries.data.map((vehicle: { vehicleId: string; operator: string | null }) => [vehicle.vehicleId, vehicle.operator])).toEqual([['boat', 'Sydney Ferries'], ['rail', null]]);
+    const cut = (await live.inject({ method: 'GET', url: `/api/v1/transport/vehicles?bbox=${bbox}&limit=2` })).json();
+    expect(cut.data).toHaveLength(2);
+    expect(cut.meta.notices.join(' ')).toMatch(/nearest 2 services. Zoom in/);
+    expect((await live.inject({ method: 'GET', url: '/api/v1/transport/vehicles?modes=rocket' })).statusCode).toBe(400);
+    await live.close();
+  });
+
   it('says stops are not connected in live mode instead of inventing them', async () => {
     const live = await buildServer({ config: loadConfig({ DATA_MODE: 'live' }), store: new MemoryStore(), now: () => NOW });
     const response = await live.inject({ method: 'GET', url: `/api/v1/transport/stops?${TALLAWONG}` });

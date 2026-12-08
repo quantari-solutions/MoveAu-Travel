@@ -105,16 +105,20 @@ export async function checkProviders(deps: ProviderCheckDeps): Promise<void> {
  * into line names; this shows whether the codes it knows are the ones arriving.
  * Public timetable codes only: nothing about any traveller.
  */
-export function summariseVehicles(vehicles: ReadonlyArray<{ mode: string; routeId: string | null; label: string | null; occupancy: string | null; bearing: number | null; positionSource: string; state: string }>): Record<string, unknown> {
-  const count = (values: string[]) => Object.fromEntries([...values.reduce((map, value) => map.set(value, (map.get(value) ?? 0) + 1), new Map<string, number>())].sort((a, b) => b[1] - a[1]).slice(0, 20));
+export function summariseVehicles(vehicles: ReadonlyArray<{ mode: string; operator?: string | null; routeId: string | null; label: string | null; occupancy: string | null; bearing: number | null; positionSource: string; state: string }>): Record<string, unknown> {
+  const count = (values: string[]) => Object.fromEntries([...values.reduce((map, value) => map.set(value, (map.get(value) ?? 0) + 1), new Map<string, number>())].sort((a, b) => b[1] - a[1]).slice(0, 25));
   const prefix = (routeId: string | null) => (routeId ? routeId.split(/[_\s-]/)[0]!.slice(0, 12) : '(none)');
+  const modes = [...new Set(vehicles.map((vehicle) => vehicle.mode))];
+  const sample = (pick: (vehicle: (typeof vehicles)[number]) => string | null, size: number) =>
+    Object.fromEntries(modes.map((mode) => [mode, [...new Set(vehicles.filter((vehicle) => vehicle.mode === mode).map(pick).filter(Boolean))].slice(0, size).map((value) => String(value).trim().slice(0, 60))]));
   return {
     check: 'vehicle-fields',
     total: vehicles.length,
     modes: count(vehicles.map((vehicle) => vehicle.mode)),
+    operators: count(vehicles.map((vehicle) => vehicle.operator ?? '(none)')),
     routePrefixes: count(vehicles.map((vehicle) => `${vehicle.mode}:${prefix(vehicle.routeId)}`)),
-    sampleRouteIds: [...new Set(vehicles.map((vehicle) => vehicle.routeId).filter(Boolean))].slice(0, 6),
-    sampleLabels: [...new Set(vehicles.map((vehicle) => vehicle.label).filter(Boolean))].slice(0, 4).map((label) => String(label).slice(0, 60)),
+    sampleRouteIds: sample((vehicle) => vehicle.routeId, 4),
+    sampleLabels: sample((vehicle) => vehicle.label, 3),
     withOccupancy: vehicles.filter((vehicle) => vehicle.occupancy).length,
     withBearing: vehicles.filter((vehicle) => vehicle.bearing !== null).length,
     estimated: vehicles.filter((vehicle) => vehicle.positionSource === 'ESTIMATED').length,

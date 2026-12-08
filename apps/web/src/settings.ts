@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Cuisine, FoodPreferences, FuelType } from '@moveau/shared-types';
+import type { Cuisine, FoodPreferences, FuelType, TransportMode } from '@moveau/shared-types';
 import { setStatusBar } from './native';
 import { onRefresh, trackRefresh } from './refresh';
 
@@ -26,11 +26,14 @@ export interface Settings {
   navVoice: boolean;
   /** The street map's colours, separate from the app's theme: light by default, because the dark map is hard to read outdoors. */
   mapStyle: 'light' | 'dark';
+  /** Which kinds of transport the map's Transport layer shows. */
+  transitModes: TransportMode[];
 }
 
 export const NO_FOOD_PREFERENCES: FoodPreferences = { diets: [], likes: [], avoid: [], maxPriceLevel: null };
 const DEFAULTS: Settings = {
   theme: 'dark', fuelType: 'U91', consumption: 8, litres: 50, speakAnswers: 'voice', voice: null, food: NO_FOOD_PREFERENCES, favouriteCuisine: null, suggestFood: true, autoReports: true, navVoice: true, mapStyle: 'light',
+  transitModes: ['train', 'metro', 'bus', 'ferry', 'light_rail', 'coach', 'replacement_bus'],
 };
 
 /**

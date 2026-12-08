@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { headingText, lineName, modeName, occupancyText, speedKmh, vehicleKey } from './transitLines';
+import { headingText, lineName, modeColour, modeName, occupancyText, speedKmh, vehicleKey } from './transitLines';
 
 describe('live vehicle wording', () => {
   it('names Sydney Trains and Metro lines from route codes, and leaves unknown codes unnamed', () => {
@@ -10,6 +10,10 @@ describe('live vehicle wording', () => {
     expect(lineName('train', 'RTTA_DEF')).toBeNull();
     expect(lineName('train', 'CTY_1')).toBeNull();
     expect(lineName('metro', 'SMNW_1')).toBe('M1 Metro line');
+    // NSW TrainLink has codes of its own: Sydney Trains names are not applied to them.
+    expect(lineName('train', 'BMT_1a', 'NSW TrainLink')).toBeNull();
+    expect(lineName('train', 'BMT_1a', 'Sydney Trains')).toBe('Blue Mountains Line');
+    expect(modeColour('replacement_bus')).toBe(modeColour('coach'));
     expect(lineName('train', 'XYZ_1')).toBeNull();
     expect(lineName('metro', 'SMNW_M1')).toBe('M1 Metro line');
     expect(lineName('metro', 'unknown')).toBeNull();

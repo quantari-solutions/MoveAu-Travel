@@ -17,6 +17,7 @@ import {
   vehicleKey,
   type BoxQuery,
   type DataStore,
+  type VehicleQuery,
   type FuelRecord,
   type HistoryRow,
   type IngestionRun,
@@ -444,7 +445,7 @@ export class PostgresStore implements DataStore {
 
   async saveVehicles(providerId: string, vehicles: VehiclePosition[]): Promise<void> {
     const rows = vehicles.map((v, index) => ({
-      provider_id: providerId, vehicle_key: vehicleKey(v, index), vehicle_id: v.vehicleId, trip_id: v.tripId, route_id: v.routeId, mode: v.mode, label: v.label,
+      provider_id: providerId, vehicle_key: vehicleKey(v, index), vehicle_id: v.vehicleId, trip_id: v.tripId, route_id: v.routeId, mode: v.mode, operator: v.operator ?? null, label: v.label,
       lng: v.location.lng, lat: v.location.lat, bearing: v.bearing, speed_mps: v.speedMetresPerSecond, occupancy: v.occupancy, position_source: v.positionSource,
       state: v.state, observed_at: v.source.observedAt, ingested_at: v.source.ingestedAt, synthetic: v.source.synthetic,
     }));
@@ -452,9 +453,9 @@ export class PostgresStore implements DataStore {
       await client.query('delete from vehicle_positions where provider_id = $1', [providerId]);
       if (rows.length === 0) return;
       await client.query(
-        `insert into vehicle_positions (provider_id, vehicle_key, vehicle_id, trip_id, route_id, mode, label, location, bearing, speed_mps, occupancy, position_source, state, observed_at, ingested_at, synthetic)
-         select provider_id, vehicle_key, vehicle_id, trip_id, route_id, mode::transport_mode, label, ${POINT('lng', 'lat')}, bearing, speed_mps, occupancy, position_source, state::data_state, observed_at, ingested_at, synthetic
-         from jsonb_to_recordset($1::jsonb) as x(provider_id text, vehicle_key text, vehicle_id text, trip_id text, route_id text, mode text, label text, lng float8, lat float8,
+        `insert into vehicle_positions (provider_id, vehicle_key, vehicle_id, trip_id, route_id, mode, operator, label, location, bearing, speed_mps, occupancy, position_source, state, observed_at, ingested_at, synthetic)
+         select provider_id, vehicle_key, vehicle_id, trip_id, route_id, mode::transport_mode, operator, label, ${POINT('lng', 'lat')}, bearing, speed_mps, occupancy, position_source, state::data_state, observed_at, ingested_at, synthetic
+         from jsonb_to_recordset($1::jsonb) as x(provider_id text, vehicle_key text, vehicle_id text, trip_id text, route_id text, mode text, operator text, label text, lng float8, lat float8,
            bearing real, speed_mps real, occupancy text, position_source text, state text, observed_at timestamptz, ingested_at timestamptz, synthetic boolean)
          on conflict (provider_id, vehicle_key) do nothing`,
         [JSON.stringify(rows)],
@@ -462,18 +463,21 @@ export class PostgresStore implements DataStore {
     });
   }
 
-  async vehicles(query: BoxQuery): Promise<VehiclePosition[]> {
+  async vehicles(query: VehicleQuery): Promise<VehiclePosition[]> {
     const box = query.bbox;
+    // With a box, the nearest to its centre come first, so a limit keeps the ones in the middle of the screen.
     const { rows } = await this.pool.query(
       `select v.*, ST_X(v.location::geometry) as lng, ST_Y(v.location::geometry) as lat, p.name as provider_name, p.attribution, p.licence
        from vehicle_positions v join providers p on p.id = v.provider_id
        where ($1::float8 is null or v.location && ST_MakeEnvelope($1, $2, $3, $4, 4326)::geography)
-       order by v.provider_id, v.vehicle_key limit $5`,
-      [box?.west ?? null, box?.south ?? null, box?.east ?? null, box?.north ?? null, query.limit ?? 5000],
+         and ($6::text[] is null or v.mode::text = any($6::text[]))
+       order by case when $1::float8 is null then 0 else ST_Distance(v.location, ST_SetSRID(ST_MakePoint(($1 + $3) / 2, ($2 + $4) / 2), 4326)::geography) end, v.provider_id, v.vehicle_key
+       limit $5`,
+      [box?.west ?? null, box?.south ?? null, box?.east ?? null, box?.north ?? null, query.limit ?? 5000, query.modes?.length ? query.modes : null],
     );
     return rows.map((row) => ({
       vehicleId: str(row.vehicle_id),
-      tripId: str(row.trip_id), routeId: str(row.route_id), mode: row.mode, label: str(row.label), location: { lng: Number(row.lng), lat: Number(row.lat) },
+      tripId: str(row.trip_id), routeId: str(row.route_id), mode: row.mode, operator: str(row.operator), label: str(row.label), location: { lng: Number(row.lng), lat: Number(row.lat) },
       bearing: num(row.bearing), speedMetresPerSecond: num(row.speed_mps), occupancy: str(row.occupancy), positionSource: row.position_source, state: row.state,
       source: source(row),
     }));

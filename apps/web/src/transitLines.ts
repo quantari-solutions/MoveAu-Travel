@@ -30,8 +30,8 @@ const SYDNEY_TRAINS_LINES: Record<string, string> = {
 };
 
 const MODE_NAME: Record<TransportMode, string> = {
-  train: 'Sydney Trains',
-  metro: 'Sydney Metro',
+  train: 'Train',
+  metro: 'Metro',
   bus: 'Bus',
   ferry: 'Ferry',
   light_rail: 'Light rail',
@@ -43,9 +43,29 @@ export function modeName(mode: TransportMode): string {
   return MODE_NAME[mode] ?? 'Public transport';
 }
 
-/** The line's name from its route code, or null when MoveAU doesn't know the code. */
-export function lineName(mode: TransportMode, routeId: string | null): string | null {
+/** The modes the map can show, in the order of the filter buttons, with their dot colours. */
+export const MAP_MODES: Array<{ mode: TransportMode; label: string; colour: string }> = [
+  { mode: 'train', label: 'Trains', colour: '#f0c44c' },
+  { mode: 'metro', label: 'Metro', colour: '#17a2a2' },
+  { mode: 'bus', label: 'Buses', colour: '#3aa6e8' },
+  { mode: 'ferry', label: 'Ferries', colour: '#3cb371' },
+  { mode: 'light_rail', label: 'Light rail', colour: '#e5484d' },
+  { mode: 'coach', label: 'Coaches', colour: '#9b6ad8' },
+];
+
+/** A dot's colour for a mode; replacement buses look like coaches. */
+export function modeColour(mode: TransportMode): string {
+  return MAP_MODES.find((entry) => entry.mode === (mode === 'replacement_bus' ? 'coach' : mode))?.colour ?? '#9aa0ad';
+}
+
+/**
+ * The line's name from its route code, or null when MoveAU doesn't know the
+ * code. Sydney Trains codes are only read for Sydney Trains' own feed: NSW
+ * TrainLink uses codes of its own.
+ */
+export function lineName(mode: TransportMode, routeId: string | null, operator: string | null = null): string | null {
   if (!routeId) return null;
+  if (mode === 'train' && operator && operator !== 'Sydney Trains') return null;
   const code = routeId.split(/[_\s-]/)[0]!.toUpperCase();
   if (mode === 'metro') {
     // The live Metro feed sends "SMNW" (Sydney Metro North West), the M1 line.

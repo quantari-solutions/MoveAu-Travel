@@ -12,6 +12,7 @@ import type {
   ServiceAlert,
   TrafficIncident,
   TrafficSegment,
+  TransportMode,
   VehiclePosition,
 } from '@moveau/shared-types';
 
@@ -24,6 +25,11 @@ export interface NearbyQuery {
 export interface BoxQuery {
   bbox: BoundingBox | null;
   limit?: number;
+}
+
+export interface VehicleQuery extends BoxQuery {
+  /** Only these modes; all when absent or empty. */
+  modes?: TransportMode[];
 }
 
 export interface ParkingRecord {
@@ -122,7 +128,7 @@ export interface DataStore {
 
   /** Replaces the provider's latest vehicle positions. */
   saveVehicles(providerId: string, vehicles: VehiclePosition[]): Promise<void>;
-  vehicles(query: BoxQuery): Promise<VehiclePosition[]>;
+  vehicles(query: VehicleQuery): Promise<VehiclePosition[]>;
 
   /** Replaces the provider's alerts. */
   saveAlerts(providerId: string, alerts: ServiceAlert[]): Promise<void>;

@@ -9,7 +9,9 @@ import {
   createFuelcheckAdapter,
   createTfnswCarparkAdapter,
   createTfnswHazardsAdapter,
+  createTfnswVehiclesAdapter,
   sharedTfnswBudget,
+  VEHICLE_FEEDS,
   demoFuel,
   demoJourneyOptions,
   demoParking,
@@ -231,6 +233,7 @@ describe('NSW FuelCheck normaliser', () => {
 });
 
 describe('GTFS-RT vehicle positions', () => {
+  const fakeFetch = (handler: (url: string, init?: RequestInit) => Response): typeof fetch => (async (input: string | URL | Request, init?: RequestInit) => handler(String(input), init)) as typeof fetch;
   it('labels header-only timestamps as ESTIMATED, not LIVE', () => {
     const now = 1_800_000_000_000;
     const payload = encodeGtfsRealtime({ header: { gtfsRealtimeVersion: '2.0', timestamp: 1_800_000_000 }, entity: [
@@ -239,6 +242,49 @@ describe('GTFS-RT vehicle positions', () => {
     ] });
     const { vehicles } = vehiclesFromFeed(payload, 'metro', now);
     expect(vehicles.map((vehicle) => vehicle.state)).toEqual(['LIVE', 'ESTIMATED']);
+  });
+
+  it('covers every TfNSW vehicle feed in three groups, each with its mode and operator', () => {
+    const byGroup = (group: string) => VEHICLE_FEEDS.filter((feed) => feed.group === group);
+    expect(byGroup('rail').map((feed) => feed.operator)).toEqual(['Sydney Metro', 'Sydney Trains']);
+    expect(new Set(byGroup('sydney').map((feed) => feed.mode))).toEqual(new Set(['bus', 'ferry', 'light_rail']));
+    expect(byGroup('sydney')).toHaveLength(7);
+    expect(byGroup('regional')).toHaveLength(14);
+    expect(byGroup('regional')[0]).toMatchObject({ mode: 'train', operator: 'NSW TrainLink' });
+    expect(new Set(VEHICLE_FEEDS.map((feed) => feed.path)).size).toBe(VEHICLE_FEEDS.length);
+  });
+
+  it('keeps the feeds that answer when one fails, and names the operator on each vehicle', async () => {
+    const config = loadConfig({ DATA_MODE: 'live', ENABLE_TFNSW_VEHICLE_POSITIONS: 'true', TFNSW_API_KEY: 'test-key' });
+    const feed = encodeGtfsRealtime({ header: { gtfsRealtimeVersion: '2.0', timestamp: 1_800_000_000 }, entity: [
+      { id: '1', vehicle: { vehicle: { id: 'F1' }, position: { latitude: -33.86, longitude: 151.21 }, timestamp: 1_799_999_990 } },
+    ] });
+    const adapter = createTfnswVehiclesAdapter({ group: 'sydney', dailyLimit: 100 });
+    const result = await adapter.fetchTransport!({
+      config, now: () => 1_800_000_000_000,
+      fetch: fakeFetch((url) => (url.includes('/ferries/sydneyferries') ? new Response(feed, { status: 200 }) : new Response('gone', { status: 404 }))),
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.data.vehicles).toHaveLength(1);
+    expect(result.data.vehicles[0]).toMatchObject({ mode: 'ferry', operator: 'Sydney Ferries' });
+    expect(result.data.vehicles[0]!.source.providerId).toBe('tfnsw-vehicle-positions-sydney');
+    expect(result.notes.filter((note) => /404|gone|HTTP/i.test(note))).toHaveLength(6);
+  });
+
+  it('reports a failure, keeping the last positions, when no feed in the group answers', async () => {
+    const config = loadConfig({ DATA_MODE: 'live', ENABLE_TFNSW_VEHICLE_POSITIONS: 'true', TFNSW_API_KEY: 'test-key' });
+    const adapter = createTfnswVehiclesAdapter({ group: 'regional', dailyLimit: 100 });
+    const result = await adapter.fetchTransport!({ config, now: () => Date.now(), fetch: fakeFetch(() => new Response('gone', { status: 404 })) });
+    expect(result.ok).toBe(false);
+  });
+
+  it('can switch the bus, ferry and light rail group or the regional group off on its own', () => {
+    const on = loadConfig({ DATA_MODE: 'live', ENABLE_TFNSW_VEHICLE_POSITIONS: 'true', TFNSW_API_KEY: 'k' });
+    const off = loadConfig({ DATA_MODE: 'live', ENABLE_TFNSW_VEHICLE_POSITIONS: 'true', TFNSW_API_KEY: 'k', ENABLE_TFNSW_REGIONAL_POSITIONS: 'false' });
+    expect(createTfnswVehiclesAdapter({ group: 'regional' }).configuredStatus(on).status).toBe('CONNECTED');
+    expect(createTfnswVehiclesAdapter({ group: 'regional' }).configuredStatus(off).status).toBe('DISABLED');
+    expect(createTfnswVehiclesAdapter({ group: 'rail' }).configuredStatus(off).status).toBe('CONNECTED');
   });
 });
 

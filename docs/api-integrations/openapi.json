@@ -113,7 +113,7 @@
     },
     "/api/v1/transport/vehicles": {
       "get": {
-        "summary": "Latest vehicle positions. ESTIMATED positions are labelled, never shown as GPS.",
+        "summary": "Latest vehicle positions: trains, Metro, buses, ferries, light rail and coaches. ESTIMATED positions are labelled, never shown as GPS. With a box, the nearest to its centre come first.",
         "tags": [
           "transport"
         ],
@@ -127,6 +127,28 @@
             "name": "bbox",
             "required": false,
             "description": "west,south,east,north (WGS84)"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 120,
+              "pattern": "^(train|metro|bus|ferry|light_rail|coach|replacement_bus)(,(train|metro|bus|ferry|light_rail|coach|replacement_bus))*$"
+            },
+            "in": "query",
+            "name": "modes",
+            "required": false,
+            "description": "Comma-separated modes to include; all when absent."
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 3000,
+              "default": 1500
+            },
+            "in": "query",
+            "name": "limit",
+            "required": false
           }
         ],
         "responses": {
@@ -770,6 +792,7 @@
                                   "train",
                                   "metro",
                                   "bus",
+                                  "coach",
                                   "ferry",
                                   "light_rail",
                                   "wait",

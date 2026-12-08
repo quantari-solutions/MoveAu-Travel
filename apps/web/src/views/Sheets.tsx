@@ -4,7 +4,7 @@ import { DemoTag, ErrorNote, Icon, Loading, Pin, StateTag } from '../components'
 import { age, centsPerLitre, clock, money, parkingStateText } from '../format';
 import { onRefresh, trackRefresh } from '../refresh';
 import { useApi } from '../settings';
-import { headingText, lineName, modeName, occupancyText, speedKmh } from '../transitLines';
+import { headingText, lineName, modeColour, modeName, occupancyText, speedKmh } from '../transitLines';
 import type { Fix } from '../location';
 
 function Close({ onClose }: { onClose: () => void }) {
@@ -269,7 +269,8 @@ export function VehicleSheet({ vehicle, following, onFollow, onClose }: { vehicl
       </div>
     );
   }
-  const line = lineName(vehicle.mode, vehicle.routeId);
+  const operator = vehicle.operator ?? null;
+  const line = lineName(vehicle.mode, vehicle.routeId, operator);
   // The feed's trip description, such as "16:48 Cronulla Station to Bondi Junction Station".
   const trip = vehicle.label?.trim() || null;
   const heading = headingText(vehicle.bearing);
@@ -288,7 +289,9 @@ export function VehicleSheet({ vehicle, following, onFollow, onClose }: { vehicl
     <div className="list">
       <div className="card-title" style={{ marginBottom: 0 }}>
         <div>
-          <p className="section-label">{modeName(vehicle.mode)} · live service</p>
+          <p className="section-label">
+            <span className="mode-dot inline" style={{ background: modeColour(vehicle.mode) }} aria-hidden="true" /> {modeName(vehicle.mode)}{operator ? ` · ${operator}` : ''}
+          </p>
           <h2 style={{ fontSize: 18 }}>{line ?? trip ?? `${modeName(vehicle.mode)} service`}</h2>
         </div>
         <Close onClose={onClose} />
@@ -317,7 +320,9 @@ export function VehicleSheet({ vehicle, following, onFollow, onClose }: { vehicl
           </>
         ) : null}
       </dl>
-      <p className="faint">Source: {vehicle.source.providerName}. Positions refresh every 15 seconds while the Transport layer is on.</p>
+      <p className="faint">
+        Source: {vehicle.source.providerName}. {vehicle.mode === 'train' && operator === 'NSW TrainLink' ? 'NSW TrainLink positions refresh every few minutes.' : vehicle.mode === 'train' || vehicle.mode === 'metro' ? 'Positions refresh every 15 seconds while the Transport layer is on.' : 'Positions refresh every 30 seconds to a few minutes, depending on the network.'}
+      </p>
       <div className="sheet-actions">
         <button type="button" className={following ? 'btn-primary' : 'btn-outline'} aria-pressed={following} onClick={onFollow}>
           {following ? 'Following this service' : 'Follow on the map'}
