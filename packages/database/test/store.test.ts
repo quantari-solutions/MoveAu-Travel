@@ -254,8 +254,8 @@ describe.skipIf(!TEST_URL)('PostGIS migrations', () => {
   it('applies every migration once and refuses an edited one', async () => {
     const migrations = await loadMigrations();
     expect(migrations.map((m) => m.version)).toEqual(['0001_foundation', '0002_transport', '0003_parking', '0004_fuel_traffic', '0005_users_journeys', '0006_vehicle_operator', '0007_parking_zones']);
-    expect((await migrate(client, migrations)).applied).toHaveLength(6);
-    expect((await migrate(client, migrations)).alreadyApplied).toHaveLength(6);
+    expect((await migrate(client, migrations)).applied).toHaveLength(7);
+    expect((await migrate(client, migrations)).alreadyApplied).toHaveLength(7);
     const edited = migrations.map((m, i) => (i === 2 ? { ...m, checksum: 'changed' } : m));
     await expect(migrate(client, edited)).rejects.toThrow(/changed after it was applied/);
   });
@@ -279,7 +279,7 @@ describe.skipIf(!TEST_URL)('PostGIS migrations', () => {
     await client.query(`create role ${reader}`);
     try {
       await client.query(`grant usage on schema ${migrationSchema} to ${reader}; grant select on schema_migrations to ${reader}`);
-      expect((await client.query('select count(*)::int as n from schema_migrations')).rows[0].n).toBe(6);
+      expect((await client.query('select count(*)::int as n from schema_migrations')).rows[0].n).toBe(7);
       await client.query(`set role ${reader}`);
       expect((await client.query('select count(*)::int as n from schema_migrations')).rows[0].n).toBe(0);
     } finally {
