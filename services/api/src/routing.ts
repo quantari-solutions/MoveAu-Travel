@@ -9,6 +9,9 @@ import type { LngLat, TrafficIncident } from '@moveau/shared-types';
 
 export type TravelMode = 'drive' | 'walk' | 'cycle';
 
+/** Identifies the app to the routing and geocoding servers, as their usage policies ask. */
+export const USER_AGENT = 'MoveAU/0.2 (travel app; test build)';
+
 export const COSTING: Record<TravelMode, string> = { drive: 'auto', walk: 'pedestrian', cycle: 'bicycle' };
 
 export interface RouteStep {

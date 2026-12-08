@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Cuisine, FoodPreferences, FuelType } from '@moveau/shared-types';
 import { setStatusBar } from './native';
+import { onRefresh, trackRefresh } from './refresh';
 
 export type ThemeChoice = 'dark' | 'light' | 'system';
 /** When Ask MoveAU reads its answer aloud: after a spoken question, after every question, or never. */
@@ -23,11 +24,13 @@ export interface Settings {
   autoReports: boolean;
   /** Speak turn-by-turn directions while navigating. */
   navVoice: boolean;
+  /** The street map's colours, separate from the app's theme: light by default, because the dark map is hard to read outdoors. */
+  mapStyle: 'light' | 'dark';
 }
 
 export const NO_FOOD_PREFERENCES: FoodPreferences = { diets: [], likes: [], avoid: [], maxPriceLevel: null };
 const DEFAULTS: Settings = {
-  theme: 'dark', fuelType: 'U91', consumption: 8, litres: 50, speakAnswers: 'voice', voice: null, food: NO_FOOD_PREFERENCES, favouriteCuisine: null, suggestFood: true, autoReports: true, navVoice: true,
+  theme: 'dark', fuelType: 'U91', consumption: 8, litres: 50, speakAnswers: 'voice', voice: null, food: NO_FOOD_PREFERENCES, favouriteCuisine: null, suggestFood: true, autoReports: true, navVoice: true, mapStyle: 'light',
 };
 
 /**
@@ -131,7 +134,8 @@ const RETRY_MS = [4_000, 10_000, 30_000, 60_000];
  * Loads an API call, refreshing on an interval and when the app comes back to
  * the screen. A failed request is tried again by itself, and the last good
  * answer stays on screen meanwhile; `error` says what went wrong, for a calm
- * note, and the failure is recorded for "Send report".
+ * note, and the failure is recorded for "Send report". Refresh loads it
+ * again at once.
  */
 export function useApi<T>(load: () => Promise<T>, deps: unknown[], refreshMs?: number): { data: T | null; error: string | null; loading: boolean; reload: () => void } {
   const [state, setState] = useState<{ data: T | null; error: string | null; loading: boolean }>({ data: null, error: null, loading: true });
@@ -141,7 +145,7 @@ export function useApi<T>(load: () => Promise<T>, deps: unknown[], refreshMs?: n
     let cancelled = false;
     let retry: ReturnType<typeof setTimeout> | null = null;
     setState((current) => (current.loading ? current : { ...current, loading: true }));
-    load()
+    trackRefresh(load())
       .then((data) => {
         if (cancelled) return;
         failures.current = 0;
@@ -173,5 +177,7 @@ export function useApi<T>(load: () => Promise<T>, deps: unknown[], refreshMs?: n
       document.removeEventListener('visibilitychange', onVisible);
     };
   }, [refreshMs]);
+  // Refresh (the button at the top) fetches everything again.
+  useEffect(() => onRefresh(() => setTick((value) => value + 1)), []);
   return { ...state, reload: useCallback(() => setTick((value) => value + 1), []) };
 }

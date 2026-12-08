@@ -33,7 +33,11 @@ const listeners = new Set<() => void>();
 let stop: (() => void) | null = null;
 let starting: Promise<void> | null = null;
 
+/** Counts positions received, so Refresh can wait for the next one. */
+let received = 0;
+
 function set(next: Partial<LocationState>): void {
+  if (next.fix) received++;
   state = { ...state, ...next };
   listeners.forEach((listener) => listener());
 }
@@ -102,6 +106,30 @@ export function pauseLocation(): void {
 export function retryLocation(): Promise<void> {
   pauseLocation();
   return startLocation();
+}
+
+/**
+ * A position taken now, for Refresh: the one being followed if it is a few
+ * seconds old, otherwise following starts again and this waits up to `waitMs`
+ * for a new one. Gives the last known position (or null) if none comes in time.
+ */
+export async function freshFix(waitMs = 8_000): Promise<Fix | null> {
+  if (state.fix && stop && Date.now() - state.fix.at < 3_000) return state.fix;
+  // Following starts again; its first position is at most 2 seconds old (maximumAge).
+  const before = received;
+  void retryLocation();
+  if (state.status === 'denied' || state.status === 'unsupported') return state.fix;
+  return new Promise((resolve) => {
+    const finish = () => {
+      clearTimeout(timer);
+      unsubscribe();
+      resolve(state.fix);
+    };
+    const timer = setTimeout(finish, waitMs);
+    const unsubscribe = subscribe(() => {
+      if (received > before || state.status === 'denied' || state.status === 'unsupported' || state.status === 'unavailable') finish();
+    });
+  });
 }
 
 export function getLocation(): LocationState {

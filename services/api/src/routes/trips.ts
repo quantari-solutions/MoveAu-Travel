@@ -4,9 +4,10 @@ import { DEMO_NETWORK, demoFoodPlaces, demoJourneyOptions } from '@moveau/provid
 import { CUISINES, DIETS, FUEL_TYPES, type FoodPreferences, type FuelType, type LngLat } from '@moveau/shared-types';
 import { planTrip, type CuratedOption, type TripRequest } from '@moveau/trips';
 import { ApiError, envelope, latSchema, lngSchema, type AppContext } from '../http';
+import { gatherLiveTrip, type LiveTripDeps } from '../live-trips';
 import { freshen } from './parking';
 
-export const NETWORK_GAP = 'Live public transport trips need the Transport for NSW Trip Planner, which is not connected yet.';
+export const NETWORK_GAP = 'Live public transport trips need the Transport for NSW Trip Planner, which is switched off or has no key on this server.';
 export const FOOD_GAP = 'Food suggestions need a places provider, which is not connected yet.';
 
 const placeSchema = {
@@ -85,10 +86,12 @@ async function curatedCommute(context: AppContext, from: LngLat, to: LngLat, now
   ];
 }
 
-export function tripRoutes(app: FastifyInstance, context: AppContext): void {
+export function tripRoutes(app: FastifyInstance, context: AppContext, deps: { live?: LiveTripDeps | null } = {}): void {
   app.post<{ Body: TripBody }>(
     '/trips/plan',
     {
+      // Each plan asks Transport for NSW and the router several times.
+      config: { rateLimit: { max: 30, timeWindow: '1 minute' } },
       schema: {
         tags: ['journeys'],
         summary: 'A trip briefing: every way to travel with its time and cost, delays on the way, fuel on the way, food, and parking at the destination',
@@ -128,17 +131,24 @@ export function tripRoutes(app: FastifyInstance, context: AppContext): void {
         curatedCommute(context, from, to, now),
       ]);
       const fresh = <T extends { occupancy: Parameters<typeof freshen>[0] }>(records: T[]) => records.map((record) => ({ ...record, occupancy: freshen(record.occupancy, now) }));
+      const timeKind = body.timeKind ?? 'depart';
+      // Live public transport, Park&Ride and road routes, when the server has them. Sample-data mode keeps its own network.
+      const gathered = deps.live && !demo
+        ? await gatherLiveTrip({ ...deps.live, log: (event) => request.log.info(event) }, { from, to, at, timeKind, parkAndRide: fresh(parkAndRide).filter((record) => !record.facility.source.synthetic) })
+        : null;
       const tripRequest: TripRequest = {
         from: { name: body.from.name ?? 'Your start', location: from },
         to: { name: body.to.name ?? 'Your destination', location: to },
         at,
-        timeKind: body.timeKind ?? 'depart',
+        timeKind,
         vehicle,
         food,
         suggestFood: body.suggestFood ?? true,
       };
       const briefing = planTrip(tripRequest, {
         now,
+        live: gathered?.live ?? null,
+        roads: gathered?.roads ?? {},
         network: demo ? DEMO_NETWORK : null,
         networkGap: NETWORK_GAP,
         parkAndRide: fresh(parkAndRide),

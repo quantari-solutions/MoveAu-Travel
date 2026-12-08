@@ -73,7 +73,8 @@ These were run, and passed, on 7 December 2026:
   - The default map draws no basemap tiles: you see a dark grid with roads drawn from data.
   - This avoids third-party tile requests and costs.
   - Set `VITE_BASEMAP_STYLE_URL` to a MapLibre style (for example from MapTiler or TomTom) for a real basemap. That provider's terms and costs then apply.
-- **Public transport trips use a simplified demo network.** It has the M1 Metro and the T1, T5 and T9 lines with typical frequencies and demo fares, not timetables. The TfNSW Trip Planner, GTFS static timetables and trip updates are not connected; live mode says public transport is not connected instead of guessing.
+- **Public transport trips: TfNSW Trip Planner in live mode, demo network in sample mode.** Since 8 Dec 2026 live mode plans public transport and Park&Ride with the TfNSW Trip Planner (real-time times, alerts, adult Opal fares) and asks the Valhalla router for driving, walking and cycling times. It is tested with fixtures, **not yet against the live API**, and needs the key subscribed to the Trip Planner APIs. Sample mode keeps the simplified demo network (M1 Metro, T1, T5, T9 with typical frequencies and demo fares). GTFS static timetables and the "stops and departures" screen are not connected.
+- **Arrival estimates** need several readings for the same weekday and time. For TfNSW car parks the server now loads past weeks from TfNSW's car park history the first time an estimate is asked for (not yet checked against the live API); other car parks need a few weeks of MoveAU's own readings, recorded since 8 Dec 2026. The estimate always shows the live count beside it.
 - **Driving times are estimates** from the distance and the time of day (with a weekday peak factor), not live traffic, because there is no routing engine. **Tolls are unknown** for the same reason, so a drive's total cost says "plus tolls (not known)".
 - **Delays are listed, not predicted.** A trip shows the service alerts, road incidents and heavy traffic on its way, with what the source says. MoveAU does not add minutes for them; a closure or major disruption only changes which option it recommends.
 - **Food suggestions need a places provider.** Demo mode uses synthetic places labelled DEMO. Live mode says food is not connected until a provider is chosen (see [providers](api-integrations/PROVIDERS.md)).
@@ -107,4 +108,4 @@ These were run, and passed, on 7 December 2026:
 5. Add accounts, privacy notice and data deletion before collecting any personal data (see [security and privacy](security/SECURITY-AND-PRIVACY.md)).
 6. Load-test the API and the worker against the quotas.
 7. Build and test the iOS and Android apps on real phones, sign Android with the existing key, and submit the live build (see the [release guide](mobile/APP-STORE-RELEASE.md)).
-8. Choose a places provider for food suggestions, and connect the TfNSW Trip Planner for live public transport trips.
+8. Choose a places provider for food suggestions, and check the TfNSW Trip Planner and car park history against the live API (Render log: `trip-planner`, `carpark-history`).

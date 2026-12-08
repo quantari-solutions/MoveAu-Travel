@@ -89,8 +89,73 @@ export interface CuratedOption {
   parkAndRide?: TripMode['parkAndRide'];
 }
 
+/** One leg of a live public transport journey. Times are epoch ms. */
+export interface LiveLeg {
+  mode: JourneyLeg['mode'];
+  label: string;
+  startAt: number;
+  endAt: number;
+  distanceKm: number | null;
+  /** The line, e.g. "T1", for a ride; null for walking. */
+  line: string | null;
+  /** True when the times come from real-time tracking, not only the timetable. */
+  live: boolean;
+}
+
+export interface LiveAlert {
+  id: string;
+  title: string;
+  detail: string | null;
+  severity: TripDisruption['severity'];
+}
+
+/** A public transport journey from a live journey planner (Transport for NSW). */
+export interface LiveTransitJourney {
+  departAt: number;
+  arriveAt: number;
+  legs: LiveLeg[];
+  lines: string[];
+  /** Adult fare in cents, as the planner gives it; null when it gives none. */
+  fareCents: number | null;
+  /** Alerts the planner attaches to the legs of this journey. */
+  alerts: LiveAlert[];
+  /** Late-running services, as reported in real time. */
+  delays: Array<{ line: string; from: string; minutes: number }>;
+}
+
+export interface LiveTransit {
+  journeys: LiveTransitJourney[];
+  /** Why there are no journeys, when there are none. */
+  gap: string | null;
+}
+
+export interface RoadTime {
+  km: number;
+  minutes: number;
+  /** 'route': from a road routing engine; 'estimate': from the straight-line distance. */
+  source: 'route' | 'estimate';
+}
+
+/** Drive to a Park&Ride car park, then a live public transport journey from it. */
+export interface LiveParkAndRide {
+  facilityId: string;
+  name: string;
+  location: LngLat;
+  availableSpaces: number | null;
+  state: DataState;
+  drive: RoadTime;
+  journey: LiveTransitJourney;
+}
+
 export interface TripData {
   now: number;
+  /**
+   * Live public transport from a journey planner. When set, it is used for
+   * public transport and Park&Ride instead of `network`.
+   */
+  live?: { transit: LiveTransit; parkAndRide: LiveParkAndRide | null; parkAndRideGap: string | null } | null;
+  /** Road routes for driving, walking and cycling. A missing one falls back to a distance estimate. */
+  roads?: Partial<Record<'drive' | 'walk' | 'cycle', RoadTime>>;
   /** Null when no public transport source can plan trips; `networkGap` says why. */
   network: TransitNetwork | null;
   networkGap: string;
@@ -463,12 +528,53 @@ interface Draft {
   available: boolean;
   reason: string | null;
   make: ((departAt: number) => JourneyOptionInput) | null;
+  /** The journey has its own times (a live timetable): it is not shifted to the requested time. */
+  fixed?: boolean;
+  /** Line codes when there are no `rides` (live journeys). */
+  lines?: string[];
+  /** Disruptions that come with the journey itself (live alerts and delays). */
+  extra?: TripDisruption[];
   rides: Ride[];
   roadFrom: LngLat | null;
   roadTo: LngLat | null;
   basis: string;
   synthetic: boolean;
   parkAndRide?: TripMode['parkAndRide'];
+}
+
+/** The live journey that suits the request best: the earliest arrival, or the latest departure that arrives in time. */
+export function bestLiveJourney(journeys: LiveTransitJourney[], timeKind: 'depart' | 'arrive', at: number): LiveTransitJourney | null {
+  if (timeKind === 'arrive') return [...journeys].filter((journey) => journey.arriveAt <= at + 60_000).sort((a, b) => b.departAt - a.departAt || a.arriveAt - b.arriveAt)[0] ?? null;
+  return [...journeys].filter((journey) => journey.departAt >= at - 2 * 60_000).sort((a, b) => a.arriveAt - b.arriveAt || a.departAt - b.departAt)[0] ?? null;
+}
+
+/** A live journey's legs in whole minutes from `startAt`, with the waits between them, so the total matches the real arrival. */
+export function liveLegs(journey: LiveTransitJourney, startAt: number): JourneyLeg[] {
+  const minute = (time: number) => Math.round((time - startAt) / 60_000);
+  const legs: JourneyLeg[] = [];
+  let cursor = 0;
+  for (const item of journey.legs) {
+    const begin = Math.max(cursor, minute(item.startAt));
+    const end = Math.max(begin, minute(item.endAt));
+    if (begin > cursor) legs.push({ mode: 'wait', label: item.line ? `Wait for the ${item.line}` : 'Wait', durationMinutes: begin - cursor, distanceKm: null, state: 'SCHEDULED' });
+    if (end > begin) legs.push({ mode: item.mode, label: item.label, durationMinutes: end - begin, distanceKm: item.distanceKm, state: item.mode === 'walk' ? 'ESTIMATED' : item.live ? 'LIVE' : 'SCHEDULED' });
+    cursor = end;
+  }
+  return legs;
+}
+
+/** Alerts and late running reported for a live journey, as trip disruptions. Nothing is estimated here. */
+export function liveDisruptions(journey: LiveTransitJourney): TripDisruption[] {
+  const alerts: TripDisruption[] = journey.alerts.map((alert) => ({
+    id: `live-alert:${alert.id}`, kind: 'service_alert', severity: alert.severity, title: alert.title, detail: alert.detail,
+    location: null, isClosure: false, expectedClearanceAt: null, synthetic: false, source: 'Transport for NSW',
+  }));
+  const delays: TripDisruption[] = journey.delays.map((delay) => ({
+    id: `live-delay:${delay.line}:${delay.from}`, kind: 'service_alert', severity: delay.minutes >= 10 ? 'moderate' : 'minor',
+    title: `${delay.line} from ${delay.from} is running ${delay.minutes} min late`, detail: 'Real-time, from Transport for NSW. The times shown include it.',
+    location: null, isClosure: false, expectedClearanceAt: null, synthetic: false, source: 'Transport for NSW',
+  }));
+  return [...delays, ...alerts];
 }
 
 const unavailable = (kind: TripModeKind, reason: string): Draft => ({ kind, available: false, reason, make: null, rides: [], roadFrom: null, roadTo: null, basis: '', synthetic: false });
@@ -500,10 +606,11 @@ export function planTrip(request: TripRequest, data: TripData): TripBriefing {
   drafts.push(
     fromCurated('drive') ?? {
       kind: 'drive', available: true, reason: null, rides: [], roadFrom: from.location, roadTo: to.location, synthetic: fuelSynthetic || (parkAt?.synthetic ?? false),
-      basis: 'Estimated from the distance and the time of day. Not adjusted for live traffic.',
+      basis: data.roads?.drive ? 'Road route from OpenStreetMap: typical travel time, not live traffic. Live incidents on the way are listed.' : 'Estimated from the distance and the time of day. Not adjusted for live traffic.',
       make: (departAt) => {
-        const drive = estimateDrive(from.location, to.location, departAt);
-        const legs = [leg('drive', `Drive about ${drive.km} km${drive.peak ? ' in peak traffic' : ''}`, drive.minutes, drive.km)];
+        const road = data.roads?.drive;
+        const drive = road ? { km: road.km, minutes: road.minutes, peak: false } : estimateDrive(from.location, to.location, departAt);
+        const legs = [leg('drive', `Drive ${road ? '' : 'about '}${drive.km} km${drive.peak ? ' in peak traffic' : ''}`, drive.minutes, drive.km)];
         const items: CostItem[] = [
           cost('fuel', 'Fuel', fuelPrice === null ? null : drivingFuelCents(drive.km, vehicle.consumption, fuelPrice), fuelPrice === null ? `No ${vehicle.fuelType} prices known on this route.` : `${drive.km} km at ${vehicle.consumption} L/100 km and ${fuelPrice} c/L.`),
           cost('toll', 'Tolls', null, 'Tolls depend on the exact route, and MoveAU has no routing engine yet.'),
@@ -521,7 +628,48 @@ export function planTrip(request: TripRequest, data: TripData): TripBriefing {
   );
 
   // Public transport and Park&Ride.
-  if (!data.network) {
+  if (data.live) {
+    const { transit, parkAndRide, parkAndRideGap } = data.live;
+    const journey = direct < 900 ? null : bestLiveJourney(transit.journeys, request.timeKind, request.at);
+    if (direct < 900) drafts.push(unavailable('public_transport', 'It is a short walk, which is quicker than waiting for a service.'));
+    else if (!journey) drafts.push(unavailable('public_transport', transit.gap ?? 'Transport for NSW found no public transport for this trip at this time.'));
+    else {
+      drafts.push({
+        kind: 'public_transport', available: true, reason: null, rides: [], roadFrom: null, roadTo: null, synthetic: false, fixed: true,
+        lines: journey.lines, extra: liveDisruptions(journey),
+        basis: journey.legs.some((item) => item.live) ? 'Transport for NSW Trip Planner, with real-time times where services are tracked.' : 'Transport for NSW Trip Planner timetable.',
+        make: () => ({
+          id: 'public_transport', title: journey.lines.join(' then ') || 'Public transport', kind: 'public_transport', legs: liveLegs(journey, journey.departAt), departAt: journey.departAt,
+          reliability: null, parking: null, disruptions: [],
+          costItems: [cost('fare', 'Opal fare (adult)', journey.fareCents, journey.fareCents === null ? 'Transport for NSW gave no fare for this trip.' : 'Adult Opal fare from Transport for NSW. Child, concession and daily caps differ.')],
+        }),
+      });
+    }
+    if (!parkAndRide) drafts.push(unavailable('park_and_ride', parkAndRideGap ?? 'No Park&Ride car park with spaces lies on the way.'));
+    else {
+      const site = parkAndRide;
+      const shortName = site.name.replace(/^Park&Ride – /, '');
+      const PARKING_MINUTES = 2;
+      const departAt = request.timeKind === 'arrive' ? site.journey.departAt - (site.drive.minutes + PARKING_MINUTES) * 60_000 : request.at;
+      const transitFrom = departAt + (site.drive.minutes + PARKING_MINUTES) * 60_000;
+      drafts.push({
+        kind: 'park_and_ride', available: true, reason: null, rides: [], roadFrom: from.location, roadTo: site.location, synthetic: fuelSynthetic, fixed: true,
+        lines: site.journey.lines, extra: liveDisruptions(site.journey),
+        basis: `Drive ${site.drive.source === 'route' ? 'time from a road route' : 'time estimated from the distance'}; then the Transport for NSW Trip Planner from the car park.`,
+        parkAndRide: { facilityId: site.facilityId, name: site.name, availableSpaces: site.availableSpaces, state: site.state },
+        make: () => ({
+          id: 'park_and_ride', title: `Drive to ${shortName}, then ${site.journey.lines.join(' and ') || 'public transport'}`, kind: 'drive_park_ride', departAt, reliability: null, disruptions: [],
+          parking: { facilityId: site.facilityId, availableSpaces: site.availableSpaces, state: site.state },
+          legs: [leg('drive', `Drive to ${shortName}`, site.drive.minutes, site.drive.km), leg('park', 'Park', PARKING_MINUTES), ...liveLegs(site.journey, transitFrom)],
+          costItems: [
+            cost('fuel', 'Fuel', fuelPrice === null ? null : drivingFuelCents(site.drive.km, vehicle.consumption, fuelPrice), fuelPrice === null ? 'No fuel prices known nearby.' : `${site.drive.km} km at ${vehicle.consumption} L/100 km.`),
+            cost('parking', 'Park&Ride', null, 'Transport Park&Ride is free for Opal customers at most sites when you tap on; check the signs. Not confirmed for this car park.'),
+            cost('fare', 'Opal fare (adult)', site.journey.fareCents, site.journey.fareCents === null ? 'Transport for NSW gave no fare for this trip.' : 'Adult Opal fare from Transport for NSW.'),
+          ],
+        }),
+      });
+    }
+  } else if (!data.network) {
     drafts.push(unavailable('public_transport', data.networkGap), unavailable('park_and_ride', data.networkGap));
   } else {
     const network = data.network;
@@ -595,21 +743,23 @@ export function planTrip(request: TripRequest, data: TripData): TripBriefing {
   }
 
   // Walk and cycle.
-  const walk = estimateWalk(from.location, to.location);
+  const walk = data.roads?.walk ?? estimateWalk(from.location, to.location);
+  const walkRouted = Boolean(data.roads?.walk);
   drafts.push(
     walk.km > 8
       ? unavailable('walk', `About ${walk.km} km: too far to walk.`)
       : {
-          kind: 'walk', available: true, reason: walk.minutes > 45 ? 'A long walk.' : null, rides: [], roadFrom: null, roadTo: null, synthetic: false, basis: 'Estimated at 4.8 km/h.',
+          kind: 'walk', available: true, reason: walk.minutes > 45 ? 'A long walk.' : null, rides: [], roadFrom: null, roadTo: null, synthetic: false, basis: walkRouted ? 'Walking route from OpenStreetMap.' : 'Estimated at 4.8 km/h.',
           make: (departAt) => ({ id: 'walk', title: 'Walk', kind: 'walk', legs: [leg('walk', `Walk about ${walk.km} km`, walk.minutes, walk.km)], costItems: [cost('other_mandatory', 'Walking', 0, 'Free.', 'CONFIRMED')], departAt, reliability: null, parking: null, disruptions: [] }),
         },
   );
-  const cycle = estimateCycle(from.location, to.location);
+  const cycle = data.roads?.cycle ?? estimateCycle(from.location, to.location);
+  const cycleRouted = Boolean(data.roads?.cycle);
   drafts.push(
     cycle.km > 30
       ? unavailable('cycle', `About ${cycle.km} km: too far for most riders.`)
       : {
-          kind: 'cycle', available: true, reason: null, rides: [], roadFrom: null, roadTo: null, synthetic: false, basis: 'Estimated at 16 km/h on a road distance from the straight line.',
+          kind: 'cycle', available: true, reason: null, rides: [], roadFrom: null, roadTo: null, synthetic: false, basis: cycleRouted ? 'Cycling route from OpenStreetMap.' : 'Estimated at 16 km/h on a road distance from the straight line.',
           make: (departAt) => ({ id: 'cycle', title: 'Cycle', kind: 'cycle', legs: [leg('cycle', `Ride about ${cycle.km} km`, cycle.minutes, cycle.km)], costItems: [cost('other_mandatory', 'Cycling', 0, 'Free.', 'CONFIRMED')], departAt, reliability: null, parking: null, disruptions: [] }),
         },
   );
@@ -618,7 +768,7 @@ export function planTrip(request: TripRequest, data: TripData): TripBriefing {
   const timed = drafts.map((draft) => {
     if (!draft.make) return { draft, option: null };
     let option = draft.make(request.at);
-    if (request.timeKind === 'arrive') {
+    if (request.timeKind === 'arrive' && !draft.fixed) {
       const total = option.legs.reduce((sum, item) => sum + item.durationMinutes, 0);
       option = draft.make(request.at - total * 60_000);
       const again = option.legs.reduce((sum, item) => sum + item.durationMinutes, 0);
@@ -633,6 +783,7 @@ export function planTrip(request: TripRequest, data: TripData): TripBriefing {
     const journey = evaluated.get(draft.kind) ?? null;
     const disruptions = journey
       ? [
+          ...(draft.extra ?? []),
           ...alertsForRides(draft.rides, data.alerts, journey.departAt, journey.arriveAt),
           ...(draft.roadFrom && draft.roadTo ? roadDisruptions(draft.roadFrom, draft.roadTo, data.incidents, data.segments) : []),
         ]
@@ -643,7 +794,7 @@ export function planTrip(request: TripRequest, data: TripData): TripBriefing {
       available: draft.available && journey !== null,
       reason: draft.available && journey === null ? 'Excluded: a leg is cancelled.' : draft.reason,
       journey,
-      lines: [...new Set(draft.rides.map((ride) => ride.code))],
+      lines: [...new Set([...(draft.lines ?? []), ...draft.rides.map((ride) => ride.code)])],
       disruptions,
       basis: draft.basis,
       synthetic: draft.synthetic,

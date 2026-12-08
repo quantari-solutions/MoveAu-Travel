@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { PLACES, type Place } from '@moveau/assistant';
-import { api, type Journey, type SavingsResult, type TripBriefing } from '../api';
+import { api, ApiRequestError, type Journey, type Place as FoundPlace, type SavingsResult, type TripBriefing } from '../api';
 import { Card, DemoTag, ErrorNote, Icon, Loading, Notices, ScreenTitle } from '../components';
 import { clock, duration, journeyLabel, money } from '../format';
 import { useTripFocus } from '../mapFocus';
-import { currentPosition, LocationError } from '../location';
+import { currentPosition, getLocation, LocationError, useLocation } from '../location';
 import { tap } from '../native';
+import { onRefresh, trackRefresh } from '../refresh';
 import { foodToSend, type Settings } from '../settings';
 import { useApi } from '../settings';
 import { TripView } from '../TripView';
@@ -165,7 +166,7 @@ interface Spot {
 }
 type When = 'now' | 'depart' | 'arrive';
 const HERE = 'My location';
-const KIND_LABEL: Record<Place['kind'], string> = { station: 'Stations', suburb: 'Suburbs', city: 'Cities' };
+const KIND_LABEL: Record<Place['kind'], string> = { station: 'Station', suburb: 'Suburb', city: 'City' };
 const byName = (name: string): Spot | null => {
   const place = PLACES.find((entry) => entry.name === name);
   return place ? { name: place.name, location: place.location } : null;
@@ -176,33 +177,181 @@ const localValue = (epochMs: number) => {
   return date.toISOString().slice(0, 16);
 };
 
-function PlaceSelect({ label, value, extra, onChange }: { label: string; value: Spot; extra: Spot[]; onChange: (name: string) => void }) {
-  const kinds = ['station', 'suburb', 'city'] as const;
+interface Suggestion {
+  key: string;
+  name: string;
+  detail: string;
+  location: { lng: number; lat: number } | null;
+  here?: boolean;
+}
+
+/**
+ * A place field that searches as you type: "Sch" offers Schofields and the
+ * stations, streets and places starting with it, from Transport for NSW's
+ * place search (with OpenStreetMap as a fallback) on the MoveAU server. Well
+ * known stations and suburbs show at once, before the server answers. What is
+ * typed is not stored or logged.
+ */
+function PlaceField({ label, value, onPick, onHere }: { label: string; value: Spot; onPick: (spot: Spot) => void; onHere: () => void }) {
+  const [text, setText] = useState(value.name);
+  const [open, setOpen] = useState(false);
+  const [found, setFound] = useState<FoundPlace[] | null>(null);
+  const [searching, setSearching] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const [active, setActive] = useState(0);
+  const { fix } = useLocation();
+  const listId = useId();
+  const input = useRef<HTMLInputElement>(null);
+
+  // Shows the chosen place again when the field is not being edited (also after Swap).
+  useEffect(() => {
+    if (!open) setText(value.name);
+  }, [value.name, open]);
+
+  const query = text.trim();
+  const typing = open && query.length > 0 && query !== value.name;
+  useEffect(() => {
+    setActive(0);
+    if (!typing || query.length < 2) {
+      setFound(null);
+      setNote(null);
+      setSearching(false);
+      return;
+    }
+    let cancelled = false;
+    setSearching(true);
+    const timer = setTimeout(() => {
+      api
+        .places(query, fix)
+        .then((answer) => {
+          if (cancelled) return;
+          setFound(answer.data);
+          setNote(null);
+        })
+        .catch((error: Error) => {
+          if (cancelled) return;
+          setFound([]);
+          setNote(error instanceof ApiRequestError && error.status === 0 ? 'Connecting to MoveAU… keep typing or try again in a moment.' : "Place search isn't answering just now. The places below are from MoveAU's own list.");
+        })
+        .finally(() => {
+          if (!cancelled) setSearching(false);
+        });
+    }, 250);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+    // The position only ranks results; a new fix does not repeat the search.
+  }, [query, typing]);
+
+  const lower = query.toLowerCase();
+  const local: Suggestion[] = (typing ? PLACES.filter((place) => place.name.toLowerCase().startsWith(lower)) : PLACES.filter((place) => place.kind !== 'city'))
+    .slice(0, typing ? 4 : 8)
+    .map((place) => ({ key: `local:${place.name}`, name: place.name, detail: `${KIND_LABEL[place.kind]} · NSW`, location: place.location }));
+  const seen = new Set(local.map((item) => item.name.toLowerCase()));
+  const remote: Suggestion[] = (typing ? (found ?? []) : [])
+    .filter((place) => !seen.has(place.name.toLowerCase()))
+    .map((place) => ({ key: `found:${place.name}|${place.location.lng},${place.location.lat}`, name: place.name, detail: place.address, location: place.location }));
+  const hereItem: Suggestion[] = !typing || 'my location'.startsWith(lower) ? [{ key: 'here', name: HERE, detail: fix ? 'Where you are now' : 'Uses your phone’s location', location: null, here: true }] : [];
+  const suggestions = [...hereItem, ...local, ...remote].slice(0, 12);
+
+  const close = () => {
+    setOpen(false);
+    setText(value.name);
+  };
+  const pick = (item: Suggestion) => {
+    tap();
+    setOpen(false);
+    input.current?.blur();
+    if (item.here || !item.location) onHere();
+    else {
+      setText(item.name);
+      onPick({ name: item.name, location: item.location });
+    }
+  };
+
   return (
-    <label className="trip-field">
-      <span className="trip-field-label">{label}</span>
-      <select aria-label={label} value={value.name} onChange={(event) => onChange(event.target.value)}>
-        <option value={HERE}>{HERE}</option>
-        {extra.filter((spot) => spot.name !== HERE).map((spot) => (
-          <option key={spot.name} value={spot.name}>{spot.name}</option>
-        ))}
-        {kinds.map((kind) => (
-          <optgroup key={kind} label={KIND_LABEL[kind]}>
-            {PLACES.filter((place) => place.kind === kind).map((place) => (
-              <option key={place.name} value={place.name}>{place.name}</option>
-            ))}
-          </optgroup>
-        ))}
-      </select>
-    </label>
+    <div className="trip-field place-field">
+      <label className="trip-field-label" htmlFor={`${listId}-input`}>{label}</label>
+      <input
+        ref={input}
+        id={`${listId}-input`}
+        type="search"
+        enterKeyHint="search"
+        autoComplete="off"
+        autoCorrect="off"
+        spellCheck={false}
+        role="combobox"
+        aria-expanded={open && suggestions.length > 0}
+        aria-controls={listId}
+        aria-autocomplete="list"
+        aria-activedescendant={open && suggestions[active] ? `${listId}-${active}` : undefined}
+        placeholder="Suburb, station, street or place"
+        value={text}
+        onFocus={(event) => {
+          setOpen(true);
+          event.currentTarget.select();
+        }}
+        onBlur={() => setTimeout(close, 150)}
+        onChange={(event) => {
+          setText(event.target.value);
+          setOpen(true);
+        }}
+        onKeyDown={(event) => {
+          if (event.key === 'ArrowDown') {
+            event.preventDefault();
+            setActive((index) => Math.min(index + 1, suggestions.length - 1));
+          } else if (event.key === 'ArrowUp') {
+            event.preventDefault();
+            setActive((index) => Math.max(index - 1, 0));
+          } else if (event.key === 'Enter' && open && suggestions[active]) {
+            event.preventDefault();
+            pick(suggestions[active]!);
+          } else if (event.key === 'Escape') {
+            close();
+            input.current?.blur();
+          }
+        }}
+      />
+      {open ? (
+        <div className="place-suggest" id={listId} role="listbox" aria-label={`${label} suggestions`} onMouseDown={(event) => event.preventDefault()}>
+          {suggestions.map((item, index) => (
+            <button
+              key={item.key}
+              id={`${listId}-${index}`}
+              type="button"
+              role="option"
+              aria-selected={index === active}
+              className={`dir-result${index === active ? ' active' : ''}`}
+              onClick={() => pick(item)}
+            >
+              <span className={`cell-icon${item.here ? ' accent' : ''}`}>
+                <Icon name={item.here ? 'locate' : 'pin'} />
+              </span>
+              <span>
+                <strong>{item.name}</strong>
+                <span className="faint">{item.detail}</span>
+              </span>
+            </button>
+          ))}
+          {typing && query.length < 2 ? <p className="faint dir-note">Keep typing for every suburb, station, street and place.</p> : null}
+          {typing && searching && !found ? <p className="faint dir-note">Searching…</p> : null}
+          {typing && found && !found.length && !note && !local.length ? <p className="faint dir-note">No places found. Try a suburb, station, street address or the name of a place.</p> : null}
+          {note ? <p className="faint dir-note">{note}</p> : null}
+        </div>
+      ) : null}
+    </div>
   );
 }
 
 /** Where from, where to, and when: every way to go, delays, fuel, food and parking. */
 function PlanTrip({ settings }: { settings: Settings }) {
-  const [from, setFrom] = useState<Spot>(() => byName('Rouse Hill')!);
+  // From where the traveller is, when the phone already knows; otherwise a sample commute until they pick.
+  const [from, setFrom] = useState<Spot>(() => {
+    const known = getLocation().fix;
+    return known ? { name: HERE, location: { lng: known.lng, lat: known.lat } } : byName('Rouse Hill')!;
+  });
   const [to, setTo] = useState<Spot>(() => byName('Martin Place')!);
-  const [extra, setExtra] = useState<Spot[]>([]);
   const [when, setWhen] = useState<When>('now');
   const [at, setAt] = useState(() => localValue(Date.now() + 30 * 60_000));
   const [briefing, setBriefing] = useState<TripBriefing | null>(null);
@@ -246,7 +395,6 @@ function PlanTrip({ settings }: { settings: Settings }) {
     if (focus) {
       setFrom(focus.from);
       setTo(focus.to);
-      setExtra((current) => [...current.filter((spot) => spot.name !== focus.from.name && spot.name !== focus.to.name), ...[focus.from, focus.to].filter((spot) => !byName(spot.name))]);
       setWhen('now');
       setBriefing(focus);
       setError(null);
@@ -257,23 +405,33 @@ function PlanTrip({ settings }: { settings: Settings }) {
     first.current = false;
   }, [focus]);
 
-  const choose = (which: 'from' | 'to') => async (name: string) => {
+  const pickHere = (which: 'from' | 'to') => async () => {
     const set = which === 'from' ? setFrom : setTo;
     setNote(null);
-    if (name !== HERE) {
-      set(byName(name) ?? extra.find((spot) => spot.name === name)!);
-      return;
-    }
     try {
       const point = await currentPosition();
-      const here = { name: HERE, location: point };
-      setExtra((current) => [...current.filter((spot) => spot.name !== HERE), here]);
-      set(here);
+      set({ name: HERE, location: point });
     } catch (failure) {
       const reason = failure instanceof LocationError ? failure.reason : 'unavailable';
       setNote(reason === 'denied' ? 'Location access was refused. Pick a station or suburb, or allow location for MoveAU in Settings.' : 'Your location could not be found. Pick a station or suburb instead.');
     }
   };
+
+  // Refresh (top bar): plan the trip shown again, from where the traveller is now if it starts at My location.
+  const current = useRef({ from, to, briefing, plan });
+  current.current = { from, to, briefing, plan };
+  useEffect(
+    () =>
+      onRefresh((fresh) => {
+        const { from: start, to: end, briefing: shown, plan: replan } = current.current;
+        const move = (spot: Spot) => (spot.name === HERE && fresh ? { name: HERE, location: { lng: fresh.lng, lat: fresh.lat } } : spot);
+        const [nextFrom, nextTo] = [move(start), move(end)];
+        setFrom(nextFrom);
+        setTo(nextTo);
+        if (shown) void trackRefresh(replan(nextFrom, nextTo));
+      }),
+    [],
+  );
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -289,7 +447,7 @@ function PlanTrip({ settings }: { settings: Settings }) {
     <>
       <form className="trip-form card" onSubmit={submit} aria-label="Plan a trip">
         <div className="trip-places">
-          <PlaceSelect label="From" value={from} extra={extra} onChange={(name) => void choose('from')(name)} />
+          <PlaceField label="From" value={from} onPick={(spot) => { setNote(null); setFrom(spot); }} onHere={() => void pickHere('from')()} />
           <button
             type="button"
             className="icon-btn trip-swap"
@@ -302,7 +460,7 @@ function PlanTrip({ settings }: { settings: Settings }) {
           >
             <Icon name="swap" />
           </button>
-          <PlaceSelect label="To" value={to} extra={extra} onChange={(name) => void choose('to')(name)} />
+          <PlaceField label="To" value={to} onPick={(spot) => { setNote(null); setTo(spot); }} onHere={() => void pickHere('to')()} />
         </div>
         <div className="segmented" role="group" aria-label="When">
           {([['now', 'Leave now'], ['depart', 'Leave at'], ['arrive', 'Arrive by']] as Array<[When, string]>).map(([choice, label]) => (

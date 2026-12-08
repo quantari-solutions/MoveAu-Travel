@@ -6,7 +6,8 @@ import { addCheck, setAutomaticReports, startDiagnostics } from './diagnostics';
 import { getLocation, pauseLocation, startLocation } from './location';
 import { startNative, tap } from './native';
 import { useApi, useSaved, useSettings } from './settings';
-import { installUpdate, useUpdateChecks, useUpdates } from './updates';
+import { onRefresh, refreshAll, useJustRefreshed, useRefresh } from './refresh';
+import { checkForUpdate, installUpdate, useUpdateChecks, useUpdates } from './updates';
 import { LiveMap } from './views/LiveMap';
 import { Nearby } from './views/Nearby';
 import { Profile } from './views/Profile';
@@ -73,6 +74,10 @@ export function App() {
     return () => document.removeEventListener('visibilitychange', onVisible);
   }, []);
   useEffect(() => setAutomaticReports(settings.autoReports), [settings.autoReports]);
+  // Refresh also looks for a new version of the app.
+  useEffect(() => onRefresh(() => void checkForUpdate()), []);
+  const refresh = useRefresh();
+  const justRefreshed = useJustRefreshed();
   useEffect(() => {
     addCheck('server data', () => meta.data?.data.dataMode ?? (meta.error ? `unreachable: ${meta.error}` : 'not answered yet'));
     addCheck('server version', () => meta.data?.data.version ?? null);
@@ -104,7 +109,27 @@ export function App() {
         <a className="topbar-logo" href="#map" aria-label="MoveAU map">
           <img src={`${import.meta.env.BASE_URL}quantari-cube.png`} alt="" width={24} height={30} />
         </a>
-        <AskBar settings={settings} update={update} go={go} />
+        {/* The map has its own search ("Where to?"), so Ask MoveAU sits on the other screens only. */}
+        {tab === 'map' ? (
+          <span className="topbar-brand">
+            <span className="brand-name gradient-text">MoveAU</span>
+          </span>
+        ) : (
+          <AskBar settings={settings} update={update} go={go} />
+        )}
+        {justRefreshed && !refresh.refreshing ? <span className="refresh-done" role="status">Updated</span> : null}
+        <button
+          type="button"
+          className={`icon-btn refresh-btn${refresh.refreshing ? ' spinning' : ''}`}
+          aria-label={refresh.refreshing ? 'Refreshing' : 'Refresh: update everything for where you are now'}
+          aria-busy={refresh.refreshing}
+          onClick={() => {
+            tap();
+            void refreshAll();
+          }}
+        >
+          <Icon name="refresh" />
+        </button>
         {mode === null ? null : live ? (
           <span className="tag good demo-pill" title="Live data">LIVE</span>
         ) : (
@@ -132,7 +157,7 @@ export function App() {
       ) : null}
 
       <main className="main" id="main" ref={main}>
-        {tab === 'map' ? <LiveMap settings={settings} theme={theme} savedToggle={toggleSaved} isSaved={isSaved} /> : null}
+        {tab === 'map' ? <LiveMap settings={settings} theme={settings.mapStyle === 'dark' ? theme : 'light'} savedToggle={toggleSaved} isSaved={isSaved} /> : null}
         {tab === 'nearby' ? <Nearby settings={settings} go={go} /> : null}
         {tab === 'trips' ? <Trips settings={settings} live={live} /> : null}
         {tab === 'saved' ? <Saved saved={saved} toggle={toggleSaved} go={go} /> : null}

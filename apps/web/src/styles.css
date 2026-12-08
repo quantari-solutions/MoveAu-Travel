@@ -1734,6 +1734,36 @@ img {
 .demo-pill {
   flex: none;
 }
+/* On the map the top bar holds the name only; the map's own search sits below it. */
+.topbar-brand {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.topbar-brand .brand-name {
+  font-size: 18px;
+}
+.refresh-btn {
+  width: 36px;
+  height: 36px;
+}
+.refresh-btn.spinning svg {
+  animation: refresh-spin 0.9s linear infinite;
+}
+@keyframes refresh-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .refresh-btn.spinning svg {
+    animation-duration: 3s;
+  }
+}
+.refresh-done {
+  flex: none;
+  font-size: 12px;
+  color: var(--text-muted);
+}
 .demo-strip {
   grid-area: strip;
   padding: 3px max(12px, env(safe-area-inset-right)) 4px max(12px, env(safe-area-inset-left));
@@ -1871,6 +1901,10 @@ img {
   }
   .topbar-logo {
     display: none;
+  }
+  /* The side rail already shows the name. */
+  .topbar-brand .brand-name {
+    visibility: hidden;
   }
   .page {
     padding: 24px 28px 40px;
@@ -2255,6 +2289,31 @@ button.row:active {
 .trip-field {
   display: grid;
   gap: 4px;
+}
+.place-field {
+  position: relative;
+}
+/* Suggestions under a place field, over what follows, like a maps app's search. */
+.place-suggest {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  margin-top: 4px;
+  z-index: 40;
+  display: grid;
+  gap: 2px;
+  max-height: min(55vh, 420px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px;
+  background: var(--card);
+  border: 1px solid var(--border-accent);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+}
+.place-suggest .dir-result.active {
+  background: var(--secondary-tint);
 }
 .trip-field-label {
   font-size: 12px;

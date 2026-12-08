@@ -120,6 +120,33 @@ export function normaliseCarpark(document: unknown, fetchedAt: number, freshness
   };
 }
 
+/** Path of the Car Park API's history call: a facility's occupancy through one past day (?facility=&eventdate=YYYY-MM-DD). */
+export const CARPARK_HISTORY_PATH = '/v1/carpark/history';
+
+/**
+ * Readings from the history call: the same records as the live call, one per
+ * update through the day. Each needs a MessageDate, "spots" and
+ * occupancy.total; anything else is skipped and counted.
+ */
+export function parseCarparkHistory(document: unknown): { readings: Array<{ observedAt: number; available: number }>; skipped: number } {
+  const root = obj(document);
+  const items = Array.isArray(document) ? document : arr(root?.history ?? root?.data ?? root?.occupancy_history);
+  const readings: Array<{ observedAt: number; available: number }> = [];
+  let skipped = 0;
+  for (const item of items) {
+    const record = obj(item);
+    const observedAt = parseSydneyLocal(record?.MessageDate);
+    const counts = deriveCounts({ capacity: intOf(record?.spots), occupied: intOf(obj(record?.occupancy)?.total) });
+    if (observedAt === null || counts.available === null) {
+      skipped++;
+      continue;
+    }
+    readings.push({ observedAt, available: counts.available });
+  }
+  readings.sort((a, b) => a.observedAt - b.observedAt);
+  return { readings, skipped };
+}
+
 /** The facility list call returns id -> name (object) or an array; both are accepted. */
 export function parseFacilityList(document: unknown): Array<{ id: string; name: string }> {
   const root = obj(document);

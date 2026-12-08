@@ -592,7 +592,7 @@ export function Directions({
           {searchNote ? <p className="faint dir-note">{searchNote}</p> : null}
           {!results && !searchNote ? <p className="faint dir-note">Search for an address, suburb, station or place in Australia.</p> : null}
         </div>
-        <p className="dir-credit faint">Places: © OpenStreetMap contributors</p>
+        <p className="dir-credit faint">Places: Transport for NSW · © OpenStreetMap contributors</p>
       </div>
     );
   }

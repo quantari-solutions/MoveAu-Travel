@@ -11,6 +11,7 @@ import { useDirectionsRequest, useMapFocus } from '../mapFocus';
 import { basemapChoices } from '../mapStyle';
 import { circle, metresBetween } from '../nav';
 import { onBack, tap } from '../native';
+import { onRefresh } from '../refresh';
 import type { Settings } from '../settings';
 import { useApi } from '../settings';
 import { Directions } from './Directions';
@@ -294,6 +295,18 @@ export function LiveMap({ settings, theme, savedToggle, isSaved }: { settings: S
     if (focus || followRef.current === 'off') return;
     map.flyTo({ center: [fix.lng, fix.lat], zoom: Math.max(map.getZoom(), 15), duration: 1200, essential: true });
   }, [fix, focus]);
+
+  // Refresh (top bar): back to where the traveller is now, following again. Navigation follows by itself.
+  useEffect(
+    () =>
+      onRefresh((fresh) => {
+        const map = mapRef.current;
+        if (!map || !fresh || navigatingRef.current) return;
+        setFollow('follow');
+        map.easeTo({ center: [fresh.lng, fresh.lat], zoom: Math.max(map.getZoom(), 15), bearing: 0, pitch: 0, duration: 700, essential: true });
+      }),
+    [],
+  );
 
   const locate = () => {
     tap();

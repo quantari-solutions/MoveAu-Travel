@@ -23,6 +23,7 @@ import { tripRoutes } from './routes/trips';
 import { directionsRoutes } from './routes/directions';
 import { reportRoutes } from './routes/reports';
 import { appUpdateRoutes } from './routes/app-updates';
+import { createTfnswClient } from './tfnsw';
 
 export const API_VERSION = '0.2.0';
 
@@ -71,6 +72,9 @@ export async function buildServer(options: ServerOptions): Promise<FastifyInstan
   await app.register(cors, { origin: corsOrigins(options.config), methods: ['GET', 'POST'], maxAge: 600 });
   // Ask MoveAU reads other endpoints through inject(); those internal calls carry a per-process token and skip the per-IP limit.
   const internalToken = randomUUID();
+  const upstreamFetch = options.fetch ?? fetch;
+  // The API's own Transport for NSW calls (trips, place search, car park history), with their own daily cap.
+  const tfnsw = createTfnswClient({ fetch: upstreamFetch, apiKey: options.config.TFNSW_API_KEY, now: context.now, dailyLimit: options.config.TFNSW_API_DAILY_LIMIT });
   await app.register(rateLimit, {
     max: options.rateLimitPerMinute ?? 300,
     timeWindow: '1 minute',
@@ -117,14 +121,21 @@ export async function buildServer(options: ServerOptions): Promise<FastifyInstan
       );
       api.get('/openapi.json', { schema: { hide: true } }, async () => app.swagger());
       transportRoutes(api, context);
-      parkingRoutes(api, context);
+      parkingRoutes(api, context, { tfnsw: tfnsw.configured ? tfnsw : null });
       trafficRoutes(api, context);
       fuelRoutes(api, context);
       journeyRoutes(api, context);
-      tripRoutes(api, context);
-      directionsRoutes(api, context, { fetch: options.fetch ?? fetch });
-      reportRoutes(api, context, { fetch: options.fetch ?? fetch });
-      appUpdateRoutes(api, context, { fetch: options.fetch ?? fetch });
+      tripRoutes(api, context, {
+        live: {
+          fetch: upstreamFetch,
+          tfnsw: tfnsw.configured && options.config.ENABLE_TFNSW_TRIP_PLANNER ? tfnsw : null,
+          valhallaUrl: options.config.ENABLE_ROUTING ? options.config.VALHALLA_URL : null,
+          log: () => undefined,
+        },
+      });
+      directionsRoutes(api, context, { fetch: upstreamFetch, tfnsw });
+      reportRoutes(api, context, { fetch: upstreamFetch });
+      appUpdateRoutes(api, context, { fetch: upstreamFetch });
       providerRoutes(api, context);
       costRoutes(api, context);
       assistantRoutes(api, context, {

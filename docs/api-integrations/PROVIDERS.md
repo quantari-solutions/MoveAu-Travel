@@ -85,7 +85,8 @@ Demo data covers Sydney only. "Built" means an adapter exists but is switched of
 
 | Provider | Data | Phase | Notes |
 | --- | --- | --- | --- |
-| TfNSW Trip Planner and Stop Finder | Journeys, stop search | 2 | Same key and quota as the other TfNSW APIs. **Needed for live public transport trips**: until it is connected, trip briefings use a simplified demo network, and live mode says public transport is not connected. |
+| TfNSW Trip Planner and Stop Finder | Journeys, place search | 2 | Same key and quota as the other TfNSW APIs. **Connected in code on 8 Dec 2026** (`services/api/src/tfnsw.ts`): live public transport and Park&Ride trips with real-time times, alerts and adult Opal fares, and place search as you type (suburbs, stations, stops, streets). Tested against fixtures shaped like TfNSW's documented answers, **not yet against the live API**. The key's Open Data Hub application must include the Trip Planner APIs; without it the Trips screen says the key isn't subscribed. The server logs `trip-planner` events (counts only, no places or times). |
+| TfNSW Car Park history | Past occupancy for arrival estimates | 1 | `/v1/carpark/history`, same key. Read when an arrival estimate has too few readings: the same weekday on up to four past weeks, kept in the database. Not yet checked against the live API; the server logs `carpark-history` events. |
 | TfNSW GTFS static | Timetables | 2 | Large ZIP. Download daily, not per request. |
 | TfNSW trip updates and alerts | Delays, cancellations, alerts | 2 | Decoder and timetable join built and tested; feed paths to confirm. |
 | Transport Victoria open data | Timetables, real-time, disruptions | 4 | Key and licence terms identified. |

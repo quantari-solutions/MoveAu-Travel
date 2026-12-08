@@ -68,6 +68,13 @@ export const envSchema = z.object({
   ENABLE_TFNSW_VEHICLE_POSITIONS: bool(false),
   /** App-side daily cap. Keep it below the plan quota so retries have room. */
   TFNSW_DAILY_REQUEST_LIMIT: nonNegativeInt(48_000),
+  /**
+   * Live public transport and Park&Ride trips, and place search, from the
+   * TfNSW Trip Planner APIs (same key). On by default whenever the key is set.
+   */
+  ENABLE_TFNSW_TRIP_PLANNER: bool(true),
+  /** Daily cap on the API's own TfNSW calls (trip planning, place search, car park history), on top of the worker's. Together they stay under the 60,000 a day quota. */
+  TFNSW_API_DAILY_LIMIT: nonNegativeInt(10_000),
 
   NSW_FUELCHECK_API_KEY: optionalSecret,
   NSW_FUELCHECK_API_SECRET: optionalSecret,

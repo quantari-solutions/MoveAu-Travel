@@ -85,6 +85,15 @@ export type Prediction =
   | { status: 'OK'; expectedAvailable: number; lowerAvailable: number; upperAvailable: number; probabilityAtLeastOne: number; sampleSize: number; confidence: 'low' | 'medium' | 'high'; modelVersion: string; method: string }
   | { status: 'INSUFFICIENT_DATA'; message: string; sampleSize: number; modelVersion: string };
 
+/** The car park's live count, sent with an arrival estimate. */
+export interface PredictionLive {
+  available: number | null;
+  capacity: number | null;
+  approximate: boolean;
+  state: ParkingOccupancy['state'];
+  observedAt: string;
+}
+
 export interface Journey {
   id: string;
   title: string;
@@ -258,7 +267,7 @@ export const api = {
     request<ParkingItem[]>(`/parking/nearby?lng=${lng}&lat=${lat}&radius=${radius}${categories ? `&categories=${categories}` : ''}`),
   facility: (id: string) => request<ParkingItem>(`/parking/facilities/${encodeURIComponent(id)}`),
   prediction: (id: string, arriveAt: string) =>
-    request<{ facilityId: string; arriveAt: string; prediction: Prediction }>(`/parking/facilities/${encodeURIComponent(id)}/prediction?arriveAt=${encodeURIComponent(arriveAt)}`),
+    request<{ facilityId: string; arriveAt: string; prediction: Prediction; live?: PredictionLive | null; note?: string | null }>(`/parking/facilities/${encodeURIComponent(id)}/prediction?arriveAt=${encodeURIComponent(arriveAt)}`),
   history: (id: string, hours = 24) => request<{ readings: Array<{ observedAt: string; available: number }> }>(`/parking/facilities/${encodeURIComponent(id)}/history?hours=${hours}`),
   fuelStations: (lng: number, lat: number, radius = 15000, fuelType?: FuelType) =>
     request<FuelItem[]>(`/fuel/stations?lng=${lng}&lat=${lat}&radius=${radius}${fuelType ? `&fuelType=${fuelType}` : ''}`),

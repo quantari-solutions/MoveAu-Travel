@@ -1,7 +1,8 @@
-import { useState } from 'react';
-import { api, type FuelItem, type ParkingItem, type Prediction, type TrafficIncident } from '../api';
+import { useEffect, useRef, useState } from 'react';
+import { api, type FuelItem, type ParkingItem, type Prediction, type PredictionLive, type TrafficIncident } from '../api';
 import { DemoTag, ErrorNote, Icon, Loading, Pin, StateTag } from '../components';
 import { age, centsPerLitre, clock, money, parkingStateText } from '../format';
+import { onRefresh, trackRefresh } from '../refresh';
 import { useApi } from '../settings';
 
 function Close({ onClose }: { onClose: () => void }) {
@@ -55,8 +56,39 @@ export function FacilitySheet({ id, onClose, saved, onToggleSave, onDirections }
   const facility = useApi(() => api.facility(id), [id], 30_000);
   const history = useApi(() => api.history(id, 24), [id]);
   const [arrival, setArrival] = useState(() => defaultArrival(Date.now()));
-  const [prediction, setPrediction] = useState<{ result: Prediction; at: string } | null>(null);
+  const [prediction, setPrediction] = useState<{ result: Prediction; at: string; live: PredictionLive | null; note: string | null } | null>(null);
   const [predictError, setPredictError] = useState<string | null>(null);
+  const [predicting, setPredicting] = useState(false);
+  const arrivalRef = useRef(arrival);
+  arrivalRef.current = arrival;
+  const shown = useRef(false);
+  shown.current = prediction !== null;
+
+  const predict = async () => {
+    setPredictError(null);
+    setPredicting(true);
+    try {
+      // An arrival time that has passed (the sheet was left open) moves to the next sensible one.
+      let when = arrivalRef.current;
+      if (!(Date.parse(new Date(when).toISOString()) > Date.now() - 4 * 60_000)) {
+        when = defaultArrival(Date.now());
+        setArrival(when);
+      }
+      const iso = new Date(when).toISOString();
+      const response = await api.prediction(id, iso);
+      setPrediction({ result: response.data.prediction, at: iso, live: response.data.live ?? null, note: response.data.note ?? null });
+    } catch (error) {
+      setPredictError((error as Error).message);
+    } finally {
+      setPredicting(false);
+    }
+  };
+  const predictRef = useRef(predict);
+  predictRef.current = predict;
+  // Refresh (top bar) estimates again, with the latest live count, if an estimate is open.
+  useEffect(() => onRefresh(() => void (shown.current ? trackRefresh(predictRef.current()) : null)), []);
+  // A different car park starts without the last one's estimate.
+  useEffect(() => setPrediction(null), [id]);
 
   if (facility.error && !facility.data) return <ErrorNote message={facility.error} />;
   if (!facility.data) return <Loading what="car park" />;
@@ -68,17 +100,6 @@ export function FacilitySheet({ id, onClose, saved, onToggleSave, onDirections }
     : [prices.hourlyCents !== null ? `${money(prices.hourlyCents)}/h` : null, prices.earlyBirdCents !== null ? `early bird ${money(prices.earlyBirdCents)}` : null, prices.dailyMaxCents !== null ? `daily max ${money(prices.dailyMaxCents)}` : null]
         .filter(Boolean)
         .join(' · ') || 'Price unknown';
-
-  const predict = async () => {
-    setPredictError(null);
-    try {
-      const iso = new Date(arrival).toISOString();
-      const response = await api.prediction(id, iso);
-      setPrediction({ result: response.data.prediction, at: iso });
-    } catch (error) {
-      setPredictError((error as Error).message);
-    }
-  };
 
   return (
     <div className="list">
@@ -123,20 +144,39 @@ export function FacilitySheet({ id, onClose, saved, onToggleSave, onDirections }
           Arriving at
           <input type="datetime-local" value={arrival} onChange={(event) => setArrival(event.target.value)} />
         </label>
-        <button type="button" className="btn-outline" onClick={predict}>
-          Estimate spaces on arrival
+        <button type="button" className="btn-outline" onClick={() => void predict()} disabled={predicting} aria-busy={predicting}>
+          {predicting ? 'Estimating…' : 'Estimate spaces on arrival'}
         </button>
         {predictError ? <p className="error">{predictError}</p> : null}
         {prediction ? (
-          prediction.result.status === 'OK' ? (
-            <div className="notice">
-              About <strong>{prediction.result.expectedAvailable}</strong> spaces at {clock(prediction.at)} (likely range {prediction.result.lowerAvailable}–{prediction.result.upperAvailable}). Chance of at least one space:{' '}
-              {Math.round(prediction.result.probabilityAtLeastOne * 100)}%. Confidence {prediction.result.confidence}.<br />
-              <span className="faint">{prediction.result.method} Estimate, not a live count.</span>
-            </div>
-          ) : (
-            <div className="notice">{prediction.result.message} ({prediction.result.sampleSize} matching readings).</div>
-          )
+          <div className="notice">
+            {prediction.live && prediction.live.available !== null ? (
+              <>
+                <strong>Live now:</strong> {prediction.live.approximate ? '~' : ''}
+                {prediction.live.available} free{prediction.live.capacity !== null ? ` of ${prediction.live.capacity}` : ''} · {parkingStateText(prediction.live.state)} · updated {age(prediction.live.observedAt, Date.now())}
+                <br />
+              </>
+            ) : (
+              <>
+                <strong>Live now:</strong> no live count from the source at the moment.
+                <br />
+              </>
+            )}
+            {prediction.result.status === 'OK' ? (
+              <>
+                <strong>At {clock(prediction.at)}:</strong> about <strong>{prediction.result.expectedAvailable}</strong> spaces (likely range {prediction.result.lowerAvailable}–{prediction.result.upperAvailable}). Chance of at least one space:{' '}
+                {Math.round(prediction.result.probabilityAtLeastOne * 100)}%. Confidence {prediction.result.confidence}.<br />
+                <span className="faint">
+                  {prediction.result.method} Estimate, not a live count.{prediction.note ? ` ${prediction.note}` : ''}
+                </span>
+              </>
+            ) : (
+              <>
+                <strong>At {clock(prediction.at)}:</strong> no estimate yet ({prediction.result.sampleSize} past readings for that day and time).<br />
+                <span className="faint">{prediction.note ?? prediction.result.message}</span>
+              </>
+            )}
+          </div>
         ) : null}
       </div>
       <div className="sheet-actions">

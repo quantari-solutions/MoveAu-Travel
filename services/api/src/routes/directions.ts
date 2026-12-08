@@ -1,11 +1,9 @@
 import type { FastifyInstance } from 'fastify';
 import { ApiError, envelope, latSchema, lngSchema, type AppContext } from '../http';
-import { boundsOf, incidentsAlong, placesFromPhoton, routeFromTrip, valhallaRequest, type PhotonResponse, type Route, type TravelMode, type ValhallaResponse } from '../routing';
-
-/** Identifies the app to the routing and geocoding servers, as their usage policies ask. */
-const USER_AGENT = 'MoveAU/0.2 (travel app; test build)';
+import { boundsOf, incidentsAlong, placesFromPhoton, routeFromTrip, USER_AGENT, valhallaRequest, type Place, type PhotonResponse, type Route, type TravelMode, type ValhallaResponse } from '../routing';
+import { networkCode, placesFromStopFinder, stopFinderParams, TfnswError, type TfnswClient } from '../tfnsw';
 const ROUTE_NOTICE = 'Route and directions: © OpenStreetMap contributors, routed by Valhalla. Travel times do not include live traffic; incidents are live.';
-const PLACES_NOTICE = 'Places: © OpenStreetMap contributors, search by Photon.';
+const PLACES_NOTICE = 'Places: Transport for NSW, and © OpenStreetMap contributors (Photon).';
 
 const point = { type: 'object', required: ['lng', 'lat'], additionalProperties: false, properties: { lng: lngSchema, lat: latSchema } } as const;
 
@@ -32,14 +30,27 @@ class TtlCache<T> {
 
 export interface DirectionsDeps {
   fetch: typeof fetch;
+  /** Transport for NSW place finder; null when no key is set. */
+  tfnsw?: TfnswClient | null;
 }
 
-async function getJson<T>(deps: DirectionsDeps, url: string, what: string): Promise<{ status: number; body: T }> {
+/** Merges two result lists, the first one's places first, skipping a later place with the same name within 300 m. */
+export function mergePlaces(first: Place[], second: Place[], limit = 10): Place[] {
+  const merged = [...first];
+  for (const place of second) {
+    const duplicate = merged.some((other) => other.name.toLowerCase() === place.name.toLowerCase() && Math.abs(other.location.lat - place.location.lat) < 0.003 && Math.abs(other.location.lng - place.location.lng) < 0.003);
+    if (!duplicate) merged.push(place);
+  }
+  return merged.slice(0, limit);
+}
+
+async function getJson<T>(deps: DirectionsDeps, url: string, what: string, timeoutMs = 15_000): Promise<{ status: number; body: T }> {
   let response: Response;
   try {
-    response = await deps.fetch(url, { headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' }, signal: AbortSignal.timeout(15_000) });
+    response = await deps.fetch(url, { headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' }, signal: AbortSignal.timeout(timeoutMs) });
   } catch (error) {
-    throw new ApiError(502, 'UPSTREAM_UNREACHABLE', `The ${what} service did not answer (${(error as Error).name === 'TimeoutError' ? 'timed out' : 'no connection'}).`);
+    const timedOut = (error as Error).name === 'TimeoutError';
+    throw Object.assign(new ApiError(502, 'UPSTREAM_UNREACHABLE', `The ${what} service did not answer (${timedOut ? 'timed out' : 'no connection'}).`), { networkCode: timedOut ? 'timeout' : networkCode(error) });
   }
   let body: T;
   try {
@@ -121,14 +132,29 @@ export function directionsRoutes(app: FastifyInstance, context: AppContext, deps
       const now = context.now();
       let places = placeCache.get(key, now);
       if (!places) {
+        // Transport for NSW's place finder (suburbs, stations, streets, landmarks in NSW) and
+        // Photon (OpenStreetMap, all of Australia) are asked together; either one is enough.
+        const tfnsw = deps.tfnsw?.configured && context.config.ENABLE_TFNSW_TRIP_PLANNER ? deps.tfnsw : null;
+        const fromTfnsw = tfnsw ? tfnsw.get('/v1/tp/stop_finder', stopFinderParams(q)).then((body) => placesFromStopFinder(body)) : Promise.resolve<Place[]>([]);
         const params = new URLSearchParams({ q, limit: '8', lang: 'en', bbox: '112,-44.5,154.5,-9' });
         if (near) {
           params.set('lon', String(near.lng));
           params.set('lat', String(near.lat));
         }
-        const { status, body } = await getJson<PhotonResponse>(deps, `${context.config.GEOCODER_URL.replace(/\/$/, '')}/api/?${params}`, 'place search');
-        if (status !== 200) throw new ApiError(502, 'UPSTREAM_ERROR', `The place search service could not answer (HTTP ${status}).`);
-        places = placesFromPhoton(body);
+        const fromPhoton = getJson<PhotonResponse>(deps, `${context.config.GEOCODER_URL.replace(/\/$/, '')}/api/?${params}`, 'place search', 6_000).then(({ status, body }) => {
+          if (status !== 200) throw new ApiError(502, 'UPSTREAM_ERROR', `The place search service could not answer (HTTP ${status}).`);
+          return placesFromPhoton(body);
+        });
+        const [tfnswResult, photonResult] = await Promise.allSettled([fromTfnsw, fromPhoton]);
+        const failed = (result: PromiseSettledResult<Place[]>) => (result.status === 'rejected' ? (result.reason as Error) : null);
+        for (const [source, error] of [['tfnsw-stop-finder', failed(tfnswResult)], ['photon', failed(photonResult)]] as const) {
+          // The search words are never logged.
+          if (error) request.log.warn({ event: 'place-search-source-failed', source, failure: error instanceof TfnswError ? error.failure : (error as ApiError).code, status: error instanceof TfnswError ? error.status : null, code: error instanceof TfnswError ? error.cause_code : ((error as { networkCode?: string | null }).networkCode ?? null) });
+        }
+        if (tfnswResult.status === 'rejected' && photonResult.status === 'rejected') {
+          throw new ApiError(502, 'UPSTREAM_UNREACHABLE', 'Place search is not answering just now. Try again in a moment.');
+        }
+        places = mergePlaces(tfnswResult.status === 'fulfilled' ? tfnswResult.value : [], photonResult.status === 'fulfilled' ? photonResult.value : []);
         placeCache.set(key, places, now);
       }
       return envelope(context, places, [PLACES_NOTICE]);

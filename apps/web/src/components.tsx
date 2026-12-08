@@ -108,6 +108,7 @@ const ICONS: Record<string, ReactNode> = {
   search: <path d="M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zm5-2 5 5" />,
   report: <path d="M5 21V4h11l-1.5 4L16 12H5" />,
   update: <path d="M12 3v12m0 0-4-4m4 4 4-4M5 21h14" />,
+  refresh: <path d="M20 11a8 8 0 0 0-14.6-4.5M4 4v3h3M4 13a8 8 0 0 0 14.6 4.5M20 20v-3h-3" />,
   volume: <path d="M4 9v6h4l5 4V5L8 9zm12.5-1a5 5 0 0 1 0 8" />,
   mute: <path d="M4 9v6h4l5 4V5L8 9zm11 0 5 6m0-6-5 6" />,
   nearby: <path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11zm0-8.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z" />,

@@ -342,6 +342,15 @@ export function Profile({ settings, update }: { settings: Settings; update: (pat
                 </button>
               ))}
             </div>
+            <p className="muted" style={{ margin: '12px 0 10px' }}>Map</p>
+            <div className="segmented" role="group" aria-label="Map colours">
+              {([['light', 'Light'], ['dark', 'Match theme']] as Array<['light' | 'dark', string]>).map(([choice, label]) => (
+                <button key={choice} type="button" aria-pressed={settings.mapStyle === choice} onClick={() => update({ mapStyle: choice })}>
+                  {label}
+                </button>
+              ))}
+            </div>
+            <p className="faint" style={{ marginTop: 10 }}>The street map stays light even in the dark theme, so streets and names are easy to read. Choose Match theme for a dark map at night.</p>
           </Card>
           <Card title="Ask MoveAU">
             <p className="muted" style={{ marginBottom: 10 }}>Read answers aloud</p>

@@ -6,10 +6,12 @@ How the phone app's map, turn-by-turn directions, in-app updates and **Send repo
 
 The app opens on a full-screen map.
 
-- **Basemap.** OpenFreeMap's vector tiles (OpenStreetMap data, free, no key), drawn by MapLibre. If the tiles can't be loaded within 12 seconds the map switches to MoveAU's own simple style, so it never stays blank.
+- **Basemap.** OpenFreeMap's vector tiles (OpenStreetMap data, free, no key), drawn by MapLibre. The street map is **light** even when the app uses the dark theme, because the dark map was too hard to read; Profile, Display, Map, **Match theme** gives a dark map instead. If the tiles can't be loaded within 12 seconds the map switches to MoveAU's own simple style, so it never stays blank.
+- **One search.** On the map, the top bar shows only the name, Refresh and the LIVE pill; the map's own **Where to?** search is the place to search. Ask MoveAU is in the top bar on the other screens.
 - **Your location.** MoveAU asks for precise location once, then follows the phone's GPS about once a second while the app is open. You show as a blue dot with an accuracy circle and, while moving, a cone in the direction of travel. It stops when the app goes to the background; MoveAU doesn't track you in the background.
 - **Locate button.** Tap once to centre on you and follow; again to turn the map with your heading (compass); again to stop following. Dragging the map stops following too.
 - **Layers.** The chips at the top switch Parking, Fuel, Traffic and Transport on and off. What is shown is fetched for the part of the map on screen and refreshed while you look at it.
+- **Refresh.** The round-arrows button at the top right brings everything up to date for where you are now: it gets a new position fix, centres the map on you, and fetches again every live layer (parking, fuel, traffic, transport), Nearby, the car park or fuel station that is open, an arrival estimate that is open, a trip briefing that is shown (from your new position if it starts at My location), and the update check. It spins until those requests finish (at most 20 seconds), then says "Updated".
 - **Switching features.** The tabs along the bottom are Map, Nearby, Trips, Saved and Profile. The phone's back button always returns to the map.
 
 ## Directions and navigation
@@ -25,11 +27,11 @@ If you leave the route, MoveAU waits for two readings in a row off it (allowing 
 | What | Source | Notes |
 | --- | --- | --- |
 | Routes and turn instructions | The public Valhalla server run by FOSSGIS (`valhalla1.openstreetmap.de`), OpenStreetMap roads | Free, no key, run by volunteers, with a usage limit. MoveAU's server asks it, not the phone, and allows each phone 40 route requests a minute. **Not tested for heavy use;** a paid or self-hosted router is needed before many people use MoveAU. It doesn't know live traffic: times are typical times. |
-| Place search | Photon (`photon.komoot.io`), OpenStreetMap places | Free, no key. Results near you rank first; your position is rounded to about 1 km before it leaves MoveAU's server. |
+| Place search | Transport for NSW's place finder (suburbs, stations, stops, streets and landmarks in NSW), then Photon (`photon.komoot.io`, OpenStreetMap places in all of Australia) | Both are asked at once and either is enough; results search as you type from 2 letters, in Directions and on the Trips screen. What you type is never logged. Photon ranks results near you first; your position is rounded to about 1 km before it leaves MoveAU's server. Photon could not be reached from Render on 8 Dec 2026, which is why TfNSW was added. |
 | Incidents on the route | Transport for NSW Live Traffic hazards, from MoveAU's own database | Read fresh for every route request and kept if within 150 m of a driving route (60 m walking or cycling). NSW only. |
 | Map tiles | OpenFreeMap (`tiles.openfreemap.org`) | Free, no key. |
 
-All three outside services can be swapped on the server (`VALHALLA_URL`, `GEOCODER_URL`) without an app update.
+The router and Photon can be swapped on the server (`VALHALLA_URL`, `GEOCODER_URL`) without an app update.
 
 ## In-app updates
 
@@ -63,3 +65,4 @@ To switch GitHub issues on, create a fine-grained token at GitHub, Settings, Dev
 - Heavy use of the public Valhalla, Photon and OpenFreeMap services; their usage policies allow light use and need checking before a public launch.
 - That `sidestore://` links open SideStore on every SideStore version.
 - Live traffic in route times (the router uses typical speeds).
+- The TfNSW Trip Planner, place finder and car park history against the live API (tested with fixtures only), and whether Render can reach the Valhalla router.
