@@ -12,6 +12,8 @@ import { createClaudeUnderstander, type Understander } from './assistant-claude'
 import { ApiError, envelope, type AppContext } from './http';
 import { adminRoutes } from './routes/admin';
 import { assistantRoutes } from './routes/assistant';
+import { voiceRoutes } from './routes/voice';
+import { SpokenVoice } from './spoken-voice';
 import { costRoutes } from './routes/costs';
 import { fuelRoutes } from './routes/fuel';
 import { journeyRoutes } from './routes/journeys';
@@ -57,6 +59,8 @@ export interface ServerOptions {
   suburbs?: SuburbIndex | null;
   /** Places to eat from OpenStreetMap; null or absent when switched off. */
   foodPlaces?: FoodPlaces | null;
+  /** The natural voice. Defaults to one built from the configuration (null without a key); tests pass their own. */
+  spokenVoice?: SpokenVoice | null;
 }
 
 export async function buildServer(options: ServerOptions): Promise<FastifyInstance> {
@@ -159,6 +163,7 @@ export async function buildServer(options: ServerOptions): Promise<FastifyInstan
           return { status: response.statusCode, body: response.json() };
         },
       });
+      voiceRoutes(api, context, { voice: options.spokenVoice === undefined ? createSpokenVoice(options.config, upstreamFetch, (event) => app.log.info(event)) : options.spokenVoice });
       await api.register(async (admin) => adminRoutes(admin, context));
     },
     { prefix: '/api/v1' },
@@ -175,4 +180,11 @@ export async function buildServer(options: ServerOptions): Promise<FastifyInstan
     app.setNotFoundHandler((_request, reply) => reply.status(404).send({ error: { code: 'NOT_FOUND', message: 'Not found.' } }));
   }
   return app;
+}
+
+/** The natural voice from the configuration: null until its key is set. The gate on each request decides whether it is used. */
+export function createSpokenVoice(config: AppConfig, fetchImpl: typeof fetch, log: (event: Record<string, unknown>) => void): SpokenVoice | null {
+  const apiKey = config.SPOKEN_VOICE_PROVIDER === 'google' ? config.GOOGLE_TTS_API_KEY : config.ELEVENLABS_API_KEY;
+  if (!apiKey) return null;
+  return new SpokenVoice({ provider: config.SPOKEN_VOICE_PROVIDER, apiKey, voice: config.SPOKEN_VOICE_NAME, monthlyCharacters: config.SPOKEN_VOICE_MONTHLY_CHARACTERS, fetch: fetchImpl, log });
 }

@@ -83,8 +83,23 @@ export function rankVoices(voices: VoiceInfo[]): RankedVoice[] {
 }
 
 /** The chosen voice when it is still installed, otherwise the best one. */
+/** The Profile choice for the natural voice made on MoveAU's server. */
+export const SERVER_VOICE_ID = 'moveau:server';
+/** The Profile choice for the phone's own best voice, even when the server voice is available. */
+export const PHONE_VOICE_ID = 'moveau:phone';
+
 export function pickVoice(ranked: RankedVoice[], preferredId: string | null): RankedVoice | null {
   return (preferredId ? ranked.find((voice) => voice.id === preferredId) : undefined) ?? ranked[0] ?? null;
+}
+
+/**
+ * Whether the server's natural voice should read: chosen outright, or left
+ * automatic (null) while the server has it. A phone voice chosen by name, or
+ * "phone", keeps to the phone.
+ */
+export function useServerVoice(preferredId: string | null, serverAvailable: boolean): boolean {
+  if (!serverAvailable) return false;
+  return preferredId === null || preferredId === SERVER_VOICE_ID;
 }
 
 export const QUALITY_LABEL: Record<VoiceQuality, string> = { natural: 'Natural', enhanced: 'Enhanced', standard: 'Basic' };

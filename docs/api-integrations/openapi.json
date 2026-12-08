@@ -2206,6 +2206,52 @@
         }
       }
     },
+    "/api/v1/voice/status": {
+      "get": {
+        "summary": "Whether a natural (neural) voice reads answers on this server, and which",
+        "tags": [
+          "voice"
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/voice/speak": {
+      "post": {
+        "summary": "Reads text in the natural voice: MP3 audio. 503 with a reason when the voice is off, so the app uses the phone’s own voice",
+        "tags": [
+          "voice"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "text"
+                ],
+                "properties": {
+                  "text": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2000
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
     "/api/v1/admin/providers": {
       "get": {
         "summary": "Provider status with last errors and which credentials are set (never their values)",

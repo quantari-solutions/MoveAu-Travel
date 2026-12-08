@@ -4,8 +4,8 @@ import { api, apiUrl } from '../api';
 import { Card, ErrorNote, Icon, Loading, ScreenTitle } from '../components';
 import { age } from '../format';
 import { isNative, platform, tap } from '../native';
-import { useSpeech } from '../voice';
-import { describeVoice } from '../voices';
+import { useServerVoiceStatus, useSpeech } from '../voice';
+import { describeVoice, PHONE_VOICE_ID, SERVER_VOICE_ID } from '../voices';
 import { NO_FOOD_PREFERENCES, type Settings, type SpeakChoice, type ThemeChoice } from '../settings';
 import { useApi } from '../settings';
 import { NavigationCard, ReportCard, UpdatesCard } from './Support';
@@ -312,9 +312,13 @@ const VOICE_SAMPLE = "Hi, I'm MoveAU. Tell me where you're going, and I'll find 
 /** Which voice reads answers aloud. MoveAU picks the most natural one installed unless the traveller picks another. */
 function VoicePicker({ settings, update }: { settings: Settings; update: (patch: Partial<Settings>) => void }) {
   const speech = useSpeech(settings.voice);
+  const server = useServerVoiceStatus();
   if (!speech.supported) return <p className="faint">This browser can't read answers aloud.</p>;
   const best = speech.voices[0] ?? null;
-  const chosen = speech.voices.some((voice) => voice.id === settings.voice) ? settings.voice! : '';
+  const serverOn = server?.available ?? false;
+  const chosen = settings.voice === SERVER_VOICE_ID && serverOn ? SERVER_VOICE_ID : settings.voice === PHONE_VOICE_ID ? PHONE_VOICE_ID : speech.voices.some((voice) => voice.id === settings.voice) ? settings.voice! : '';
+  const serverName = server?.provider === 'elevenlabs' ? 'ElevenLabs' : 'Google';
+  const automatic = serverOn ? `Automatic (MoveAU natural voice)` : best ? `Automatic (${best.shortName})` : 'Automatic';
   const where = isNative() ? platform() : 'web';
   const tip =
     where === 'ios'
@@ -328,7 +332,9 @@ function VoicePicker({ settings, update }: { settings: Settings; update: (patch:
         <label className="field">
           Voice
           <select value={chosen} onChange={(event) => update({ voice: event.target.value || null })}>
-            <option value="">{best ? `Automatic (${best.shortName})` : 'Automatic'}</option>
+            <option value="">{automatic}</option>
+            {serverOn ? <option value={SERVER_VOICE_ID}>MoveAU natural voice · Australian · Human-like ({serverName})</option> : null}
+            {serverOn ? <option value={PHONE_VOICE_ID}>{best ? `This phone's own voice (${best.shortName})` : "This phone's own voice"}</option> : null}
             {speech.voices.map((voice) => (
               <option key={voice.id} value={voice.id}>
                 {describeVoice(voice)}
@@ -340,8 +346,15 @@ function VoicePicker({ settings, update }: { settings: Settings; update: (patch:
           {speech.speaking ? 'Stop' : 'Hear this voice'}
         </button>
       </div>
-      {speech.voice ? <p className="faint">Answers are read by {describeVoice(speech.voice)}.</p> : null}
-      {best && best.quality !== 'natural' ? <p className="faint">{tip}</p> : null}
+      {speech.natural ? (
+        <p className="faint">
+          Answers are read by MoveAU's natural voice, made on MoveAU's server by {serverName}'s neural speech. Only the words of each answer are sent there, never your location. If it can't answer, the phone's own voice reads.
+        </p>
+      ) : speech.voice ? (
+        <p className="faint">Answers are read by {describeVoice(speech.voice)}.</p>
+      ) : null}
+      {!serverOn && server ? <p className="faint">The human-like natural voice is not switched on on this server ({server.reason ?? 'not available'}). It needs a Google Cloud Text-to-Speech or ElevenLabs key on the server; see the deployment notes.</p> : null}
+      {!speech.natural && best && best.quality !== 'natural' ? <p className="faint">{tip}</p> : null}
     </div>
   );
 }

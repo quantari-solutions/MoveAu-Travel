@@ -305,7 +305,38 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<Envelop
   return body as Envelope<T>;
 }
 
+/** Whether the server reads answers in a natural (neural) voice, and which. */
+export interface VoiceStatus {
+  available: boolean;
+  reason: string | null;
+  provider: 'google' | 'elevenlabs' | null;
+  voice: string | null;
+  maxCharacters: number;
+}
+
+/** The natural voice reading `text`: MP3 bytes. Throws when the voice is off or failed, so the phone's own voice can read instead. */
+export async function speakAudio(text: string): Promise<Blob> {
+  const started = Date.now();
+  const path = '/voice/speak';
+  let response: Response;
+  try {
+    response = await fetch(apiUrl(path), { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'audio/mpeg' }, body: JSON.stringify({ text }) });
+  } catch {
+    recordRequest({ path, status: 0, ms: Date.now() - started, error: 'no answer' });
+    throw new ApiRequestError(0, SERVER_UNREACHABLE);
+  }
+  if (!response.ok) {
+    const body = (await response.json().catch(() => null)) as { error?: { message?: string } } | null;
+    const message = body?.error?.message ?? `Request failed (${response.status}).`;
+    recordRequest({ path, status: response.status, ms: Date.now() - started, error: message });
+    throw new ApiRequestError(response.status, message);
+  }
+  recordRequest({ path, status: response.status, ms: Date.now() - started });
+  return response.blob();
+}
+
 export const api = {
+  voiceStatus: () => request<VoiceStatus>('/voice/status'),
   meta: () => request<{ version: string; dataMode: string; store: string; environment: string }>('/meta'),
   parkingNearby: (lng: number, lat: number, radius = 2500, categories?: string) =>
     request<ParkingItem[]>(`/parking/nearby?lng=${lng}&lat=${lat}&radius=${radius}${categories ? `&categories=${categories}` : ''}`),

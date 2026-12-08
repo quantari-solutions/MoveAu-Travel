@@ -56,3 +56,15 @@ describe('choosing a voice', () => {
     expect(sentences('167.1 cents a litre')).toEqual(['167.1 cents a litre']);
   });
 });
+
+describe('the server voice choice', () => {
+  it('reads with the server when it is available and the traveller left it automatic or chose it', async () => {
+    const { useServerVoice, SERVER_VOICE_ID, PHONE_VOICE_ID } = await import('./voices');
+    expect(useServerVoice(null, true)).toBe(true);
+    expect(useServerVoice(SERVER_VOICE_ID, true)).toBe(true);
+    expect(useServerVoice(PHONE_VOICE_ID, true)).toBe(false);
+    expect(useServerVoice('com.apple.voice.premium.en-AU.Lee', true)).toBe(false);
+    expect(useServerVoice(null, false)).toBe(false);
+    expect(useServerVoice(SERVER_VOICE_ID, false)).toBe(false);
+  });
+});

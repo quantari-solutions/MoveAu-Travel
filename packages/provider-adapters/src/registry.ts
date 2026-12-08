@@ -70,6 +70,24 @@ export const AI_ASSISTANT_DESCRIPTOR: ProviderDescriptor = {
   notes: 'Turns the words of a request into a structured query. Answers are built from MoveAU data, never written by the model. Off by default; the free built-in parser is used instead.',
 };
 
+export const SPOKEN_VOICE_DESCRIPTOR: ProviderDescriptor = {
+  id: 'spoken-voice', name: 'Natural voice (Google Cloud Text-to-Speech or ElevenLabs)', kind: 'commercial', jurisdictions: [...JURISDICTIONS], capabilities: ['ai.language'],
+  credentialEnvVars: ['GOOGLE_TTS_API_KEY', 'ELEVENLABS_API_KEY'], enableFlag: 'ENABLE_SPOKEN_VOICE', paid: true,
+  docsUrl: 'https://cloud.google.com/text-to-speech/docs', pricingUrl: 'https://cloud.google.com/text-to-speech/pricing',
+  licence: null, attribution: null, refreshSeconds: null, quota: null, verification: 'UNVERIFIED',
+  notes: 'Reads answers aloud in a human-sounding neural voice. Only the words of the answer are sent. Off by default; the phone\'s own voice reads instead.',
+};
+
+export function spokenVoiceStatus(config: AppConfig): { status: ProviderStatus; reason: string } {
+  if (!config.ENABLE_SPOKEN_VOICE) return { status: 'DISABLED', reason: 'ENABLE_SPOKEN_VOICE is false. The phone\'s own voice reads answers.' };
+  const key = config.SPOKEN_VOICE_PROVIDER === 'google' ? config.GOOGLE_TTS_API_KEY : config.ELEVENLABS_API_KEY;
+  if (!key) return { status: 'MISSING_CREDENTIALS', reason: `ENABLE_SPOKEN_VOICE is on but ${config.SPOKEN_VOICE_PROVIDER === 'google' ? 'GOOGLE_TTS_API_KEY' : 'ELEVENLABS_API_KEY'} is missing.` };
+  if (!config.ENABLE_PAID_APIS) return { status: 'DISABLED', reason: 'ENABLE_PAID_APIS is false.' };
+  if (config.MONTHLY_API_BUDGET_AUD <= 0) return { status: 'DISABLED', reason: 'MONTHLY_API_BUDGET_AUD is 0. A budget must be approved first.' };
+  if (config.SPOKEN_VOICE_MONTHLY_CHARACTERS === 0) return { status: 'DISABLED', reason: 'SPOKEN_VOICE_MONTHLY_CHARACTERS is 0.' };
+  return { status: 'CONNECTED', reason: `${config.SPOKEN_VOICE_PROVIDER === 'google' ? 'Google Cloud Text-to-Speech' : 'ElevenLabs'} is configured. Connection is confirmed on the first successful request.` };
+}
+
 export function aiAssistantStatus(config: AppConfig): { status: ProviderStatus; reason: string } {
   if (!config.ENABLE_AI_ASSISTANT) return { status: 'DISABLED', reason: 'ENABLE_AI_ASSISTANT is false. Ask MoveAU uses the free built-in parser.' };
   if (!config.ANTHROPIC_API_KEY) return { status: 'MISSING_CREDENTIALS', reason: 'ENABLE_AI_ASSISTANT is on but ANTHROPIC_API_KEY is missing.' };
@@ -90,6 +108,7 @@ export function registryEntries(adapters: ProviderAdapter[], config: AppConfig):
   return [
     ...adapters.map((adapter) => ({ descriptor: adapter.descriptor, ...adapter.configuredStatus(config), implemented: true })),
     { descriptor: AI_ASSISTANT_DESCRIPTOR, ...aiAssistantStatus(config), implemented: true },
+    { descriptor: SPOKEN_VOICE_DESCRIPTOR, ...spokenVoiceStatus(config), implemented: true },
     ...PLANNED_PROVIDERS.map((descriptor) => ({ descriptor, status: 'NOT_IMPLEMENTED' as const, reason: descriptor.notes, implemented: false })),
   ];
 }

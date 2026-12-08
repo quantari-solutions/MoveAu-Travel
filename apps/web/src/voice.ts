@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { combineHeard } from '@moveau/assistant';
 import { isNative } from './native';
-import { pickVoice, rankVoices, sentences, type RankedVoice, type VoiceInfo } from './voices';
+import { api, speakAudio, type VoiceStatus } from './api';
+import { pickVoice, rankVoices, sentences, useServerVoice, type RankedVoice, type VoiceInfo } from './voices';
 
 /**
  * Voice for Ask MoveAU. In the iOS and Android apps it uses the phone's own
@@ -245,9 +246,65 @@ export function useVoices(): RankedVoice[] {
   return useMemo(() => rankVoices(voices), [voices]);
 }
 
+/**
+ * The server's natural voice, asked about once and again every ten minutes, so
+ * a key switched on in Render is picked up without reopening the app.
+ */
+let serverVoice: VoiceStatus | null = null;
+let serverVoiceAskedAt = 0;
+const serverVoiceListeners = new Set<() => void>();
+const SERVER_VOICE_RECHECK_MS = 10 * 60_000;
+
+function refreshServerVoice(force = false): void {
+  if (!force && Date.now() - serverVoiceAskedAt < SERVER_VOICE_RECHECK_MS) return;
+  serverVoiceAskedAt = Date.now();
+  void api
+    .voiceStatus()
+    .then((response) => {
+      serverVoice = response.data;
+      serverVoiceListeners.forEach((listener) => listener());
+    })
+    .catch(() => undefined);
+}
+
+/** Whether MoveAU's server reads answers in a natural voice right now, and why not when it doesn't. */
+export function useServerVoiceStatus(): VoiceStatus | null {
+  const [status, setStatus] = useState(serverVoice);
+  useEffect(() => {
+    const listener = () => setStatus(serverVoice);
+    serverVoiceListeners.add(listener);
+    refreshServerVoice();
+    const onVisible = () => document.visibilityState === 'visible' && refreshServerVoice();
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      serverVoiceListeners.delete(listener);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, []);
+  return status;
+}
+
+/** Spoken sentences already fetched, so a repeated one ("Starting directions to Central") plays at once and costs nothing. */
+const spokenCache = new Map<string, string>();
+const SPOKEN_CACHE_SIZE = 40;
+async function spokenUrl(text: string): Promise<string> {
+  const hit = spokenCache.get(text);
+  if (hit) return hit;
+  const url = URL.createObjectURL(await speakAudio(text));
+  spokenCache.set(text, url);
+  if (spokenCache.size > SPOKEN_CACHE_SIZE) {
+    const oldest = spokenCache.keys().next().value as string;
+    URL.revokeObjectURL(spokenCache.get(oldest)!);
+    spokenCache.delete(oldest);
+  }
+  return url;
+}
+
 export interface VoiceOutput {
   supported: boolean;
   speaking: boolean;
+  /** True while the server's natural voice reads, rather than the phone's. */
+  natural: boolean;
   /** The voice answers are read in, or null while none is known. */
   voice: RankedVoice | null;
   voices: RankedVoice[];
@@ -263,12 +320,18 @@ export interface VoiceOutput {
  */
 export function useSpeech(preferredVoice: string | null = null): VoiceOutput {
   const native = isNative();
-  const supported = native || browserSpeech();
+  const server = useServerVoiceStatus();
+  const natural = useServerVoice(preferredVoice, server?.available ?? false);
+  const supported = native || browserSpeech() || natural;
   const [speaking, setSpeaking] = useState(false);
   const voices = useVoices();
   const voice = pickVoice(voices, preferredVoice);
   const voiceRef = useRef(voice);
   voiceRef.current = voice;
+  const naturalRef = useRef(natural);
+  naturalRef.current = natural;
+  // The audio element playing the natural voice, so Stop can stop it.
+  const player = useRef<HTMLAudioElement | null>(null);
   // Each new answer replaces the one being read; a finished older one must not clear the flag.
   const turn = useRef(0);
 
@@ -280,8 +343,12 @@ export function useSpeech(preferredVoice: string | null = null): VoiceOutput {
   const cancel = useCallback(() => {
     if (!supported) return;
     turn.current += 1;
+    if (player.current) {
+      player.current.pause();
+      player.current = null;
+    }
     if (native) void import('@capacitor-community/text-to-speech').then(({ TextToSpeech }) => TextToSpeech.stop()).catch(() => undefined);
-    else speechSynthesis.cancel();
+    else if (browserSpeech()) speechSynthesis.cancel();
     setSpeaking(false);
   }, [supported, native]);
 
@@ -294,6 +361,55 @@ export function useSpeech(preferredVoice: string | null = null): VoiceOutput {
         if (turn.current === mine) setSpeaking(false);
       };
       setSpeaking(true);
+      if (player.current) {
+        player.current.pause();
+        player.current = null;
+      }
+      const phone = () => {
+        if (!native && !browserSpeech()) return done();
+        if (native) {
+          void import('@capacitor-community/text-to-speech')
+            .then(async ({ TextToSpeech }) => {
+              await TextToSpeech.stop().catch(() => undefined);
+              await TextToSpeech.speak({ text, lang: chosen?.lang ?? LISTEN_LANGUAGE, rate: 1, pitch: 1, volume: 1, category: 'playback', ...(chosen ? { voice: chosen.index } : {}) });
+            })
+            .catch(() => undefined)
+            .finally(done);
+          return;
+        }
+        speechSynthesis.cancel();
+        const browserVoice = chosen ? speechSynthesis.getVoices().find((item) => (item.voiceURI || item.name) === chosen.id) : undefined;
+        const parts = sentences(text);
+        parts.forEach((part, index) => {
+          const utterance = new SpeechSynthesisUtterance(part);
+          if (browserVoice) utterance.voice = browserVoice;
+          utterance.lang = browserVoice?.lang ?? LISTEN_LANGUAGE;
+          utterance.rate = 1;
+          if (index === parts.length - 1) utterance.onend = done;
+          utterance.onerror = done;
+          speechSynthesis.speak(utterance);
+        });
+      };
+      // The natural voice first; the phone's own reads if the server is off, slow or out of allowance.
+      if (naturalRef.current) {
+        void spokenUrl(text)
+          .then((url) => {
+            if (turn.current !== mine) return;
+            const audio = new Audio(url);
+            player.current = audio;
+            audio.onended = done;
+            audio.onerror = () => {
+              if (turn.current === mine) phone();
+            };
+            return audio.play().catch(() => {
+              if (turn.current === mine) phone();
+            });
+          })
+          .catch(() => {
+            if (turn.current === mine) phone();
+          });
+        return;
+      }
       if (native) {
         void import('@capacitor-community/text-to-speech')
           .then(async ({ TextToSpeech }) => {
@@ -319,5 +435,5 @@ export function useSpeech(preferredVoice: string | null = null): VoiceOutput {
     },
     [supported, native],
   );
-  return { supported, speaking, voice, voices, speak, cancel };
+  return { supported, speaking, natural, voice, voices, speak, cancel };
 }

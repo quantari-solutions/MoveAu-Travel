@@ -139,6 +139,21 @@ export const envSchema = z.object({
   AI_ASSISTANT_MONTHLY_REQUEST_LIMIT: nonNegativeInt(1000),
 
   /**
+   * A natural, human-sounding voice for the answers the app reads aloud, from
+   * Google Cloud Text-to-Speech or ElevenLabs. Off by default; it also needs
+   * ENABLE_PAID_APIS, a budget and the provider's key. Without it the phone's
+   * own voice reads. Only the words of the answer are sent, never a location.
+   */
+  ENABLE_SPOKEN_VOICE: bool(false),
+  SPOKEN_VOICE_PROVIDER: z.enum(['google', 'elevenlabs']).default('google'),
+  GOOGLE_TTS_API_KEY: optionalSecret,
+  ELEVENLABS_API_KEY: optionalSecret,
+  /** Google: a voice name (default en-AU-Chirp3-HD-Aoede). ElevenLabs: a voice id (default the premade "Rachel"). */
+  SPOKEN_VOICE_NAME: z.string().trim().default(''),
+  /** Characters read by the paid voice per calendar month (UTC); 0 stops it. */
+  SPOKEN_VOICE_MONTHLY_CHARACTERS: nonNegativeInt(300_000),
+
+  /**
    * Routes and turn-by-turn directions for driving, walking and cycling, from a
    * Valhalla routing server (OpenStreetMap data). The default is the free public
    * server run by FOSSGIS, meant for light use: fine for testing, but a
