@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bell, frameAt, INTRO_MS, seg, shouldPlay } from './intro';
+import { bell, frameAt, INTRO_MS, seg, shouldPlay } from './introTimeline';
 
 describe('the opening', () => {
   it('eases each part in at its time and holds it', () => {

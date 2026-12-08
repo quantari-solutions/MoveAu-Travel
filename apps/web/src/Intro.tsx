@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { frameAt, INTRO_MS } from './intro';
+import { frameAt, INTRO_MS } from './introTimeline';
 
 /**
  * The MoveAU opening: the Quantari Signature card as TheatreSync plays it

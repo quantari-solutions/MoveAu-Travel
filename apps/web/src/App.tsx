@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from './api';
 import { AskBar } from './AskBar';
 import { Intro } from './Intro';
-import { shouldPlay, type IntroGate } from './intro';
+import { shouldPlay, type IntroGate } from './introTimeline';
 import { Icon } from './components';
 import { addCheck, setAutomaticReports, startDiagnostics } from './diagnostics';
 import { getLocation, pauseLocation, startLocation } from './location';
