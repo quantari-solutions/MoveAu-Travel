@@ -270,6 +270,8 @@ export function VehicleSheet({ vehicle, following, onFollow, onClose }: { vehicl
     );
   }
   const line = lineName(vehicle.mode, vehicle.routeId);
+  // The feed's trip description, such as "16:48 Cronulla Station to Bondi Junction Station".
+  const trip = vehicle.label?.trim() || null;
   const heading = headingText(vehicle.bearing);
   const speed = speedKmh(vehicle.speedMetresPerSecond);
   const full = occupancyText(vehicle.occupancy);
@@ -287,7 +289,7 @@ export function VehicleSheet({ vehicle, following, onFollow, onClose }: { vehicl
       <div className="card-title" style={{ marginBottom: 0 }}>
         <div>
           <p className="section-label">{modeName(vehicle.mode)} · live service</p>
-          <h2 style={{ fontSize: 18 }}>{line ?? vehicle.label ?? `${modeName(vehicle.mode)} service`}</h2>
+          <h2 style={{ fontSize: 18 }}>{line ?? trip ?? `${modeName(vehicle.mode)} service`}</h2>
         </div>
         <Close onClose={onClose} />
       </div>
@@ -296,10 +298,10 @@ export function VehicleSheet({ vehicle, following, onFollow, onClose }: { vehicl
         {vehicle.source.synthetic ? <DemoTag /> : null}
       </div>
       <dl className="facts">
-        {line && vehicle.label ? (
+        {line && trip ? (
           <>
-            <dt>Service</dt>
-            <dd>{vehicle.label}</dd>
+            <dt>Trip</dt>
+            <dd>{trip}</dd>
           </>
         ) : null}
         <dt>Moving</dt>

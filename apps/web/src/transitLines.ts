@@ -6,7 +6,13 @@ import type { TransportMode } from '@moveau/shared-types';
  * A code MoveAU doesn't know is shown as the code itself, never guessed.
  */
 
-/** Sydney Trains route codes start with the line's code (for example "BMT_1a"). */
+/**
+ * Sydney Trains route codes start with the line's code (for example "BMT_1a").
+ * Checked against the live feed on 8 Dec 2026, when these codes arrived: IWL,
+ * ESI, APS, WST, CCN, NSN, NTH, SCO, BMT, CMB, SHL, HUN, OLY, and also RTTA,
+ * CTY, T3 and T6. RTTA and CTY are not named here because their meaning isn't
+ * confirmed; T3 and T6 are shown by number only.
+ */
 const SYDNEY_TRAINS_LINES: Record<string, string> = {
   APS: 'T8 Airport & South Line',
   BMT: 'Blue Mountains Line',
@@ -40,14 +46,16 @@ export function modeName(mode: TransportMode): string {
 /** The line's name from its route code, or null when MoveAU doesn't know the code. */
 export function lineName(mode: TransportMode, routeId: string | null): string | null {
   if (!routeId) return null;
+  const code = routeId.split(/[_\s-]/)[0]!.toUpperCase();
   if (mode === 'metro') {
+    // The live Metro feed sends "SMNW" (Sydney Metro North West), the M1 line.
+    if (code === 'SMNW') return 'M1 Metro line';
     const metro = /\bM(\d)\b/i.exec(routeId.replace(/_/g, ' '));
     return metro ? `M${metro[1]} Metro line` : null;
   }
   if (mode === 'train') {
-    const code = routeId.split(/[_\s-]/)[0]!.toUpperCase();
-    // Non-revenue moves and added trips have their own codes, not a line.
-    if (code === 'RTTA' || code === 'NONREV') return 'Not in passenger service';
+    const numbered = /^T(\d)$/.exec(code);
+    if (numbered) return `T${numbered[1]} line`;
     return SYDNEY_TRAINS_LINES[code] ?? null;
   }
   return null;

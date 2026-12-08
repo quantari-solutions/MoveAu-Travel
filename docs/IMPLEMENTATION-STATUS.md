@@ -108,4 +108,4 @@ These were run, and passed, on 7 December 2026:
 5. Add accounts, privacy notice and data deletion before collecting any personal data (see [security and privacy](security/SECURITY-AND-PRIVACY.md)).
 6. Load-test the API and the worker against the quotas.
 7. Build and test the iOS and Android apps on real phones, sign Android with the existing key, and submit the live build (see the [release guide](mobile/APP-STORE-RELEASE.md)).
-8. Choose a places provider for food suggestions, find out why the TfNSW Trip Planner returns no fare tickets, and compare the live vehicle route codes (Render log: `vehicle-fields`) with the line names the app shows on the yellow dots.
+8. Choose a places provider for food suggestions, find out why the TfNSW Trip Planner returns no fare tickets, and confirm what the Sydney Trains route codes `RTTA` and `CTY` mean (Render log: `vehicle-fields`).

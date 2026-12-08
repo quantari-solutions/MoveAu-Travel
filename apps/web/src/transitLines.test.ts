@@ -5,7 +5,11 @@ describe('live vehicle wording', () => {
   it('names Sydney Trains and Metro lines from route codes, and leaves unknown codes unnamed', () => {
     expect(lineName('train', 'BMT_1a')).toBe('Blue Mountains Line');
     expect(lineName('train', 'APS_2')).toBe('T8 Airport & South Line');
-    expect(lineName('train', 'RTTA_DEF')).toBe('Not in passenger service');
+    expect(lineName('train', 'IWL_1c')).toBe('T2 Leppington & Inner West Line');
+    expect(lineName('train', 'T3_1a')).toBe('T3 line');
+    expect(lineName('train', 'RTTA_DEF')).toBeNull();
+    expect(lineName('train', 'CTY_1')).toBeNull();
+    expect(lineName('metro', 'SMNW_1')).toBe('M1 Metro line');
     expect(lineName('train', 'XYZ_1')).toBeNull();
     expect(lineName('metro', 'SMNW_M1')).toBe('M1 Metro line');
     expect(lineName('metro', 'unknown')).toBeNull();
