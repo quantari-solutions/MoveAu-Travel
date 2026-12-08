@@ -144,6 +144,9 @@ export interface DataStore {
   recordQualityIssue(issue: QualityIssue): Promise<void>;
   qualityIssues(limit: number): Promise<QualityIssue[]>;
 
+  /** Deletes every demonstration (synthetic) record. Live-only deployments run it at start-up. Returns how many records went. */
+  removeSynthetic(): Promise<number>;
+
   close(): Promise<void>;
 }
 

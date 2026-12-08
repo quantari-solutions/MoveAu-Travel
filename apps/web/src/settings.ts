@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Cuisine, FoodPreferences, FuelType } from '@moveau/shared-types';
 import { setStatusBar } from './native';
 
@@ -19,11 +19,15 @@ export interface Settings {
   /** The cuisine picked as first choice in Profile, or null. Places serving it are suggested before the other liked cuisines. */
   favouriteCuisine: Cuisine | null;
   suggestFood: boolean;
+  /** Send a problem report by itself when the app hits an error. No location is ever included. */
+  autoReports: boolean;
+  /** Speak turn-by-turn directions while navigating. */
+  navVoice: boolean;
 }
 
 export const NO_FOOD_PREFERENCES: FoodPreferences = { diets: [], likes: [], avoid: [], maxPriceLevel: null };
 const DEFAULTS: Settings = {
-  theme: 'dark', fuelType: 'U91', consumption: 8, litres: 50, speakAnswers: 'voice', voice: null, food: NO_FOOD_PREFERENCES, favouriteCuisine: null, suggestFood: true,
+  theme: 'dark', fuelType: 'U91', consumption: 8, litres: 50, speakAnswers: 'voice', voice: null, food: NO_FOOD_PREFERENCES, favouriteCuisine: null, suggestFood: true, autoReports: true, navVoice: true,
 };
 
 /**
@@ -120,23 +124,54 @@ export function useSaved(): [SavedItem[], (item: Omit<SavedItem, 'savedAt'>) => 
   return [saved, toggle, isSaved];
 }
 
-/** Loads an API call, refreshing on an interval. Errors are shown, not hidden. */
+/** Waits between tries after a failed request: quick at first, then every minute. */
+const RETRY_MS = [4_000, 10_000, 30_000, 60_000];
+
+/**
+ * Loads an API call, refreshing on an interval and when the app comes back to
+ * the screen. A failed request is tried again by itself, and the last good
+ * answer stays on screen meanwhile; `error` says what went wrong, for a calm
+ * note, and the failure is recorded for "Send report".
+ */
 export function useApi<T>(load: () => Promise<T>, deps: unknown[], refreshMs?: number): { data: T | null; error: string | null; loading: boolean; reload: () => void } {
   const [state, setState] = useState<{ data: T | null; error: string | null; loading: boolean }>({ data: null, error: null, loading: true });
   const [tick, setTick] = useState(0);
+  const failures = useRef(0);
   useEffect(() => {
     let cancelled = false;
+    let retry: ReturnType<typeof setTimeout> | null = null;
+    setState((current) => (current.loading ? current : { ...current, loading: true }));
     load()
-      .then((data) => !cancelled && setState({ data, error: null, loading: false }))
-      .catch((error: Error) => !cancelled && setState((current) => ({ data: current.data, error: error.message, loading: false })));
+      .then((data) => {
+        if (cancelled) return;
+        failures.current = 0;
+        setState({ data, error: null, loading: false });
+      })
+      .catch((error: Error) => {
+        if (cancelled) return;
+        setState((current) => ({ data: current.data, error: error.message, loading: false }));
+        retry = setTimeout(() => setTick((value) => value + 1), RETRY_MS[Math.min(failures.current, RETRY_MS.length - 1)]);
+        failures.current++;
+      });
     return () => {
       cancelled = true;
+      if (retry) clearTimeout(retry);
     };
   }, [...deps, tick]);
   useEffect(() => {
     if (!refreshMs) return;
-    const timer = setInterval(() => setTick((value) => value + 1), refreshMs);
-    return () => clearInterval(timer);
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') setTick((value) => value + 1);
+    }, refreshMs);
+    // Back from the background: fetch at once rather than showing old data until the next refresh.
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') setTick((value) => value + 1);
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, [refreshMs]);
-  return { ...state, reload: () => setTick((value) => value + 1) };
+  return { ...state, reload: useCallback(() => setTick((value) => value + 1), []) };
 }

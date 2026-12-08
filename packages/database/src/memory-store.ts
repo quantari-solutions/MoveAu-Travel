@@ -230,5 +230,44 @@ export class MemoryStore implements DataStore {
     return this.issues.slice(0, limit).map(copy);
   }
 
+  async removeSynthetic(): Promise<number> {
+    let removed = 0;
+    const drop = <T>(map: Map<string, T>, synthetic: (value: T) => boolean) => {
+      for (const [key, value] of map) {
+        if (!synthetic(value)) continue;
+        map.delete(key);
+        removed++;
+      }
+    };
+    drop(this.facilities, (facility) => facility.source.synthetic);
+    for (const id of [...this.occupancy.keys(), ...this.history.keys()]) {
+      if (this.facilities.has(id)) continue;
+      if (this.occupancy.delete(id)) removed++;
+      this.history.delete(id);
+    }
+    drop(this.occupancy, (reading) => reading.source.synthetic);
+    for (const [id, list] of this.history) {
+      const kept = list.filter((reading) => !(reading as { synthetic?: boolean }).synthetic);
+      removed += list.length - kept.length;
+      this.history.set(id, kept);
+    }
+    drop(this.stations, (station) => station.source.synthetic);
+    for (const [id, list] of this.prices) {
+      const kept = this.stations.has(id) ? list.filter((price) => !price.source.synthetic) : [];
+      removed += list.length - kept.length;
+      if (kept.length) this.prices.set(id, kept);
+      else this.prices.delete(id);
+    }
+    drop(this.incidentById, (incident) => incident.sources.some((source) => source.synthetic));
+    for (const map of [this.segmentsByProvider, this.vehiclesByProvider, this.alertsByProvider] as Map<string, Array<{ source: { synthetic: boolean } }>>[]) {
+      for (const [id, list] of map) {
+        const kept = list.filter((item) => !item.source.synthetic);
+        removed += list.length - kept.length;
+        map.set(id, kept);
+      }
+    }
+    return removed;
+  }
+
   async close(): Promise<void> {}
 }

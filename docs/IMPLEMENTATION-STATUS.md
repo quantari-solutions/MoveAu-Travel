@@ -1,8 +1,8 @@
 # Implementation status
 
-Last updated 7 December 2026, on branch `claude/zen-hopper-ijicfx`.
+Last updated 8 December 2026, on branch `claude/zen-hopper-ijicfx`.
 
-**Summary:** Phase 1 foundation plus a working demo. **Not production-ready.** Since 8 Dec 2026 a test server on Render's free plan ([details](deployment/RENDER.md)) calls the real providers: Transport for NSW car parks, traffic hazards and train and Metro positions, NSW FuelCheck prices, and the City of Melbourne parking sensors. The SideStore iPhone builds get their data from it. Everything else (public transport trips, departures, food places, traffic flow) is still demonstration data, labelled DEMO wherever it appears.
+**Summary:** Phase 1 foundation plus a working demo. **Not production-ready.** Since 8 Dec 2026 a test server on Render's free plan ([details](deployment/RENDER.md)) calls the real providers: Transport for NSW car parks, traffic hazards and train and Metro positions, NSW FuelCheck prices, and the City of Melbourne parking sensors. The iPhone (SideStore) and Android test builds get their data from it. From 8 Dec 2026 it runs in **live mode**: nothing is demonstration data, and features without a connected provider (public transport trips and departures, food places, traffic flow) show nothing rather than samples. The phone app opens on a full-screen map that follows your location, with turn-by-turn directions, in-app updates and Send report ([details](mobile/NAVIGATION-AND-REPORTS.md)).
 
 ## Verified in this build
 
@@ -10,7 +10,7 @@ These were run, and passed, on 7 December 2026:
 
 | Check | Result |
 | --- | --- |
-| `npm test` with `TEST_DATABASE_URL` set (PostGIS 3.4 on PostgreSQL 16) | 359 tests in 20 files passed on 8 Dec 2026 (locally against PostGIS on PostgreSQL 16), including the database contract, migration and row-level security tests |
+| `npm test` with `TEST_DATABASE_URL` set (PostGIS 3.4 on PostgreSQL 16) | 392 tests in 24 files passed on 8 Dec 2026 (locally against PostGIS on PostgreSQL 16), including the database contract, migration and row-level security tests, directions (13), reports and in-app updates (8), and navigation (8) |
 | `npm run typecheck` (all packages, services and the web app) | No errors |
 | `npm run lint` | No errors or warnings |
 | `npm run build -w @moveau/web` | Builds |
@@ -20,6 +20,7 @@ These were run, and passed, on 7 December 2026:
 | App layout in Chromium (Playwright) at 390 × 844 with touch, and at 1280 px | Home, Trips (plan a trip, arrive-by, swap), Ask MoveAU full screen with a trip briefing and "Open in Trips", a food preference said to Ask MoveAU and saved to the Profile, Map, light theme, the desktop side rail. No console errors and no outside requests; screenshots checked by eye. |
 | iOS and Android projects (`cap add`, `cap sync`, icons and splash screens generated) | Generated and synced. **Not run on a phone or simulator.** Android compiles on GitHub: a test APK (`dev.moveau.integration.test`) is built and published on every push from 8 Dec 2026 ([Android test build](mobile/ANDROID-TEST.md)). |
 | iOS build for SideStore (GitHub Actions, macOS 26, Xcode 26.6) | Compiled unsigned for iPhone (arm64) and published as 0.2.1 with a SideStore source. The downloaded .ipa matched the source's checksum, size, version, build number, bundle ID and permissions, and holds all eight native plugins. **Not yet installed on a phone.** |
+| Map, directions and navigation in Chromium (Playwright) at iPhone 13 size with a stand-in GPS position, stand-in routes and place search (8 Dec 2026) | Full-screen map with the blue dot, layer chips, "Where to?", route preview with the route above the panel, the navigation banner and bottom bar, Nearby and Profile (App updates, Report a problem). Screenshots checked by eye. OpenFreeMap tiles could not be reached from the test machine, so the map fell back to MoveAU's own style, as designed. **Not run on a phone, and Valhalla and Photon not called for real.** |
 | Ask MoveAU in Chromium (Playwright), 390 px and 1280 px, dark and light | Typed questions, example chips, "Show on map" (flies to the place and opens its details), Escape to close. Voice checked with a stand-in recogniser: the heard words are asked and the answer is passed to speech synthesis; a refused microphone shows a clear message. Not tried with a real microphone. |
 | Live understanding and "Did you mean" in Chromium (Playwright), 320 px, stand-in recogniser and speech engine | While "from Kellyville to Paramatter tomorrow at 8" is said, the screen shows Trip, From Kellyville and To Paramatter (marked unsure). After the pause it asks, aloud and on screen, "Did you mean Parramatta?"; picking it answers the trip and reads a short spoken answer. "From rose hill to chatswood" is answered with Rouse Hill offered as "Did you mean". A typed unknown place offers the same choices, and "Ask as I said it" still asks. Profile lists the voices, best first, and previews one. No page errors, nothing scrolls sideways. |
 
@@ -42,6 +43,10 @@ These were run, and passed, on 7 December 2026:
 | iOS test builds for SideStore, with updates through a SideStore source | Yes | 7 unit tests for the source; workflow run checked | Demo build only |
 | Cost engine: pricing register, quota plans, projections | Yes | Unit tests | Generated CSV and JSON in `docs/financials` |
 | Admin endpoints (usage, budget, runs, data quality, polling plan) | Yes | Tests, including token checks | Off unless `ADMIN_API_TOKEN` is set |
+| Full-screen map: OpenFreeMap basemap with a fallback style, follows the phone's location about once a second while open (blue dot, accuracy circle, heading), follow and compass modes, layers for the area on screen | Yes | Browser checks (see above) | Live data; **not yet on a phone** |
+| Directions and turn-by-turn navigation: place search, up to 3 driving routes or a walking or cycling route, live NSW incidents on each route, spoken turns, rerouting, incidents ahead, screen kept on | Yes | 13 HTTP tests, 8 navigation unit tests, browser checks | Valhalla and Photon public servers, **not yet called for real or tested on a phone**; route times are typical, not live traffic |
+| In-app updates: the server reads the newest builds from GitHub; Android downloads, checks and installs the APK; iPhone opens SideStore | Yes | HTTP tests, unit tests | **Not yet tried on a phone** |
+| Send report: the app's own record of errors and failed requests, sent by hand or by itself; filed as GitHub issues | Yes | 6 HTTP tests (no coordinates, escaping, once a day per version) | Reports go to the Render log; GitHub issues need `GITHUB_REPORTS_TOKEN` on Render |
 | Ask MoveAU: built-in parser, answers from MoveAU data, `POST /api/v1/assistant/query` | Yes | 33 unit tests and 21 HTTP tests | Demo data only |
 | Ask MoveAU: Claude understanding (optional, paid) | Yes | HTTP tests with a stand-in for Claude: gate, cap, fallback, metering | **Not yet called with a real key** |
 | Ask MoveAU bar: typing, voice input (en-AU), spoken answers, "Show on map" | Yes | Browser checks (see above) | Uses the browser's speech services |

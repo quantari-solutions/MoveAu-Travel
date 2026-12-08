@@ -15,6 +15,8 @@ import type {
   VehiclePosition,
 } from '@moveau/shared-types';
 import type { AssistantAnswer, AssistantOption } from '@moveau/assistant';
+import { apiUrl } from './apiBase';
+import { recordRequest } from './diagnostics';
 import type { FoodPick, FuelPick, ParkingPick, TripBriefing, TripDisruption, TripMode, TripModeKind } from '@moveau/trips';
 
 export type { AssistantAnswer, AssistantOption };
@@ -152,6 +154,73 @@ export interface Projection {
   unknownSkus: string[];
 }
 
+export type TravelMode = 'drive' | 'walk' | 'cycle';
+
+/** One manoeuvre of a route, with the words to show and speak. */
+export interface RouteStep {
+  instruction: string;
+  spokenBefore: string | null;
+  spokenAlert: string | null;
+  spokenAfter: string | null;
+  /** Valhalla manoeuvre type (1 start, 4 destination, 10 right, 15 left, ...). */
+  type: number;
+  streetNames: string[];
+  distanceMetres: number;
+  durationSeconds: number;
+  startIndex: number;
+  endIndex: number;
+}
+
+export interface RouteIncident {
+  incident: TrafficIncident;
+  metresAlongRoute: number;
+  metresFromRoute: number;
+}
+
+export interface Route {
+  mode: TravelMode;
+  distanceMetres: number;
+  /** The routing server's estimate, without live traffic. */
+  durationSeconds: number;
+  geometry: Array<[number, number]>;
+  steps: RouteStep[];
+  /** Live incidents on or next to the route. */
+  incidents: RouteIncident[];
+}
+
+export interface Place {
+  name: string;
+  address: string;
+  location: { lng: number; lat: number };
+  kind: string | null;
+}
+
+export interface ProblemReport {
+  kind: 'manual' | 'automatic';
+  appVersion: string;
+  platform: string;
+  os?: string;
+  screen?: string;
+  summary: string;
+  note?: string;
+  errors?: Array<{ message: string; where?: string; count?: number; at?: string }>;
+  requests?: Array<{ path: string; status?: number; ms?: number; at?: string; error?: string }>;
+  checks?: Record<string, string | number | boolean | null>;
+}
+
+export interface ReportReceipt {
+  received: boolean;
+  receivedAt: string;
+  issue: { number: number; url: string } | null;
+  githubProblem: string | null;
+}
+
+/** The newest test builds, as published by the build workflows. */
+export interface LatestBuilds {
+  android: { version: string; build: number; url: string; sha256: string | null; size: number | null; publishedAt: string | null } | null;
+  ios: { version: string; build: number; sourceUrl: string; publishedAt: string | null } | null;
+}
+
 export class ApiRequestError extends Error {
   constructor(
     public readonly status: number,
@@ -161,23 +230,25 @@ export class ApiRequestError extends Error {
   }
 }
 
-const BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? '/api/v1';
-/** A full address on the API, for links (in the phone apps the API is on another host). */
-export const apiUrl = (path: string): string => `${BASE}${path}`;
+export { apiUrl };
 
 /** Shown when the server can't be reached. The test server sleeps when idle and takes up to a minute to wake. */
 export const SERVER_UNREACHABLE = "Can't reach the MoveAU server. If nobody has used it for a while it takes up to a minute to wake up, so try again shortly.";
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<Envelope<T>> {
+  const started = Date.now();
   let response: Response;
   try {
-    response = await fetch(`${BASE}${path}`, { ...init, headers: { Accept: 'application/json', ...(init.body ? { 'Content-Type': 'application/json' } : {}), ...init.headers } });
+    response = await fetch(apiUrl(path), { ...init, headers: { Accept: 'application/json', ...(init.body ? { 'Content-Type': 'application/json' } : {}), ...init.headers } });
   } catch {
     // fetch only rejects when no answer came back at all (offline, or the server is still starting).
+    recordRequest({ path, status: 0, ms: Date.now() - started, error: 'no answer' });
     throw new ApiRequestError(0, SERVER_UNREACHABLE);
   }
   const body = (await response.json().catch(() => null)) as { error?: { message?: string } } | null;
-  if (!response.ok) throw new ApiRequestError(response.status, body?.error?.message ?? `Request failed (${response.status}).`);
+  const message = response.ok ? undefined : (body?.error?.message ?? `Request failed (${response.status}).`);
+  recordRequest({ path, status: response.status, ms: Date.now() - started, error: message });
+  if (!response.ok) throw new ApiRequestError(response.status, message!);
   return body as Envelope<T>;
 }
 
@@ -209,5 +280,13 @@ export const api = {
   planTrip: (body: TripPlanBody) => request<TripBriefing>('/trips/plan', { method: 'POST', body: JSON.stringify(body) }),
   assistant: (body: { text: string; near?: { lng: number; lat: number }; defaults?: { fuelType: FuelType; litres: number; consumption: number }; food?: import('@moveau/shared-types').FoodPreferences; suggestFood?: boolean }) =>
     request<AssistantAnswer>('/assistant/query', { method: 'POST', body: JSON.stringify(body) }),
+  /** Routes from A to B with turn-by-turn steps and the live incidents on the way. */
+  directions: (body: { from: { lng: number; lat: number }; to: { lng: number; lat: number }; mode: TravelMode; alternatives?: boolean }) =>
+    request<{ routes: Route[] }>('/directions', { method: 'POST', body: JSON.stringify(body) }),
+  /** Places and addresses in Australia. `near` ranks nearby results first; the server rounds it to about 1 km. */
+  places: (q: string, near?: { lng: number; lat: number } | null) =>
+    request<Place[]>(`/places/search?q=${encodeURIComponent(q)}${near ? `&lng=${near.lng.toFixed(3)}&lat=${near.lat.toFixed(3)}` : ''}`),
+  report: (report: ProblemReport) => request<ReportReceipt>('/reports', { method: 'POST', body: JSON.stringify(report) }),
+  latestBuilds: () => request<LatestBuilds>('/app/latest'),
   admin: <T,>(path: string, token: string) => request<T>(`/admin/${path}`, { headers: { Authorization: `Bearer ${token}` } }),
 };

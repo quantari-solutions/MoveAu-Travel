@@ -2,41 +2,55 @@ import { useEffect, useRef, useState } from 'react';
 import { api } from './api';
 import { AskBar } from './AskBar';
 import { Icon } from './components';
+import { addCheck, setAutomaticReports, startDiagnostics } from './diagnostics';
+import { getLocation, pauseLocation, startLocation } from './location';
 import { startNative, tap } from './native';
 import { useApi, useSaved, useSettings } from './settings';
-import { Home } from './views/Home';
+import { installUpdate, useUpdateChecks, useUpdates } from './updates';
 import { LiveMap } from './views/LiveMap';
+import { Nearby } from './views/Nearby';
 import { Profile } from './views/Profile';
 import { Saved } from './views/Saved';
 import { Trips } from './views/Trips';
 
 const TABS = [
-  { id: 'home', label: 'Home', icon: 'home' },
   { id: 'map', label: 'Map', icon: 'map' },
+  { id: 'nearby', label: 'Nearby', icon: 'nearby' },
   { id: 'trips', label: 'Trips', icon: 'trips' },
   { id: 'saved', label: 'Saved', icon: 'saved' },
   { id: 'profile', label: 'Profile', icon: 'profile' },
 ] as const;
 type Tab = (typeof TABS)[number]['id'];
 
-// Plain names (#map) so links survive hosts that only pass a simple hash; older #/map links still work.
+// Plain names (#map) so links survive hosts that only pass a simple hash; older #/map and #home links still work.
 const fromHash = (): Tab => {
   const id = location.hash.replace(/^#\/?/, '');
-  return (TABS.find((tab) => tab.id === id)?.id ?? 'home') as Tab;
+  if (id === 'home') return 'nearby';
+  return (TABS.find((tab) => tab.id === id)?.id ?? 'map') as Tab;
 };
 
+startDiagnostics();
+addCheck('location', () => getLocation().status);
+addCheck('location accuracy (m)', () => {
+  const fix = getLocation().fix;
+  return fix ? Math.round(fix.accuracy) : null;
+});
+
 /**
- * The app shell: Ask MoveAU at the top, one screen at a time, and a tab bar
- * at the bottom (a side rail on tablets and desktops). The same shell runs in
- * the iOS and Android apps and in a browser.
+ * The app shell: Ask MoveAU at the top, the map first, and a tab bar at the
+ * bottom (a side rail on tablets and desktops). The same shell runs in the
+ * iOS and Android apps and in a browser.
  */
 export function App() {
   const [tab, setTab] = useState<Tab>(fromHash);
   const [settings, update] = useSettings();
   const [saved, toggleSaved, isSaved] = useSaved();
-  const meta = useApi(() => api.meta(), []);
+  const meta = useApi(() => api.meta(), [], 300_000);
   const [theme, setTheme] = useState<'dark' | 'light'>(() => (document.documentElement.dataset.theme === 'light' ? 'light' : 'dark'));
   const main = useRef<HTMLElement>(null);
+  const updates = useUpdates();
+  const [updateHidden, setUpdateHidden] = useState(false);
+  useUpdateChecks();
 
   useEffect(() => {
     const onHash = () => setTab(fromHash());
@@ -48,12 +62,27 @@ export function App() {
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
     return () => observer.disconnect();
   }, []);
-  // Android's back button: anything open closes first (see native.ts), then back to Home, then out of the app.
+  // The phone's position is followed while the app is on screen, and not in the background.
+  useEffect(() => {
+    void startLocation();
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void startLocation();
+      else pauseLocation();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, []);
+  useEffect(() => setAutomaticReports(settings.autoReports), [settings.autoReports]);
+  useEffect(() => {
+    addCheck('server data', () => meta.data?.data.dataMode ?? (meta.error ? `unreachable: ${meta.error}` : 'not answered yet'));
+    addCheck('server version', () => meta.data?.data.version ?? null);
+  }, [meta.data, meta.error]);
+  // Android's back button: anything open closes first (see native.ts), then back to the map, then out of the app.
   useEffect(
     () =>
       startNative(() => {
-        if (fromHash() === 'home') return false;
-        location.hash = 'home';
+        if (fromHash() === 'map') return false;
+        location.hash = 'map';
         return true;
       }),
     [],
@@ -66,42 +95,52 @@ export function App() {
   const go = (next: string) => {
     location.hash = next;
   };
-  const demo = meta.data ? meta.data.data.dataMode !== 'live' : true;
+  const mode = meta.data?.data.dataMode ?? null;
+  const live = mode === 'live';
 
   return (
     <div className={`app on-${tab}`}>
       <header className="topbar">
-        <a className="topbar-logo" href="#home" aria-label="MoveAU home">
+        <a className="topbar-logo" href="#map" aria-label="MoveAU map">
           <img src={`${import.meta.env.BASE_URL}quantari-cube.png`} alt="" width={24} height={30} />
         </a>
         <AskBar settings={settings} update={update} go={go} />
-        {demo ? (
-          <span className="tag demo-pill" title="This app is showing synthetic demonstration data">DEMO</span>
+        {mode === null ? null : live ? (
+          <span className="tag good demo-pill" title="Live data">LIVE</span>
         ) : (
-          <span className="tag good demo-pill">LIVE</span>
+          <span className="tag demo-pill" title="This server is showing sample data, not live data">SAMPLE</span>
         )}
       </header>
-      {demo ? (
-        <div className="demo-strip" role="status">
-          Demonstration data, not live. Don't use it for travel decisions.
+      {updates.available && updates.latest && !updateHidden ? (
+        <div className="update-strip" role="status">
+          <span>MoveAU {updates.latest.version} is ready.</span>
+          {updates.downloading !== null ? (
+            <span className="faint">Downloading {updates.downloading}%</span>
+          ) : (
+            <button type="button" className="link-btn" onClick={() => { tap(); void installUpdate(); }}>
+              Update
+            </button>
+          )}
+          <button type="button" className="icon-btn small" aria-label="Hide" onClick={() => setUpdateHidden(true)}>
+            <Icon name="close" />
+          </button>
+        </div>
+      ) : meta.error && !meta.data ? (
+        <div className="update-strip calm" role="status">
+          Connecting to live data… the server can take up to a minute to wake up.
         </div>
       ) : null}
 
       <main className="main" id="main" ref={main}>
-        {meta.error && !meta.data ? (
-          <div className="page">
-            <div className="notice error" role="alert">Cannot reach the MoveAU service ({meta.error}). Check your connection and try again.</div>
-          </div>
-        ) : null}
-        {tab === 'home' ? <Home settings={settings} go={go} /> : null}
         {tab === 'map' ? <LiveMap settings={settings} theme={theme} savedToggle={toggleSaved} isSaved={isSaved} /> : null}
-        {tab === 'trips' ? <Trips settings={settings} /> : null}
+        {tab === 'nearby' ? <Nearby settings={settings} go={go} /> : null}
+        {tab === 'trips' ? <Trips settings={settings} live={live} /> : null}
         {tab === 'saved' ? <Saved saved={saved} toggle={toggleSaved} go={go} /> : null}
         {tab === 'profile' ? <Profile settings={settings} update={update} /> : null}
       </main>
 
       <nav className="tabbar" aria-label="Main">
-        <a className="rail-brand" href="#home" aria-label="MoveAU home">
+        <a className="rail-brand" href="#map" aria-label="MoveAU map">
           <img src={`${import.meta.env.BASE_URL}quantari-cube.png`} alt="" width={30} height={38} />
           <span>
             <span className="brand-name gradient-text">MoveAU</span>

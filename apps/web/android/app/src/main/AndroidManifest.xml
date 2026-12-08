@@ -32,8 +32,10 @@
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- Approximate location, only when the traveller asks for "My location". -->
+    <!-- Location, while the app is open: the blue dot on the map, nearby parking and fuel, and turn-by-turn directions. -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-feature android:name="android.hardware.location.gps" android:required="false" />
     <uses-feature android:name="android.hardware.location" android:required="false" />
     <!-- The microphone permission for voice questions comes from the speech recognition plugin's own manifest. -->
     <uses-feature android:name="android.hardware.microphone" android:required="false" />

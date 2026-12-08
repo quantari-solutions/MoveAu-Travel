@@ -1,0 +1,139 @@
+import { api } from '../api';
+import { Card, ErrorNote, Icon, Loading, Pin, ScreenTitle } from '../components';
+import { age, distance, greeting, money } from '../format';
+import { retryLocation, useLocation } from '../location';
+import { requestDirections, showOnMap } from '../mapFocus';
+import { tap } from '../native';
+import type { Settings } from '../settings';
+import { useApi } from '../settings';
+
+/** About 15 km around the traveller, for disruptions near them. */
+const AROUND = 0.14;
+
+/**
+ * Nearby: live parking, fuel and disruptions around where the traveller is
+ * now. Everything here comes from live sources; nothing is a sample.
+ */
+export function Nearby({ settings, go }: { settings: Settings; go: (tab: string) => void }) {
+  const { status, fix } = useLocation();
+  // Rounded to about 1 km, so walking around does not reload everything.
+  const here = fix ? { lng: Number(fix.lng.toFixed(2)), lat: Number(fix.lat.toFixed(2)) } : null;
+  const key = here ? `${here.lng},${here.lat}` : null;
+  const parking = useApi(() => (here ? api.parkingNearby(here.lng, here.lat, 4_000) : Promise.resolve(null)), [key], 30_000);
+  const fuel = useApi(() => (here ? api.cheapest(here.lng, here.lat, settings.fuelType, settings.litres, settings.consumption, 10_000) : Promise.resolve(null)), [key, settings.fuelType, settings.litres, settings.consumption], 300_000);
+  const bbox = here ? [here.lng - AROUND, here.lat - AROUND, here.lng + AROUND, here.lat + AROUND].map((value) => value.toFixed(3)).join(',') : null;
+  const incidents = useApi(() => (bbox ? api.incidents(bbox) : Promise.resolve(null)), [bbox], 60_000);
+  const alerts = useApi(() => api.alerts(), [], 120_000);
+  const now = Date.now();
+
+  const nearbyIncidents = (incidents.data?.data ?? []).filter((incident) => !incident.ended);
+  const severeAlerts = (alerts.data?.data ?? []).filter((alert) => alert.severity !== 'info').slice(0, 5);
+
+  return (
+    <div className="page">
+      <ScreenTitle title={greeting(now)} sub="Live parking, fuel and disruptions around you." />
+
+      <button type="button" className="where-to" onClick={() => { tap(); requestDirections(); }}>
+        <span className="cell-icon accent"><Icon name="directions" /></span>
+        <span className="where-to-text">
+          <strong>Where to?</strong>
+          <span className="faint">Turn-by-turn directions, with live incidents on your route</span>
+        </span>
+        <span className="chev" aria-hidden="true"><Icon name="chevron" /></span>
+      </button>
+
+      {!fix ? (
+        <div className="notice calm" role="status">
+          {status === 'denied' ? (
+            <>
+              Location is off for MoveAU, so it can't show what's near you.{' '}
+              <button type="button" className="link-btn" onClick={() => void retryLocation()}>Try again</button> or allow location for MoveAU in the phone's Settings.
+            </>
+          ) : status === 'unsupported' ? (
+            "This device can't share its location. Use the map to look around."
+          ) : (
+            'Finding your location…'
+          )}
+        </div>
+      ) : null}
+
+      {fix ? (
+        <div className="grid-2">
+          <Card title="Parking near you" action={<button type="button" className="group-action" onClick={() => go('map')}>Map</button>}>
+            {parking.error && !parking.data ? <ErrorNote message={parking.error} /> : null}
+            {!parking.data?.data ? (
+              parking.error ? null : <Loading what="car parks" />
+            ) : parking.data.data.length === 0 ? (
+              <div className="empty">No car parks with live information within 4 km.</div>
+            ) : (
+              <div className="list">
+                {parking.data.data.slice(0, 6).map((item) => (
+                  <button key={item.facility.id} type="button" className="row" onClick={() => showOnMap({ kind: 'parking', id: item.facility.id, location: item.facility.location })}>
+                    <Pin indicator={item.indicator} compact />
+                    <div className="row-main">
+                      <div className="row-title">{item.facility.name}</div>
+                      <div className="faint">
+                        {distance(item.distanceMetres)} away · updated {age(item.occupancy?.source.observedAt, now)}
+                      </div>
+                    </div>
+                  </button>
+                ))}
+                <p className="faint">"~" marks counts the source estimates. Unknown is shown as "P ?", never as empty.</p>
+              </div>
+            )}
+          </Card>
+
+          <Card title={`Cheapest ${settings.fuelType} near you`}>
+            {fuel.error && !fuel.data ? <ErrorNote message={fuel.error} /> : null}
+            {!fuel.data?.data ? (
+              fuel.error ? null : <Loading what="fuel prices" />
+            ) : fuel.data.data.stations.length === 0 ? (
+              <div className="empty">No current {settings.fuelType} prices within 10 km.</div>
+            ) : (
+              <div className="list">
+                {fuel.data.data.stations.slice(0, 4).map((station, index) => (
+                  <button key={station.stationId} type="button" className="row" onClick={() => showOnMap({ kind: 'fuel', id: station.stationId, location: station.location })}>
+                    <span className={`tag ${index === 0 ? 'good' : 'neutral'}`}>#{index + 1}</span>
+                    <div className="row-main">
+                      <div className="row-title">{station.name}</div>
+                      <div className="faint">
+                        {station.centsPerLitre.toFixed(1)} c/L · {station.detourKm} km detour · {settings.litres} L costs {money(station.effectiveCostCents)}
+                      </div>
+                    </div>
+                    <span className={`mono ${station.savingsVersusNearestCents > 0 ? 'accent' : 'faint'}`}>{station.savingsVersusNearestCents > 0 ? `save ${money(station.savingsVersusNearestCents)}` : ''}</span>
+                  </button>
+                ))}
+                <p className="faint">Ranked by fill cost plus fuel burnt on the detour ({settings.consumption} L/100 km).</p>
+              </div>
+            )}
+          </Card>
+        </div>
+      ) : null}
+
+      <Card title={fix ? 'Disruptions near you' : 'Transport disruptions'}>
+        <div className="list">
+          {nearbyIncidents.slice(0, 8).map((incident) => (
+            <button key={incident.id} type="button" className="row" onClick={() => showOnMap({ kind: 'incident', id: incident.id, location: incident.location })}>
+              <span className={`tag ${incident.isClosure ? 'bad' : 'neutral'}`}>{incident.isClosure ? 'closure' : incident.category.replace('_', ' ')}</span>
+              <div className="row-main">
+                <div className="row-title">{incident.title}</div>
+                <div className="faint">Updated {age(incident.lastUpdatedAt, now)}</div>
+              </div>
+            </button>
+          ))}
+          {severeAlerts.map((alert) => (
+            <div key={alert.id} className="row">
+              <span className={`tag ${alert.severity === 'severe' ? 'bad' : ''}`}>{alert.severity}</span>
+              <div className="row-main">
+                <div className="row-title">{alert.title}</div>
+                {alert.description ? <div className="faint">{alert.description}</div> : null}
+              </div>
+            </div>
+          ))}
+          {(incidents.data || !fix) && alerts.data && nearbyIncidents.length + severeAlerts.length === 0 ? <div className="empty">No reported disruptions{fix ? ' near you' : ''}.</div> : null}
+          {(incidents.error && !incidents.data) || (alerts.error && !alerts.data) ? <ErrorNote message={incidents.error ?? alerts.error ?? ''} /> : null}
+        </div>
+      </Card>
+    </div>
+  );
+}

@@ -10,7 +10,7 @@ https://github.com/quantari-solutions/MoveAu-Travel/releases/download/sideload/s
 
 **Status:** builds have been published since 7 December 2026: 0.2.1 first, 0.2.2 (the fix for screens scrolling sideways), then 0.2.3 (natural voice, live understanding while you speak, and "Did you mean" choices). Each published .ipa was checked against the source (checksum, size, version, build number, bundle ID and permissions). The app has been installed on an iPhone through SideStore and a demo trip tried by voice, which led to the natural-voice and "Did you mean" changes in 0.2.3. From 0.2.6 (8 Dec 2026) the builds get their data from the MoveAU test server, and 0.2.8 adds the first-choice cuisine in Profile.
 
-These are **test builds**. Since 0.2.6 they show live Transport for NSW car parks, traffic hazards and train and Metro positions, NSW fuel prices and City of Melbourne parking sensors from the MoveAU test server on Render ([details](../deployment/RENDER.md)). Everything else is demonstration data, labelled DEMO. The test server sleeps when nobody uses it, so the first screen after a quiet spell can take up to a minute to load. Don't use these builds for travel decisions. They are not the App Store release (see the [release guide](APP-STORE-RELEASE.md)).
+These are **test builds**. Since 0.2.6 they show live Transport for NSW car parks, traffic hazards and train and Metro positions, NSW fuel prices and City of Melbourne parking sensors from the MoveAU test server on Render ([details](../deployment/RENDER.md)). With the server in live mode, nothing is demonstration data: a layer without a connected provider shows nothing rather than samples. Builds from this change on add a full-screen map that follows your location, turn-by-turn directions with live incidents on the route, in-app update notices and **Send report** ([navigation and reports](../mobile/NAVIGATION-AND-REPORTS.md)). The test server sleeps when nobody uses it, so the first screen after a quiet spell can take up to a minute to load. Don't use these builds for travel decisions. They are not the App Store release (see the [release guide](APP-STORE-RELEASE.md)).
 
 ## Install
 
@@ -27,7 +27,9 @@ Install from the source, not from a downloaded .ipa file: SideStore links an app
 
 Every push to the app's code on `main` (or on the current development branch) builds a new version. SideStore shows it under **My Apps** with an **Update** button. Pull down on My Apps to check now.
 
-Each build's version is `<major>.<minor>.<build number>`, for example `0.2.14`. SideStore offers an update only when this number goes up, so build numbers always increase.
+Each build's version is `<major>.<minor>.<build number>`, for example `0.2.30`. The build number is the number of commits, shared with the Android build of the same commit (see [Version numbers](ANDROID-TEST.md#version-numbers)); it never goes down. SideStore offers an update only when this number goes up.
+
+MoveAU also tells you itself: a few seconds after it opens it asks the MoveAU server for the newest build (read from `source.json`), and when there is one a strip and **Profile, App updates** offer **Update in SideStore**, which opens SideStore. If SideStore doesn't open, open it yourself and pull down on My Apps.
 
 ### Free Apple ID limits
 

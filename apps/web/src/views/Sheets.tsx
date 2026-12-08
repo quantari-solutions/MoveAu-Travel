@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { api, type FuelItem, type ParkingItem, type Prediction, type TrafficIncident } from '../api';
-import { DemoTag, ErrorNote, Loading, Pin, StateTag } from '../components';
+import { DemoTag, ErrorNote, Icon, Loading, Pin, StateTag } from '../components';
 import { age, centsPerLitre, clock, money, parkingStateText } from '../format';
 import { useApi } from '../settings';
 
@@ -16,6 +16,14 @@ function SaveButton({ saved, onToggle }: { saved: boolean; onToggle: () => void 
   return (
     <button type="button" className={saved ? 'btn-primary' : 'btn-outline'} onClick={onToggle} aria-pressed={saved}>
       {saved ? '★ Saved' : '☆ Save'}
+    </button>
+  );
+}
+
+function DirectionsButton({ onClick }: { onClick: () => void }) {
+  return (
+    <button type="button" className="btn-primary" onClick={onClick}>
+      <Icon name="directions" /> Directions
     </button>
   );
 }
@@ -43,7 +51,7 @@ function Sparkline({ readings, capacity }: { readings: Array<{ observedAt: strin
   );
 }
 
-export function FacilitySheet({ id, onClose, saved, onToggleSave }: { id: string; onClose: () => void; saved: boolean; onToggleSave: (item: ParkingItem) => void }) {
+export function FacilitySheet({ id, onClose, saved, onToggleSave, onDirections }: { id: string; onClose: () => void; saved: boolean; onToggleSave: (item: ParkingItem) => void; onDirections?: (item: ParkingItem) => void }) {
   const facility = useApi(() => api.facility(id), [id], 30_000);
   const history = useApi(() => api.history(id, 24), [id]);
   const [arrival, setArrival] = useState(() => defaultArrival(Date.now()));
@@ -131,12 +139,15 @@ export function FacilitySheet({ id, onClose, saved, onToggleSave }: { id: string
           )
         ) : null}
       </div>
-      <SaveButton saved={saved} onToggle={() => onToggleSave(item)} />
+      <div className="sheet-actions">
+        {onDirections ? <DirectionsButton onClick={() => onDirections(item)} /> : null}
+        <SaveButton saved={saved} onToggle={() => onToggleSave(item)} />
+      </div>
     </div>
   );
 }
 
-export function FuelSheet({ item, onClose, saved, onToggleSave }: { item: FuelItem; onClose: () => void; saved: boolean; onToggleSave: () => void }) {
+export function FuelSheet({ item, onClose, saved, onToggleSave, onDirections }: { item: FuelItem; onClose: () => void; saved: boolean; onToggleSave: () => void; onDirections?: () => void }) {
   const now = Date.now();
   return (
     <div className="list">
@@ -165,7 +176,10 @@ export function FuelSheet({ item, onClose, saved, onToggleSave }: { item: FuelIt
         </tbody>
       </table>
       <p className="faint">Reported {age(item.prices[0]?.current?.reportedAt ?? null, now)} · Source: {item.station.source.providerName}</p>
-      <SaveButton saved={saved} onToggle={onToggleSave} />
+      <div className="sheet-actions">
+        {onDirections ? <DirectionsButton onClick={onDirections} /> : null}
+        <SaveButton saved={saved} onToggle={onToggleSave} />
+      </div>
     </div>
   );
 }

@@ -48,3 +48,21 @@ export function schematicStyle(theme: 'dark' | 'light'): StyleSpecification {
 }
 
 export const BASEMAP_STYLE_URL = (import.meta.env.VITE_BASEMAP_STYLE_URL as string | undefined) || null;
+
+/**
+ * The street map under MoveAU's layers: OpenFreeMap's vector tiles (free, no
+ * key, OpenStreetMap data), like the street maps in other maps apps. A style
+ * can be set with VITE_BASEMAP_STYLE_URL. The self-contained prototype keeps
+ * the schematic map, because it must not load anything from other sites.
+ */
+const OPENFREEMAP = {
+  light: 'https://tiles.openfreemap.org/styles/liberty',
+  dark: 'https://tiles.openfreemap.org/styles/dark',
+};
+
+/** The basemaps to try, in order, for a theme. The last is always the schematic map, which needs nothing from the network. */
+export function basemapChoices(theme: 'dark' | 'light', mode = import.meta.env.MODE): Array<string | StyleSpecification> {
+  if (mode === 'prototype') return [schematicStyle(theme)];
+  if (BASEMAP_STYLE_URL) return [BASEMAP_STYLE_URL, schematicStyle(theme)];
+  return theme === 'dark' ? [OPENFREEMAP.dark, OPENFREEMAP.light, schematicStyle(theme)] : [OPENFREEMAP.light, schematicStyle(theme)];
+}

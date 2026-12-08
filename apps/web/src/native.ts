@@ -1,5 +1,4 @@
 import { Capacitor } from '@capacitor/core';
-import type { LngLat } from '@moveau/shared-types';
 
 /**
  * The bridge to the iOS and Android apps (Capacitor). In a browser every
@@ -67,36 +66,53 @@ export function onBack(close: () => void): () => void {
   return () => removeEventListener('moveau:back', listener);
 }
 
-export class LocationError extends Error {
-  constructor(
-    public readonly reason: 'denied' | 'unavailable' | 'unsupported',
-    message: string,
-  ) {
-    super(message);
-  }
+/** The app's version: from the iOS or Android app itself, or from the build for the web. */
+export interface AppVersion {
+  version: string;
+  /** The build number both apps share (it goes up with every commit), or null when unknown. */
+  build: number | null;
+  label: string;
 }
 
-/** The traveller's position, once, after they ask for it. The app asks the operating system's permission. */
-export async function currentPosition(): Promise<LngLat> {
-  if (isNative()) {
-    const { Geolocation } = await import('@capacitor/geolocation');
-    try {
-      const permission = await Geolocation.requestPermissions({ permissions: ['coarseLocation'] });
-      if (permission.location === 'denied' && permission.coarseLocation === 'denied') throw new LocationError('denied', 'Location access was refused.');
-      const position = await Geolocation.getCurrentPosition({ enableHighAccuracy: false, timeout: 10_000, maximumAge: 300_000 });
-      return { lng: position.coords.longitude, lat: position.coords.latitude };
-    } catch (error) {
-      if (error instanceof LocationError) throw error;
-      const text = String((error as Error).message ?? error);
-      throw new LocationError(/denied|permission/i.test(text) ? 'denied' : 'unavailable', text);
+let versionInfo: Promise<AppVersion> | null = null;
+
+export function appVersion(): Promise<AppVersion> {
+  versionInfo ??= (async () => {
+    if (isNative()) {
+      try {
+        const { App } = await import('@capacitor/app');
+        const info = await App.getInfo();
+        const build = Number.parseInt(info.build, 10);
+        return { version: info.version, build: Number.isFinite(build) ? build : null, label: `${info.version} (build ${info.build})` };
+      } catch {
+        // Fall through to the build's own version.
+      }
     }
-  }
-  if (!('geolocation' in navigator)) throw new LocationError('unsupported', 'This browser cannot share a location.');
-  return new Promise((resolve, reject) =>
-    navigator.geolocation.getCurrentPosition(
-      (position) => resolve({ lng: position.coords.longitude, lat: position.coords.latitude }),
-      (failure) => reject(new LocationError(failure.code === failure.PERMISSION_DENIED ? 'denied' : 'unavailable', failure.message)),
-      { enableHighAccuracy: false, timeout: 10_000, maximumAge: 300_000 },
-    ),
-  );
+    const version = (import.meta.env.VITE_APP_VERSION as string | undefined) || 'web';
+    const build = Number.parseInt((import.meta.env.VITE_APP_BUILD as string | undefined) ?? '', 10);
+    return { version, build: Number.isFinite(build) ? build : null, label: Number.isFinite(build) ? `${version} (build ${build})` : version };
+  })();
+  return versionInfo;
+}
+
+/** "Android 16", "iOS 18.1": the operating system, without the rest of the browser's description. */
+export function osName(agent = navigator.userAgent): string {
+  const android = /Android (\d+(?:\.\d+)?)/.exec(agent);
+  if (android) return `Android ${android[1]}`;
+  const ios = /(?:iPhone|iPad|CPU) OS (\d+)_(\d+)/.exec(agent);
+  if (ios) return `iOS ${ios[1]}.${ios[2]}`;
+  if (/Mac OS X/.test(agent)) return 'macOS';
+  if (/Windows/.test(agent)) return 'Windows';
+  if (/Linux/.test(agent)) return 'Linux';
+  return 'unknown';
+}
+
+/**
+ * Opens a web address outside the app. In the iOS and Android apps, Capacitor
+ * hands any address that is not the app's own to the system (the browser, or
+ * the app that handles it, such as SideStore), so a plain navigation is enough.
+ */
+export function openExternal(url: string): void {
+  if (isNative()) location.href = url;
+  else window.open(url, '_blank', 'noopener');
 }

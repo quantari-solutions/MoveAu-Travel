@@ -569,6 +569,16 @@ export class PostgresStore implements DataStore {
     }));
   }
 
+  async removeSynthetic(): Promise<number> {
+    // Children first, then the places they belong to (whose other rows cascade).
+    const tables = ['parking_occupancy_history', 'parking_occupancy', 'fuel_prices', 'vehicle_positions', 'service_alerts', 'traffic_segments', 'traffic_incidents', 'parking_facilities', 'fuel_stations'];
+    return this.tx(async (client) => {
+      let removed = 0;
+      for (const table of tables) removed += (await client.query(`delete from ${table} where synthetic`)).rowCount ?? 0;
+      return removed;
+    });
+  }
+
   async close(): Promise<void> {
     await this.pool.end();
   }

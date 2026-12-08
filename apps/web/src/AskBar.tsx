@@ -3,7 +3,8 @@ import { mergeFood, readingsToOffer, understand, type Reading, type UnderstoodSl
 import { api, type AssistantAnswer, type AssistantOption, type Envelope } from './api';
 import { DemoTag, Icon, Notices } from './components';
 import { openTrip, showOnMap } from './mapFocus';
-import { currentPosition, LocationError, onBack, tap } from './native';
+import { currentPosition, LocationError } from './location';
+import { onBack, tap } from './native';
 import { foodToSend, type Settings } from './settings';
 import { TripView } from './TripView';
 import { useSpeech, useVoiceInput } from './voice';

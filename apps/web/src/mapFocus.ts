@@ -59,3 +59,28 @@ export function useTripFocus(): [TripBriefing | null, () => void] {
   }, []);
   return [trip, clear];
 }
+
+/** A request to open Directions on the map, from another screen. */
+let pendingDirections = false;
+const directionListeners = new Set<() => void>();
+
+export function requestDirections(): void {
+  pendingDirections = true;
+  directionListeners.forEach((listener) => listener());
+  location.hash = 'map';
+}
+
+export function useDirectionsRequest(): [boolean, () => void] {
+  const wanted = useSyncExternalStore(
+    (listener) => {
+      directionListeners.add(listener);
+      return () => directionListeners.delete(listener);
+    },
+    () => pendingDirections,
+  );
+  const clear = useCallback(() => {
+    pendingDirections = false;
+    directionListeners.forEach((listener) => listener());
+  }, []);
+  return [wanted, clear];
+}

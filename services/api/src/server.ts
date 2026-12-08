@@ -20,6 +20,9 @@ import { providerRoutes } from './routes/providers';
 import { trafficRoutes } from './routes/traffic';
 import { transportRoutes } from './routes/transport';
 import { tripRoutes } from './routes/trips';
+import { directionsRoutes } from './routes/directions';
+import { reportRoutes } from './routes/reports';
+import { appUpdateRoutes } from './routes/app-updates';
 
 export const API_VERSION = '0.2.0';
 
@@ -33,6 +36,8 @@ export interface ServerOptions {
   /** Built web app to serve at /, when present. */
   webRoot?: string | null;
   rateLimitPerMinute?: number;
+  /** HTTP client for the routing, place search and GitHub calls (tests pass a fake). */
+  fetch?: typeof fetch;
   /**
    * Claude for Ask MoveAU. Defaults to one built from the configuration
    * (null without a key); tests pass their own. It is used only when the
@@ -117,6 +122,9 @@ export async function buildServer(options: ServerOptions): Promise<FastifyInstan
       fuelRoutes(api, context);
       journeyRoutes(api, context);
       tripRoutes(api, context);
+      directionsRoutes(api, context, { fetch: options.fetch ?? fetch });
+      reportRoutes(api, context, { fetch: options.fetch ?? fetch });
+      appUpdateRoutes(api, context, { fetch: options.fetch ?? fetch });
       providerRoutes(api, context);
       costRoutes(api, context);
       assistantRoutes(api, context, {

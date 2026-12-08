@@ -64,6 +64,34 @@ for (const harness of harnesses) {
       await syncAllProviders(store);
     });
 
+    it('removes every demonstration record and keeps live ones', async () => {
+      const parking = demoParking(NOW);
+      const fuel = demoFuel(NOW);
+      const demoFacility = parking.facilities[0]!;
+      const liveFacility = { ...demoFacility, id: 'tfnsw-carpark:test', providerId: 'tfnsw-carpark', providerFacilityId: 'test', source: { ...demoFacility.source, providerId: 'tfnsw-carpark', synthetic: false } };
+      const demoReading = parking.occupancy.find((o) => o.facilityId === demoFacility.id)!;
+      const liveReading = { ...demoReading, facilityId: liveFacility.id, source: { ...demoReading.source, providerId: 'tfnsw-carpark', synthetic: false } };
+      await store.saveParking([...parking.facilities, liveFacility], [...parking.occupancy, liveReading]);
+      await store.saveFuel(fuel.stations, fuel.prices);
+      await store.saveIncidents('moveau-demo', demoIncidents(NOW));
+      await store.saveSegments('moveau-demo', demoTrafficSegments(NOW));
+      await store.saveVehicles('moveau-demo', demoVehicles(NOW));
+      await store.saveAlerts('moveau-demo', demoAlerts(NOW));
+
+      expect(await store.removeSynthetic()).toBeGreaterThan(0);
+
+      const everywhere = { center: liveFacility.location, radiusMetres: 200_000, limit: 500 };
+      expect((await store.nearbyParking(everywhere)).map((record) => record.facility.id)).toEqual([liveFacility.id]);
+      expect((await store.parkingFacility(liveFacility.id))?.occupancy?.source.synthetic).toBe(false);
+      expect(await store.nearbyFuel(everywhere)).toEqual([]);
+      const sydney = { bbox: { west: 150, south: -35, east: 152, north: -33 } };
+      expect(await store.incidents(sydney)).toEqual([]);
+      expect(await store.segments(sydney)).toEqual([]);
+      expect(await store.vehicles(sydney)).toEqual([]);
+      expect(await store.alerts()).toEqual([]);
+      expect(await store.removeSynthetic()).toBe(0);
+    });
+
     it('round-trips a parking facility and its occupancy without turning unknowns into zeros', async () => {
       const snapshot = demoParking(NOW);
       await store.saveParking(snapshot.facilities, snapshot.occupancy);

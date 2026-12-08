@@ -4,9 +4,10 @@ name: iOS build for SideStore
 # so a phone with SideStore can install MoveAU and get every new build as an update.
 # SideStore signs the app with the phone owner's Apple ID. See docs/mobile/SIDESTORE.md.
 #
-# The app gets its data from the MoveAU test server on Render (MOVEAU_API_BASE):
-# live where a provider is connected, demonstration data labelled DEMO otherwise.
+# The app gets live data from the MoveAU server on Render (MOVEAU_API_BASE).
 # With MOVEAU_API_BASE empty, the API runs inside the app on demonstration data.
+# The version number is shared with the Android build of the same commit, and the
+# app offers new builds itself (Profile, App updates) by reading source.json.
 
 on:
   push:
@@ -40,6 +41,8 @@ jobs:
       GH_REPO: ${{ github.repository }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the whole history, to count commits for the version number
 
       - uses: actions/setup-node@v4
         with:
@@ -49,20 +52,29 @@ jobs:
       - run: npm ci
 
       - name: Version
-        # SideStore offers an update only when major.minor.patch goes up, so each build is <major>.<minor>.<build number>.
+        # SideStore offers an update only when major.minor.patch goes up.
+        # One number for both phones: a commit gets the same version on Android and iPhone,
+        # 0.2.<number of commits>. It never goes down: if the count is lower than the build
+        # already published (after a squash merge, say), it continues from that build.
         run: |
           base=$(node -p "require('./apps/web/package.json').version.split('.').slice(0, 2).join('.')")
-          echo "VERSION=$base.$GITHUB_RUN_NUMBER" >> "$GITHUB_ENV"
-          echo "BUILD=$GITHUB_RUN_NUMBER" >> "$GITHUB_ENV"
-          echo "IPA=MoveAU-$base.$GITHUB_RUN_NUMBER.ipa" >> "$GITHUB_ENV"
+          count=$(git rev-list --count HEAD)
+          published=$(gh release download "$RELEASE_TAG" -p source.json -O - 2>/dev/null | jq -r '.apps[0].versions[0].buildVersion // 0' || echo 0)
+          build=$count
+          if [ "$count" -lt "${published:-0}" ] 2>/dev/null; then build=$((published + 1)); fi
+          echo "VERSION=$base.$build" >> "$GITHUB_ENV"
+          echo "BUILD=$build" >> "$GITHUB_ENV"
+          echo "IPA=MoveAU-$base.$build.ipa" >> "$GITHUB_ENV"
+          echo "Version $base.$build (commits: $count, last published build: ${published:-none})" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Build the web layer and copy it into the iOS project
         working-directory: apps/web
-        # The app gets its data from the MoveAU test server on Render (live where a
-        # provider is connected, demonstration data labelled DEMO otherwise).
+        # The app gets live data from the MoveAU server on Render.
         # Leave VITE_API_BASE empty to build the app on its built-in demo data.
         env:
           VITE_API_BASE: ${{ env.MOVEAU_API_BASE }}
+          VITE_APP_VERSION: ${{ env.VERSION }}
+          VITE_APP_BUILD: ${{ env.BUILD }}
         run: |
           npm run build:app
           npx cap sync ios
@@ -105,7 +117,7 @@ jobs:
           base="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG"
           subject=$(git log -1 --format=%s)
           if [ -n "$MOVEAU_API_BASE" ]; then
-            data_note="Uses the MoveAU test server: live data where connected, demonstration data labelled DEMO."
+            data_note="Live data from the MoveAU server."
           else
             data_note="Demonstration data only."
           fi
@@ -132,13 +144,13 @@ jobs:
         run: |
           base="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG"
           cat > "$RUNNER_TEMP/notes.md" <<EOF
-          Test builds of MoveAU for **SideStore**. They run on demonstration data inside the app: nothing is live, so don't use them for travel decisions.
+          Test builds of MoveAU for **SideStore**. They show live parking, fuel, traffic and transport data from the MoveAU server, with directions and live incidents along the route.
 
           **Add this source in SideStore** (Sources, then +):
 
           \`$base/source.json\`
 
-          Then install MoveAU from the source. New builds appear in SideStore as updates.
+          Then install MoveAU from the source. New builds appear in SideStore as updates, and MoveAU itself says when one is ready (Profile, App updates).
 
           Latest: version $VERSION (build $BUILD), from commit ${GITHUB_SHA::7} on ${GITHUB_REF_NAME}.
           How it works: docs/mobile/SIDESTORE.md.

@@ -8,6 +8,7 @@ import { useSpeech } from '../voice';
 import { describeVoice } from '../voices';
 import { NO_FOOD_PREFERENCES, type Settings, type SpeakChoice, type ThemeChoice } from '../settings';
 import { useApi } from '../settings';
+import { NavigationCard, ReportCard, UpdatesCard } from './Support';
 
 const STATUS_TONE: Record<string, string> = { CONNECTED: 'good', LIVE: 'good', DEMO: '', CONFIGURED: '', ERROR: 'bad', MISSING_CREDENTIALS: 'bad', DISABLED: 'neutral', NOT_IMPLEMENTED: 'neutral', BUILT_NOT_ENABLED: 'neutral', PLANNED: 'neutral', NONE: 'neutral' };
 const statusTag = (status: string) => <span className={`tag ${STATUS_TONE[status] ?? 'neutral'}`}>{status.replaceAll('_', ' ').toLowerCase()}</span>;
@@ -331,6 +332,8 @@ export function Profile({ settings, update }: { settings: Settings; update: (pat
       </ScreenTitle>
       {tab === 'preferences' ? (
         <>
+          <UpdatesCard />
+          <ReportCard settings={settings} update={update} />
           <Card title="Display">
             <div className="segmented" role="group" aria-label="Theme">
               {(['dark', 'light', 'system'] as ThemeChoice[]).map((choice) => (
@@ -351,9 +354,10 @@ export function Profile({ settings, update }: { settings: Settings; update: (pat
             </div>
             <VoicePicker settings={settings} update={update} />
             <p className="faint" style={{ marginTop: 10 }}>
-              Speech uses your phone's or browser's own speech recognition. Apple, Google and some browsers, such as Chrome and Edge, may send what you say to their servers to turn it into text. Your location is used only when you tap “Use my location” or pick “My location”, and only for that visit.
+              Speech uses your phone's or browser's own speech recognition. Apple, Google and some browsers, such as Chrome and Edge, may send what you say to their servers to turn it into text. Your location is used while the app is open, to show where you are and what is nearby; it is not stored.
             </p>
           </Card>
+          <NavigationCard settings={settings} update={update} />
           <FoodCard settings={settings} update={update} />
           <Card title="Your car">
             <div className="form-grid">
@@ -376,7 +380,7 @@ export function Profile({ settings, update }: { settings: Settings; update: (pat
             </div>
           </Card>
           <Card title="Privacy">
-            <p className="muted">Preferences, food choices and saved places stay on this device. MoveAU does not track your location history. The map loads no third-party tiles unless an operator configures a map provider.</p>
+            <p className="muted">Preferences, food choices and saved places stay on this device. MoveAU does not keep your location or a history of where you have been: it is sent to the MoveAU server only to find what is nearby and to plan routes. The street map comes from OpenFreeMap (OpenStreetMap data), which sees which map tiles are loaded, like any map.</p>
           </Card>
           <Card title="About">
             <div className="brand" style={{ gap: 14 }}>

@@ -4,7 +4,8 @@ import { api, type Journey, type SavingsResult, type TripBriefing } from '../api
 import { Card, DemoTag, ErrorNote, Icon, Loading, Notices, ScreenTitle } from '../components';
 import { clock, duration, journeyLabel, money } from '../format';
 import { useTripFocus } from '../mapFocus';
-import { currentPosition, LocationError, tap } from '../native';
+import { currentPosition, LocationError } from '../location';
+import { tap } from '../native';
 import { foodToSend, type Settings } from '../settings';
 import { useApi } from '../settings';
 import { TripView } from '../TripView';
@@ -366,7 +367,7 @@ const SECTIONS = [
   ['fuel', 'Fuel savings'],
 ] as const;
 
-export function Trips({ settings }: { settings: Settings }) {
+export function Trips({ settings, live = false }: { settings: Settings; live?: boolean }) {
   const [section, setSection] = useState<(typeof SECTIONS)[number][0]>('plan');
   const [focus] = useTripFocus();
   useEffect(() => {
@@ -376,7 +377,7 @@ export function Trips({ settings }: { settings: Settings }) {
     <div className="page">
       <ScreenTitle title="Trips">
         <div className="segmented" role="tablist" aria-label="Trips">
-          {SECTIONS.map(([id, label]) => (
+          {SECTIONS.filter(([id]) => !(live && id === 'commute')).map(([id, label]) => (
             <button key={id} type="button" role="tab" aria-selected={section === id} aria-pressed={section === id} onClick={() => setSection(id)}>
               {label}
             </button>
@@ -384,7 +385,7 @@ export function Trips({ settings }: { settings: Settings }) {
         </div>
       </ScreenTitle>
       {section === 'plan' ? <PlanTrip settings={settings} /> : null}
-      {section === 'commute' ? <Commute /> : null}
+      {section === 'commute' && !live ? <Commute /> : null}
       {section === 'fuel' ? <SavingsCalculator settings={settings} /> : null}
     </div>
   );

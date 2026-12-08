@@ -1,25 +1,69 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { AttributionControl, Map as MapLibreMap, Marker, NavigationControl, ScaleControl, setWorkerUrl, type GeoJSONSource } from 'maplibre-gl';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AttributionControl, Map as MapLibreMap, Marker, NavigationControl, setWorkerUrl, type GeoJSONSource, type StyleSpecification } from 'maplibre-gl';
 // MapLibre v6 finds its worker next to its own module; once bundled it must be told where Vite put it.
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import type { FeatureCollection } from 'geojson';
-import { api, type CongestionLevel, type FuelItem, type ParkingItem, type TrafficIncident } from '../api';
-import { useMapFocus } from '../mapFocus';
-import { onBack } from '../native';
-import { BASEMAP_STYLE_URL, schematicStyle } from '../mapStyle';
+import { api, type CongestionLevel, type FuelItem, type ParkingItem, type Place, type TrafficIncident } from '../api';
+import { Icon } from '../components';
+import { addCheck, recordProblem } from '../diagnostics';
+import { retryLocation, useLocation } from '../location';
+import { useDirectionsRequest, useMapFocus } from '../mapFocus';
+import { basemapChoices } from '../mapStyle';
+import { circle, metresBetween } from '../nav';
+import { onBack, tap } from '../native';
 import type { Settings } from '../settings';
 import { useApi } from '../settings';
+import { Directions } from './Directions';
 import { FacilitySheet, FuelSheet, IncidentSheet } from './Sheets';
 
-type LayerKey = 'parking' | 'traffic' | 'incidents' | 'vehicles' | 'fuel';
+type LayerKey = 'parking' | 'fuel' | 'traffic' | 'transport';
 type Selection = { kind: 'parking'; id: string } | { kind: 'fuel'; item: FuelItem } | { kind: 'incident'; item: TrafficIncident } | null;
+/** Off: the map stays where it is put. Follow: it keeps the blue dot in the middle. Compass: it also turns with the direction of travel. */
+type Follow = 'off' | 'follow' | 'compass';
 
 setWorkerUrl(workerUrl);
 
-const CENTRE = { lng: 150.99, lat: -33.745 };
+const SYDNEY = { lng: 151.2093, lat: -33.8688 };
+const VIEW_KEY = 'moveau.mapView.v1';
 const LEVELS: CongestionLevel[] = ['FREE_FLOW', 'MODERATE', 'SLOW', 'HEAVY', 'SEVERE', 'UNKNOWN'];
-const LAYER_LABELS: Record<LayerKey, string> = { parking: 'Parking', traffic: 'Traffic', incidents: 'Incidents', vehicles: 'Vehicles', fuel: 'Fuel' };
+const LAYER_LABELS: Record<LayerKey, string> = { parking: 'Parking', fuel: 'Fuel', traffic: 'Traffic', transport: 'Transport' };
+const LAYER_ICONS: Record<LayerKey, string> = { parking: 'parking', fuel: 'fuel', traffic: 'alert', transport: 'public_transport' };
 const INCIDENT_SYMBOL: Record<string, string> = { crash: '!', breakdown: '!', hazard: '!', roadworks: 'RW', closure: 'X', flooding: '~', fire: 'F', major_event: 'E', weather: 'W', other: '?' };
+
+/** The part of the map on screen, as the API asks for it. Kept within Australia and the API's 2° limit. */
+interface Area {
+  lng: number;
+  lat: number;
+  radius: number;
+  bbox: string;
+  key: string;
+}
+
+function areaOf(map: MapLibreMap): Area {
+  const centre = map.getCenter();
+  const bounds = map.getBounds();
+  const half = 0.99;
+  const west = Math.max(100, bounds.getWest(), centre.lng - half);
+  const east = Math.min(170, bounds.getEast(), centre.lng + half);
+  const south = Math.max(-50, bounds.getSouth(), centre.lat - half);
+  const north = Math.min(0, bounds.getNorth(), centre.lat + half);
+  const radius = Math.round(Math.min(25_000, Math.max(1_500, metresBetween([centre.lng, centre.lat], [bounds.getEast(), bounds.getNorth()]))));
+  const round = (value: number) => Number(value.toFixed(3));
+  const bbox = [west, south, east, north].map(round).join(',');
+  // Small pans reuse the answer; the key changes when the view moves about a fifth of its size.
+  const step = Math.max(0.005, (north - south) / 5);
+  const key = `${Math.round(centre.lng / step)},${Math.round(centre.lat / step)},${Math.round(Math.log2(radius))}`;
+  return { lng: round(centre.lng), lat: round(centre.lat), radius, bbox, key };
+}
+
+function savedView(): { centre: { lng: number; lat: number }; zoom: number } | null {
+  try {
+    const view = JSON.parse(localStorage.getItem(VIEW_KEY) ?? 'null') as { centre: { lng: number; lat: number }; zoom: number } | null;
+    return view && Number.isFinite(view.centre?.lng) && Number.isFinite(view.zoom) ? view : null;
+  } catch {
+    return null;
+  }
+}
 
 function button(className: string, label: string, onClick: () => void): HTMLButtonElement {
   const element = document.createElement('button');
@@ -34,130 +78,302 @@ function button(className: string, label: string, onClick: () => void): HTMLButt
   return element;
 }
 
+const ease = (t: number) => t * (2 - t);
+
+/**
+ * Tries the street maps in order: if one does not load (no network, the tile
+ * server is down), the next is used, ending with the schematic map, which needs
+ * nothing from the network. A failure is recorded for "Send report".
+ */
+class StyleSwitcher {
+  private choices: Array<string | StyleSpecification> = [];
+  private index = 0;
+  private timer: ReturnType<typeof setTimeout> | null = null;
+  loaded = false;
+
+  constructor(private readonly map: MapLibreMap) {}
+
+  use(choices: Array<string | StyleSpecification>): void {
+    this.choices = choices;
+    this.apply(0);
+  }
+
+  private apply(index: number): void {
+    this.index = index;
+    this.loaded = false;
+    this.clear();
+    if (index < this.choices.length - 1) this.timer = setTimeout(() => this.fallBack('timed out'), 12_000);
+    this.map.setStyle(this.choices[index]!, { diff: false });
+  }
+
+  fallBack(why: string): void {
+    if (this.loaded || this.index >= this.choices.length - 1) return;
+    recordProblem('basemap', `${this.describe()}: ${why}`, { report: true });
+    this.apply(this.index + 1);
+  }
+
+  styleLoaded(): void {
+    this.loaded = true;
+    this.clear();
+  }
+
+  describe(): string {
+    const current = this.choices[this.index];
+    return typeof current === 'string' ? current.replace(/^https?:\/\//, '') : 'schematic';
+  }
+
+  clear(): void {
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = null;
+  }
+}
+
 export function LiveMap({ settings, theme, savedToggle, isSaved }: { settings: Settings; theme: 'dark' | 'light'; savedToggle: (item: { id: string; kind: 'car_park' | 'fuel_station'; name: string }) => void; isSaved: (id: string) => boolean }) {
   const container = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
+  const styles = useRef<StyleSwitcher | null>(null);
   const markers = useRef<Record<'parking' | 'fuel' | 'incidents', Marker[]>>({ parking: [], fuel: [], incidents: [] });
   const [ready, setReady] = useState(0);
-  const [layers, setLayers] = useState<Record<LayerKey, boolean>>({ parking: true, traffic: true, incidents: true, vehicles: true, fuel: false });
+  const [area, setArea] = useState<Area | null>(null);
+  const [layers, setLayers] = useState<Record<LayerKey, boolean>>({ parking: true, fuel: false, traffic: true, transport: false });
   const [selected, setSelected] = useState<Selection>(null);
-  // The map needs WebGL2. Without it the rest of the app keeps working and this view says why.
   const [mapUnavailable, setMapUnavailable] = useState(false);
-  // The legend starts folded on phones so it does not cover the map.
-  const [legendOpen, setLegendOpen] = useState(() => typeof window === 'undefined' || !window.matchMedia('(max-width: 640px)').matches);
+  const [legendOpen, setLegendOpen] = useState(false);
+  const [follow, setFollow] = useState<Follow>('follow');
+  const followRef = useRef<Follow>('follow');
+  followRef.current = follow;
+  const [bearing, setBearing] = useState(0);
+  const [directionsOpen, setDirectionsOpen] = useState(false);
+  const [destination, setDestination] = useState<Place | null>(null);
+  const [navigating, setNavigating] = useState(false);
+  const navigatingRef = useRef(false);
+  navigatingRef.current = navigating;
+  const { status: locationStatus, fix } = useLocation();
 
-  const parking = useApi(() => api.parkingNearby(CENTRE.lng, CENTRE.lat, 50_000), [], 30_000);
-  const fuel = useApi(() => api.cheapest(CENTRE.lng, CENTRE.lat, settings.fuelType, settings.litres, settings.consumption, 50_000), [settings.fuelType, settings.litres, settings.consumption], 300_000);
-  const fuelStations = useApi(() => api.fuelStations(CENTRE.lng, CENTRE.lat, 50_000, settings.fuelType), [settings.fuelType], 300_000);
-  const incidents = useApi(() => api.incidents(), [], 60_000);
-  const flow = useApi(() => api.flow(), [], 60_000);
-  const vehicles = useApi(() => api.vehicles(), [], 15_000);
-  const stops = useApi(() => api.stops(CENTRE.lng, CENTRE.lat, 20_000), []);
+  // Live data for the part of the map on screen. Layers that are off are not fetched.
+  const parking = useApi(() => (layers.parking && area ? api.parkingNearby(area.lng, area.lat, area.radius) : Promise.resolve(null)), [layers.parking, area?.key], 30_000);
+  const fuelStations = useApi(() => (layers.fuel && area ? api.fuelStations(area.lng, area.lat, area.radius, settings.fuelType) : Promise.resolve(null)), [layers.fuel, area?.key, settings.fuelType], 300_000);
+  const fuel = useApi(
+    () => (layers.fuel && area ? api.cheapest(area.lng, area.lat, settings.fuelType, settings.litres, settings.consumption, area.radius) : Promise.resolve(null)),
+    [layers.fuel, area?.key, settings.fuelType, settings.litres, settings.consumption],
+    300_000,
+  );
+  const incidents = useApi(() => (layers.traffic && area ? api.incidents(area.bbox) : Promise.resolve(null)), [layers.traffic, area?.key], 60_000);
+  const flow = useApi(() => (layers.traffic && area ? api.flow(area.bbox) : Promise.resolve(null)), [layers.traffic, area?.key], 60_000);
+  const vehicles = useApi(() => (layers.transport && area ? api.vehicles(area.bbox) : Promise.resolve(null)), [layers.transport, area?.key], 15_000);
 
   // Create the map once.
   useEffect(() => {
     if (!container.current) return;
+    const start = savedView();
+    const known = fix;
     let map: MapLibreMap;
     try {
       map = new MapLibreMap({
         container: container.current,
-        style: BASEMAP_STYLE_URL ?? schematicStyle(theme),
-        center: [CENTRE.lng, CENTRE.lat],
-        zoom: 11.2,
-        minZoom: 8,
-        maxZoom: 18,
+        style: { version: 8, sources: {}, layers: [] },
+        center: known ? [known.lng, known.lat] : start ? [start.centre.lng, start.centre.lat] : [SYDNEY.lng, SYDNEY.lat],
+        zoom: known ? 15 : (start?.zoom ?? 11),
+        minZoom: 3,
+        maxZoom: 19,
+        maxPitch: 65,
+        renderWorldCopies: false,
+        fadeDuration: 150,
         attributionControl: false,
       });
     } catch (error) {
-      console.warn('Map unavailable:', error);
+      recordProblem('map', `Map could not start: ${(error as Error).message}`, { report: true });
       setMapUnavailable(true);
       return;
     }
-    map.addControl(new NavigationControl({ showCompass: false }), 'top-right');
-    map.addControl(new ScaleControl({ unit: 'metric' }), 'bottom-right');
-    map.addControl(new AttributionControl({ compact: true, customAttribution: 'Schematic map · MoveAU by Quantari Solutions' }), 'bottom-right');
-    map.on('style.load', () => setReady((value) => value + 1));
+    const wide = matchMedia('(min-width: 900px)').matches;
+    if (wide) map.addControl(new NavigationControl({ showCompass: false }), 'top-right');
+    map.addControl(new AttributionControl({ compact: true, customAttribution: 'MoveAU by Quantari Solutions' }), 'bottom-left');
+    const switcher = new StyleSwitcher(map);
+    styles.current = switcher;
+    map.on('style.load', () => {
+      switcher.styleLoaded();
+      setReady((value) => value + 1);
+    });
+    map.on('error', (event) => {
+      const error = (event as { error?: { message?: string; status?: number } }).error;
+      // Before the style has loaded, an error means the street map itself failed; later ones are single tiles, which MapLibre retries.
+      if (!switcher.loaded) switcher.fallBack(error?.status ? `HTTP ${error.status}` : (error?.message ?? 'failed'));
+    });
+    switcher.use(basemapChoices(theme));
+    map.on('dragstart', (event) => {
+      if ((event as { originalEvent?: Event }).originalEvent && !navigatingRef.current) setFollow('off');
+    });
+    map.on('rotate', () => setBearing(map.getBearing()));
+    let moveTimer: ReturnType<typeof setTimeout> | null = null;
+    const onMove = () => {
+      if (moveTimer) clearTimeout(moveTimer);
+      moveTimer = setTimeout(() => {
+        setArea(areaOf(map));
+        const centre = map.getCenter();
+        try {
+          localStorage.setItem(VIEW_KEY, JSON.stringify({ centre: { lng: centre.lng, lat: centre.lat }, zoom: map.getZoom() }));
+        } catch {
+          // Not kept between visits; nothing else depends on it.
+        }
+      }, 350);
+    };
+    map.on('moveend', onMove);
+    map.once('load', onMove);
+    addCheck('map style', () => `${switcher.describe()}${switcher.loaded ? '' : ' (not loaded)'}`);
     mapRef.current = map;
     return () => {
+      if (moveTimer) clearTimeout(moveTimer);
+      switcher.clear();
       map.remove();
       mapRef.current = null;
+      styles.current = null;
+      dot.current = null;
     };
     // The map is created once; theme changes swap the style below.
   }, []);
 
   const styledTheme = useRef(theme);
   useEffect(() => {
-    if (BASEMAP_STYLE_URL || styledTheme.current === theme) return;
+    if (!styles.current || styledTheme.current === theme) return;
     styledTheme.current = theme;
-    mapRef.current?.setStyle(schematicStyle(theme));
+    styles.current.use(basemapChoices(theme));
   }, [theme]);
 
-  // Line and circle layers (re-added after every style load).
+  // ── The blue dot ────────────────────────────────────────────────────────
+  const dot = useRef<{ marker: Marker; element: HTMLDivElement; shown: [number, number] | null; frame: number } | null>(null);
+  const placeAccuracy = useCallback((map: MapLibreMap, at: [number, number], accuracy: number) => {
+    const source = map.getSource('me-accuracy') as GeoJSONSource | undefined;
+    source?.setData({ type: 'FeatureCollection', features: [{ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [circle(at, Math.max(accuracy, 5))] } }] });
+  }, []);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !fix) return;
+    if (!dot.current) {
+      const element = document.createElement('div');
+      element.className = 'me-dot';
+      element.setAttribute('role', 'img');
+      element.setAttribute('aria-label', 'Your location');
+      element.innerHTML = '<span class="me-heading"></span><span class="me-core"></span>';
+      const marker = new Marker({ element, rotationAlignment: 'map', pitchAlignment: 'viewport' }).setLngLat([fix.lng, fix.lat]).addTo(map);
+      dot.current = { marker, element, shown: [fix.lng, fix.lat], frame: 0 };
+    }
+    const current = dot.current;
+    current.element.classList.toggle('has-heading', fix.heading !== null);
+    if (fix.heading !== null) current.marker.setRotation(fix.heading);
+    // Glides from the last position to the new one, so the dot moves smoothly rather than jumping.
+    const from = current.shown ?? [fix.lng, fix.lat];
+    const to: [number, number] = [fix.lng, fix.lat];
+    cancelAnimationFrame(current.frame);
+    const started = performance.now();
+    const duration = metresBetween(from, to) > 500 ? 0 : 900;
+    const step = (now: number) => {
+      const t = duration === 0 ? 1 : Math.min(1, (now - started) / duration);
+      const at: [number, number] = [from[0] + (to[0] - from[0]) * ease(t), from[1] + (to[1] - from[1]) * ease(t)];
+      current.marker.setLngLat(at);
+      current.shown = at;
+      if (t < 1) current.frame = requestAnimationFrame(step);
+      else placeAccuracy(map, to, fix.accuracy);
+    };
+    current.frame = requestAnimationFrame(step);
+    // The camera follows the same glide.
+    if (!navigatingRef.current && followRef.current !== 'off' && centred.current) {
+      const compass = followRef.current === 'compass';
+      map.easeTo({ center: to, duration, easing: ease, ...(compass ? { bearing: fix.heading ?? map.getBearing(), pitch: 50 } : {}), essential: true });
+    }
+  }, [fix, placeAccuracy]);
+
+  // The first position found: go there, unless something else was asked for.
+  const centred = useRef(false);
+  const [focus, clearFocus] = useMapFocus();
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !fix || centred.current) return;
+    centred.current = true;
+    if (focus || followRef.current === 'off') return;
+    map.flyTo({ center: [fix.lng, fix.lat], zoom: Math.max(map.getZoom(), 15), duration: 1200, essential: true });
+  }, [fix, focus]);
+
+  const locate = () => {
+    tap();
+    const map = mapRef.current;
+    if (locationStatus !== 'on' && locationStatus !== 'starting') void retryLocation();
+    if (!map || !fix) return;
+    const next: Follow = follow === 'off' ? 'follow' : follow === 'follow' ? 'compass' : 'follow';
+    setFollow(next);
+    map.easeTo({ center: [fix.lng, fix.lat], zoom: Math.max(map.getZoom(), next === 'compass' ? 16.5 : 15), bearing: next === 'compass' ? (fix.heading ?? map.getBearing()) : 0, pitch: next === 'compass' ? 50 : 0, duration: 700, essential: true });
+  };
+
+  // ── Map layers (re-added after every style load) ─────────────────────────
   useEffect(() => {
     const map = mapRef.current;
     if (!map || ready === 0) return;
-    const legend = flow.data?.data.legend;
+    try {
+      drawLayers(map);
+    } catch {
+      // The map style is changing; `ready` changes when it has loaded and this runs again.
+    }
+    function drawLayers(map: MapLibreMap) {
     const ensure = (id: string, data: FeatureCollection) => {
       const source = map.getSource(id) as GeoJSONSource | undefined;
       if (source) source.setData(data);
       else map.addSource(id, { type: 'geojson', data });
     };
+    // Below the street names, so labels stay readable over traffic colours.
+    const beforeLabels = map.getStyle().layers.find((layer) => layer.type === 'symbol')?.id;
     ensure('flow', {
       type: 'FeatureCollection',
       features: (flow.data?.data.segments ?? []).map((segment) => ({ type: 'Feature', properties: { level: segment.level, road: segment.roadName }, geometry: { type: 'LineString', coordinates: segment.geometry.map((p) => [p.lng, p.lat]) } })),
-    });
-    ensure('stops', {
-      type: 'FeatureCollection',
-      features: (stops.data?.data ?? []).map((stop) => ({ type: 'Feature', properties: { name: stop.name }, geometry: { type: 'Point', coordinates: [stop.location.lng, stop.location.lat] } })),
     });
     ensure('vehicles', {
       type: 'FeatureCollection',
       features: (vehicles.data?.data ?? []).map((vehicle) => ({ type: 'Feature', properties: { estimated: vehicle.positionSource === 'ESTIMATED' || vehicle.state !== 'LIVE', label: vehicle.label }, geometry: { type: 'Point', coordinates: [vehicle.location.lng, vehicle.location.lat] } })),
     });
-    if (!map.getLayer('flow-casing')) {
-      map.addLayer({ id: 'flow-casing', type: 'line', source: 'flow', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': theme === 'dark' ? '#000' : '#fff', 'line-width': 9, 'line-opacity': 0.6 } });
+    if (!map.getSource('me-accuracy')) {
+      map.addSource('me-accuracy', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+      map.addLayer({ id: 'me-accuracy', type: 'fill', source: 'me-accuracy', paint: { 'fill-color': '#2f7cf6', 'fill-opacity': 0.12, 'fill-outline-color': 'rgba(47,124,246,0.45)' } });
+      if (fix) placeAccuracy(map, [fix.lng, fix.lat], fix.accuracy);
     }
-    if (!map.getLayer('stops')) {
-      map.addLayer({ id: 'stops', type: 'circle', source: 'stops', paint: { 'circle-radius': 5, 'circle-color': theme === 'dark' ? '#050508' : '#fff', 'circle-stroke-color': '#d4a017', 'circle-stroke-width': 2.5 } });
-    }
-    if (!map.getLayer('vehicles')) {
-      map.addLayer({
-        id: 'vehicles', type: 'circle', source: 'vehicles',
-        paint: { 'circle-radius': 6, 'circle-color': '#f0c44c', 'circle-stroke-color': theme === 'dark' ? '#050508' : '#14120a', 'circle-stroke-width': 2, 'circle-opacity': ['case', ['get', 'estimated'], 0.45, 1] },
-      });
-    }
-    // Congestion lines use the API legend: colour, dash and symbol per level.
+    const legend = flow.data?.data.legend;
     if (legend && !map.getLayer('flow-FREE_FLOW')) {
       for (const level of LEVELS) {
         const style = legend[level];
         map.addLayer(
           {
             id: `flow-${level}`, type: 'line', source: 'flow', filter: ['==', ['get', 'level'], level],
-            layout: { 'line-cap': 'butt', 'line-join': 'round' },
-            paint: { 'line-color': style.colour, 'line-width': 5, ...(style.dash.length ? { 'line-dasharray': style.dash } : {}) },
+            layout: { 'line-cap': 'round', 'line-join': 'round' },
+            paint: { 'line-color': style.colour, 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 2, 15, 6], ...(style.dash.length ? { 'line-dasharray': style.dash } : {}) },
           },
-          'stops',
+          beforeLabels,
         );
       }
     }
+    if (!map.getLayer('vehicles')) {
+      map.addLayer({
+        id: 'vehicles', type: 'circle', source: 'vehicles',
+        paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, 3, 15, 7], 'circle-color': '#f0c44c', 'circle-stroke-color': '#050508', 'circle-stroke-width': 1.5, 'circle-opacity': ['case', ['get', 'estimated'], 0.45, 1] },
+      });
+    }
     const visible = (on: boolean) => (on ? 'visible' : 'none');
-    for (const id of ['flow-casing', ...LEVELS.map((level) => `flow-${level}`)]) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', visible(layers.traffic));
-    map.setLayoutProperty('vehicles', 'visibility', visible(layers.vehicles));
-  }, [ready, flow.data, stops.data, vehicles.data, layers.traffic, layers.vehicles, theme]);
+    for (const level of LEVELS) if (map.getLayer(`flow-${level}`)) map.setLayoutProperty(`flow-${level}`, 'visibility', visible(layers.traffic));
+    map.setLayoutProperty('vehicles', 'visibility', visible(layers.transport));
+    }
+  }, [ready, flow.data, vehicles.data, layers.traffic, layers.transport, fix, placeAccuracy]);
 
-  // HTML markers: accessible buttons, with text and pattern as well as colour.
+  // ── Markers: accessible buttons, with text and pattern as well as colour ──
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
     for (const marker of markers.current.parking) marker.remove();
     markers.current.parking = [];
-    if (!layers.parking) return;
+    if (!layers.parking || navigating) return;
     for (const item of parking.data?.data ?? []) {
       const element = button(`pin ${item.indicator.tone} ${item.indicator.pattern}`, `${item.facility.name}: ${item.indicator.description}`, () => setSelected({ kind: 'parking', id: item.facility.id }));
       element.textContent = item.indicator.label;
       markers.current.parking.push(new Marker({ element, anchor: 'bottom' }).setLngLat([item.facility.location.lng, item.facility.location.lat]).addTo(map));
     }
-  }, [parking.data, layers.parking, ready]);
+  }, [parking.data, layers.parking, navigating, ready]);
 
   const cheapestIds = useMemo(() => new Set((fuel.data?.data.stations ?? []).slice(0, 3).map((station) => station.stationId)), [fuel.data]);
   useEffect(() => {
@@ -165,7 +381,7 @@ export function LiveMap({ settings, theme, savedToggle, isSaved }: { settings: S
     if (!map) return;
     for (const marker of markers.current.fuel) marker.remove();
     markers.current.fuel = [];
-    if (!layers.fuel) return;
+    if (!layers.fuel || navigating) return;
     for (const item of fuelStations.data?.data ?? []) {
       const price = item.prices.find((entry) => entry.fuelType === settings.fuelType)?.current;
       if (!price) continue;
@@ -176,15 +392,16 @@ export function LiveMap({ settings, theme, savedToggle, isSaved }: { settings: S
       element.append(small, document.createTextNode(price.centsPerLitre.toFixed(1)));
       markers.current.fuel.push(new Marker({ element, anchor: 'bottom' }).setLngLat([item.station.location.lng, item.station.location.lat]).addTo(map));
     }
-  }, [fuelStations.data, layers.fuel, settings.fuelType, cheapestIds, ready]);
+  }, [fuelStations.data, layers.fuel, settings.fuelType, cheapestIds, navigating, ready]);
 
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
     for (const marker of markers.current.incidents) marker.remove();
     markers.current.incidents = [];
-    if (!layers.incidents) return;
+    if (!layers.traffic) return;
     for (const incident of incidents.data?.data ?? []) {
+      if (incident.ended) continue;
       const kind = incident.isClosure ? 'closure' : incident.category === 'roadworks' ? 'roadworks' : '';
       const element = button(`incident-pin ${kind}`, incident.title, () => setSelected({ kind: 'incident', item: incident }));
       const span = document.createElement('span');
@@ -192,15 +409,16 @@ export function LiveMap({ settings, theme, savedToggle, isSaved }: { settings: S
       element.append(span);
       markers.current.incidents.push(new Marker({ element }).setLngLat([incident.location.lng, incident.location.lat]).addTo(map));
     }
-  }, [incidents.data, layers.incidents, ready]);
+  }, [incidents.data, layers.traffic, ready]);
 
-  // A place picked in Ask MoveAU: fly there, make sure its layer is on, and open its details once the data is in.
-  const [focus, clearFocus] = useMapFocus();
+  // A place picked in Ask MoveAU or Saved: fly there, make sure its layer is on, and open its details once the data is in.
   useEffect(() => {
     if (!focus) return;
     const map = mapRef.current;
-    const layer: LayerKey = focus.kind === 'incident' ? 'incidents' : focus.kind;
+    const layer: LayerKey = focus.kind === 'incident' ? 'traffic' : focus.kind;
     if (!layers[layer]) setLayers((current) => ({ ...current, [layer]: true }));
+    setFollow('off');
+    map?.flyTo({ center: [focus.location.lng, focus.location.lat], zoom: Math.max(map.getZoom(), 14.5), essential: true });
     if (focus.kind === 'parking') {
       setSelected({ kind: 'parking', id: focus.id });
     } else if (focus.kind === 'fuel') {
@@ -212,77 +430,166 @@ export function LiveMap({ settings, theme, savedToggle, isSaved }: { settings: S
       const item = incidents.data.data.find((entry) => entry.id === focus.id);
       if (item) setSelected({ kind: 'incident', item });
     }
-    map?.flyTo({ center: [focus.location.lng, focus.location.lat], zoom: Math.max(map.getZoom(), 14.5), essential: true });
     clearFocus();
   }, [focus, ready, fuelStations.data, incidents.data, layers, clearFocus]);
+
+  // "Where to?" on another screen opens Directions here.
+  const [directionsWanted, clearDirectionsWanted] = useDirectionsRequest();
+  useEffect(() => {
+    if (!directionsWanted) return;
+    clearDirectionsWanted();
+    setSelected(null);
+    setDestination(null);
+    setDirectionsOpen(true);
+  }, [directionsWanted, clearDirectionsWanted]);
 
   // The Android back button closes the details sheet first.
   useEffect(() => (selected ? onBack(() => setSelected(null)) : undefined), [selected]);
 
+  const directionsTo = (place: Place) => {
+    setSelected(null);
+    setDestination(place);
+    setDirectionsOpen(true);
+  };
+  const openDirections = () => {
+    tap();
+    setSelected(null);
+    setDestination(null);
+    setDirectionsOpen(true);
+  };
+
+  const onNavigating = useCallback((on: boolean) => {
+    setNavigating(on);
+    // While navigating, the map has the whole screen: the Ask bar and tabs step aside (styles.css).
+    document.documentElement.classList.toggle('navigating', on);
+    if (!on) setFollow('follow');
+  }, []);
+  const onPreview = useCallback(() => setFollow('off'), []);
+  const closeDirections = useCallback(() => {
+    setDirectionsOpen(false);
+    setDestination(null);
+  }, []);
+
+  // Data that has not arrived yet is said calmly; it is retried by itself and recorded for "Send report".
+  const waiting = [parking, fuelStations, incidents, vehicles].some((query) => query.error && !query.data);
   const legend = flow.data?.data.legend;
-  const errors = [parking.error, incidents.error, flow.error, vehicles.error].filter(Boolean);
+  const hasFlow = (flow.data?.data.segments.length ?? 0) > 0;
+  const followLabel = follow === 'off' ? 'Show my location' : follow === 'follow' ? 'Turn the map with me' : 'Keep north up';
 
   return (
-    <div className="map-page">
-      <div ref={container} className="map" role="region" aria-label="Live map of parking, traffic, incidents and vehicles" />
+    <div className={`map-page${navigating ? ' navigating' : ''}`}>
+      <div ref={container} className="map" role="region" aria-label="Map with your location, parking, fuel, traffic and transport" />
       {mapUnavailable ? (
         <div className="map-unavailable">
-          <div className="card" role="alert">
-            <p className="section-label">Live map</p>
-            <h2 style={{ fontSize: 19, margin: '4px 0 8px' }}>This browser cannot draw the map</h2>
-            <p className="muted">The map needs WebGL2, which is switched off or not supported here. Parking near your station, fuel prices and trip comparisons still work on Home and Trips.</p>
-            <a className="btn-outline" href="#home" style={{ display: 'inline-block', marginTop: 12 }}>
-              Go to Home
+          <div className="card" role="status">
+            <p className="section-label">Map</p>
+            <h2 style={{ fontSize: 19, margin: '4px 0 8px' }}>This device cannot draw the map</h2>
+            <p className="muted">The map needs WebGL2, which is switched off or not supported here. Nearby parking, fuel and trips still work.</p>
+            <a className="btn-outline" href="#nearby" style={{ display: 'inline-block', marginTop: 12 }}>
+              Go to Nearby
             </a>
           </div>
         </div>
       ) : null}
-      <div className="map-chips" role="toolbar" aria-label="Map layers">
-        {(Object.keys(LAYER_LABELS) as LayerKey[]).map((key) => (
-          <button key={key} type="button" className="chip glass" aria-pressed={layers[key]} onClick={() => setLayers((current) => ({ ...current, [key]: !current[key] }))}>
-            {LAYER_LABELS[key]}
+
+      {!navigating && !directionsOpen ? (
+        <div className="map-top">
+          <button type="button" className="map-search glass" onClick={openDirections}>
+            <Icon name="search" />
+            <span>Where to?</span>
           </button>
-        ))}
-        {errors.length ? <span className="chip glass error" role="alert">Some layers failed to load</span> : null}
-      </div>
-
-      <aside className="legend glass" aria-label="Map legend">
-        <button type="button" className="section-label" onClick={() => setLegendOpen((open) => !open)} aria-expanded={legendOpen}>
-          Legend {legendOpen ? '−' : '+'}
-        </button>
-        {legendOpen ? (
-          <div>
-            <div className="legend-row"><span className="pin available solid">P 124</span> spaces reported free</div>
-            <div className="legend-row"><span className="pin limited solid">P ~20</span> almost full (under 10%)</div>
-            <div className="legend-row"><span className="pin full solid">P FULL</span> reported full</div>
-            <div className="legend-row"><span className="pin predicted striped">P ~40</span> forecast, not live</div>
-            <div className="legend-row"><span className="pin unknown outline">P ?</span> unknown <span className="pin unknown dotted">P ?</span> out of date</div>
-            {legend
-              ? LEVELS.map((level) => (
-                  <div className="legend-row" key={level}>
-                    <span className="swatch" style={{ borderColor: legend[level].colour, borderTopStyle: legend[level].dash.length ? 'dashed' : 'solid' }} />
-                    <span aria-hidden="true">{legend[level].symbol}</span> {legend[level].label}
-                  </div>
-                ))
-              : null}
-            <div className="legend-row"><span style={{ width: 12, height: 12, borderRadius: 99, background: '#f0c44c', border: '2px solid #050508' }} /> vehicle (faded = estimated or out-of-date position)</div>
-            <p className="faint" style={{ marginTop: 6, maxWidth: 300 }}>Schematic view: no basemap tiles are loaded, so no third-party map requests. Stations are gold rings.</p>
+          <div className="map-chips" role="toolbar" aria-label="Show on the map">
+            {(Object.keys(LAYER_LABELS) as LayerKey[]).map((key) => (
+              <button key={key} type="button" className="chip glass" aria-pressed={layers[key]} onClick={() => { tap(); setLayers((current) => ({ ...current, [key]: !current[key] })); }}>
+                <Icon name={LAYER_ICONS[key]} />
+                {LAYER_LABELS[key]}
+              </button>
+            ))}
+            {waiting ? <span className="chip glass calm" role="status">Updating live data…</span> : null}
           </div>
-        ) : null}
-      </aside>
+        </div>
+      ) : null}
 
-      {selected ? (
+      {!navigating ? (
+        <div className={`map-fabs${directionsOpen ? ' raised' : ''}`}>
+          {Math.abs(bearing) > 1 ? (
+            <button type="button" className="fab glass" aria-label="Point the map north" onClick={() => mapRef.current?.easeTo({ bearing: 0, pitch: 0, duration: 500 })}>
+              <span className="compass-needle" style={{ transform: `rotate(${-bearing}deg)` }} aria-hidden="true">▲</span>
+            </button>
+          ) : null}
+          <button type="button" className={`fab glass locate ${follow}`} aria-label={followLabel} title={followLabel} aria-pressed={follow !== 'off'} onClick={locate}>
+            <Icon name={follow === 'compass' ? 'compass' : 'locate'} />
+          </button>
+          {!directionsOpen ? (
+            <button type="button" className="fab primary" aria-label="Directions" title="Directions" onClick={openDirections}>
+              <Icon name="directions" />
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+
+      {locationStatus === 'denied' && !navigating && !directionsOpen ? (
+        <div className="map-note glass" role="status">
+          Location is off for MoveAU, so the map can't show where you are.{' '}
+          <button type="button" className="link-btn" onClick={() => void retryLocation()}>
+            Try again
+          </button>{' '}
+          or allow it in the phone's Settings.
+        </div>
+      ) : null}
+
+      {!navigating && !directionsOpen && (hasFlow || layers.parking || layers.traffic) ? (
+        <aside className="legend glass" aria-label="Map key">
+          <button type="button" className="section-label" onClick={() => setLegendOpen((open) => !open)} aria-expanded={legendOpen}>
+            Key {legendOpen ? '−' : '+'}
+          </button>
+          {legendOpen ? (
+            <div>
+              <div className="legend-row"><span className="pin available solid">P 124</span> spaces reported free</div>
+              <div className="legend-row"><span className="pin limited solid">P ~20</span> almost full (under 10%)</div>
+              <div className="legend-row"><span className="pin full solid">P FULL</span> reported full</div>
+              <div className="legend-row"><span className="pin unknown outline">P ?</span> unknown <span className="pin unknown dotted">P ?</span> out of date</div>
+              <div className="legend-row"><span className="incident-pin small"><span>!</span></span> crash or hazard <span className="incident-pin small roadworks"><span>RW</span></span> roadworks</div>
+              {legend && hasFlow
+                ? LEVELS.map((level) => (
+                    <div className="legend-row" key={level}>
+                      <span className="swatch" style={{ borderColor: legend[level].colour, borderTopStyle: legend[level].dash.length ? 'dashed' : 'solid' }} />
+                      <span aria-hidden="true">{legend[level].symbol}</span> {legend[level].label}
+                    </div>
+                  ))
+                : null}
+              <div className="legend-row"><span className="me-dot static" aria-hidden="true"><span className="me-core" /></span> you, with how sure the phone is of it</div>
+            </div>
+          ) : null}
+        </aside>
+      ) : null}
+
+      {selected && !navigating && !directionsOpen ? (
         <div className="sheet glass" role="dialog" aria-label="Details">
           <span className="grabber" aria-hidden="true" />
           {selected.kind === 'parking' ? (
-            <FacilitySheet id={selected.id} onClose={() => setSelected(null)} saved={isSaved(selected.id)} onToggleSave={(item: ParkingItem) => savedToggle({ id: item.facility.id, kind: 'car_park', name: item.facility.name })} />
+            <FacilitySheet
+              id={selected.id}
+              onClose={() => setSelected(null)}
+              saved={isSaved(selected.id)}
+              onToggleSave={(item: ParkingItem) => savedToggle({ id: item.facility.id, kind: 'car_park', name: item.facility.name })}
+              onDirections={(item: ParkingItem) => directionsTo({ name: item.facility.name, address: item.facility.address ?? '', location: item.facility.location, kind: 'parking' })}
+            />
           ) : selected.kind === 'fuel' ? (
-            <FuelSheet item={selected.item} onClose={() => setSelected(null)} saved={isSaved(selected.item.station.id)} onToggleSave={() => savedToggle({ id: selected.item.station.id, kind: 'fuel_station', name: selected.item.station.name })} />
+            <FuelSheet
+              item={selected.item}
+              onClose={() => setSelected(null)}
+              saved={isSaved(selected.item.station.id)}
+              onToggleSave={() => savedToggle({ id: selected.item.station.id, kind: 'fuel_station', name: selected.item.station.name })}
+              onDirections={() => directionsTo({ name: selected.item.station.name, address: selected.item.station.address ?? '', location: selected.item.station.location, kind: 'fuel' })}
+            />
           ) : (
             <IncidentSheet incident={selected.item} onClose={() => setSelected(null)} />
           )}
         </div>
       ) : null}
+
+      {directionsOpen ? <Directions map={mapRef.current} ready={ready} settings={settings} initialDestination={destination} onClose={closeDirections} onNavigating={onNavigating} onPreview={onPreview} /> : null}
     </div>
   );
 }

@@ -914,17 +914,560 @@ label.field {
 .map-unavailable .card {
   max-width: 420px;
 }
-.map-chips {
+.map-top {
   position: absolute;
-  top: 12px;
-  left: 12px;
-  /* Leaves room for the zoom buttons on the right. */
-  right: 56px;
+  grid-template-columns: minmax(0, 1fr);
+  top: 10px;
+  left: max(10px, env(safe-area-inset-left));
+  right: max(10px, env(safe-area-inset-right));
+  z-index: 5;
+  display: grid;
+  gap: 8px;
+  pointer-events: none;
+}
+.map-search {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: min(520px, 100%);
+  min-height: 48px;
+  padding: 0 16px;
+  border-radius: 9999px;
+  box-shadow: var(--shadow);
+  color: var(--text-muted);
+  font-size: 16px;
+  text-align: left;
+}
+.map-search svg {
+  width: 20px;
+  height: 20px;
+  color: var(--accent-text);
+}
+/* One row of chips that scrolls sideways on a phone, as in other maps apps. */
+.map-chips {
   display: flex;
   gap: 8px;
-  flex-wrap: wrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-bottom: 2px;
+  pointer-events: auto;
+  width: max-content;
+  max-width: 100%;
+}
+.map-chips::-webkit-scrollbar {
+  display: none;
+}
+.map-chips .chip {
+  flex: none;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.18);
+}
+.chip svg {
+  width: 16px;
+  height: 16px;
+}
+.chip.calm {
+  color: var(--text-faint);
+  font-weight: 500;
+}
+.map-fabs {
+  position: absolute;
+  right: max(12px, env(safe-area-inset-right));
+  bottom: 18px;
   z-index: 5;
-  pointer-events: none;
+  display: grid;
+  gap: 12px;
+  justify-items: end;
+}
+.map-fabs.raised {
+  bottom: auto;
+  top: 12px;
+}
+.fab {
+  width: 52px;
+  height: 52px;
+  border-radius: 9999px;
+  display: grid;
+  place-items: center;
+  color: var(--text);
+  box-shadow: var(--shadow);
+}
+.fab svg {
+  width: 24px;
+  height: 24px;
+}
+.fab.primary {
+  width: 58px;
+  height: 58px;
+  background: linear-gradient(120deg, #f0c44c, #d4a017);
+  color: #050508;
+  border: 0;
+}
+.fab.locate.follow,
+.fab.locate.compass {
+  color: #2f7cf6;
+}
+.compass-needle {
+  display: inline-block;
+  color: #e05252;
+  font-size: 18px;
+  transition: transform 0.1s linear;
+}
+.map-note {
+  position: absolute;
+  left: 12px;
+  right: 80px;
+  bottom: 18px;
+  z-index: 5;
+  border-radius: 14px;
+  padding: 10px 12px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+/* The blue dot: where the phone is, with how sure it is (the ring) and which way it is moving (the cone). */
+.me-dot {
+  position: relative;
+  width: 22px;
+  height: 22px;
+}
+.me-core {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  background: #2f7cf6;
+  border: 3px solid #fff;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.15), 0 2px 6px rgba(0, 0, 0, 0.35);
+}
+.me-core::after {
+  content: '';
+  position: absolute;
+  inset: -9px;
+  border-radius: 9999px;
+  background: rgba(47, 124, 246, 0.35);
+  animation: me-pulse 2.4s ease-out infinite;
+  z-index: -1;
+}
+.me-heading {
+  display: none;
+  position: absolute;
+  left: 50%;
+  bottom: 50%;
+  width: 0;
+  height: 0;
+  transform: translateX(-50%);
+  border-left: 14px solid transparent;
+  border-right: 14px solid transparent;
+  border-bottom: 34px solid rgba(47, 124, 246, 0.35);
+  filter: blur(1px);
+}
+.me-dot.has-heading .me-heading {
+  display: block;
+}
+.me-dot.static {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+}
+.me-dot.static .me-core::after {
+  display: none;
+}
+@keyframes me-pulse {
+  0% {
+    transform: scale(0.6);
+    opacity: 0.9;
+  }
+  100% {
+    transform: scale(1.6);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .me-core::after {
+    animation: none;
+  }
+}
+.dest-pin {
+  width: 30px;
+  height: 40px;
+  background: #e05252;
+  border: 3px solid #fff;
+  border-radius: 50% 50% 50% 0;
+  transform: rotate(-45deg);
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.35);
+  margin-bottom: 10px;
+}
+.incident-pin.small {
+  width: 18px;
+  height: 18px;
+  font-size: 8px;
+  border-width: 1.5px;
+}
+
+/* ── Directions ─────────────────────────────────────────────────── */
+.dir-panel {
+  position: absolute;
+  z-index: 8;
+  left: 12px;
+  top: 12px;
+  width: min(420px, calc(100% - 24px));
+  max-height: calc(100% - 24px);
+  overflow: auto;
+  border-radius: 18px;
+  padding: 12px;
+  box-shadow: var(--shadow);
+  background: var(--card);
+  border-color: var(--border-accent);
+  display: grid;
+  gap: 10px;
+  align-content: start;
+}
+.dir-head {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+.dir-head .icon-btn svg {
+  width: 20px;
+  height: 20px;
+}
+.dir-search {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 9999px;
+  border: 1px solid var(--border-accent);
+  background: var(--bg-alt);
+}
+.dir-search svg {
+  width: 18px;
+  height: 18px;
+  color: var(--text-faint);
+}
+.dir-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 16px;
+}
+.dir-fields {
+  flex: 1;
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.dir-field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 0 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--bg-alt);
+  text-align: left;
+  color: var(--text);
+  min-width: 0;
+}
+.dir-field.active {
+  border-color: var(--primary-dark);
+}
+.dir-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dir-dot {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 9999px;
+  border: 3px solid #2f7cf6;
+}
+.dir-dot.to {
+  border-color: #e05252;
+  border-radius: 3px;
+}
+.dir-results {
+  display: grid;
+  gap: 2px;
+}
+.dir-result {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 6px;
+  border-radius: 12px;
+  text-align: left;
+  color: var(--text);
+}
+.dir-result:active {
+  background: var(--secondary-tint);
+}
+.dir-result > span:last-child {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.dir-note,
+.dir-credit {
+  padding: 4px 6px;
+}
+.dir-modes {
+  max-width: none;
+}
+.dir-modes button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.dir-modes button svg {
+  width: 18px;
+  height: 18px;
+}
+.segmented button[aria-checked='true'] {
+  background: var(--primary);
+  color: #050508;
+  font-weight: 700;
+}
+.dir-routes {
+  display: grid;
+  gap: 8px;
+}
+.dir-route {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  text-align: left;
+  color: var(--text);
+}
+.dir-route[aria-selected='true'] {
+  border: 2px solid #2f7cf6;
+  background: rgba(47, 124, 246, 0.08);
+}
+.dir-route-time {
+  font-size: 20px;
+  font-weight: 800;
+}
+.dir-route-info {
+  color: var(--text-muted);
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dir-start {
+  width: 100%;
+  min-height: 50px;
+  font-size: 17px;
+}
+.dir-start svg {
+  width: 20px;
+  height: 20px;
+}
+/* On a phone, search fills the screen and the route options sit at the bottom like a sheet. */
+@media (max-width: 640px) {
+  .dir-panel.search {
+    inset: 0;
+    width: auto;
+    max-height: none;
+    border-radius: 0;
+    padding-top: 12px;
+  }
+  .dir-panel.preview {
+    top: auto;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: auto;
+    max-height: 62%;
+    border-radius: 18px 18px 0 0;
+    animation: sheet-in 0.2s ease-out;
+  }
+}
+
+/* ── Turn-by-turn ───────────────────────────────────────────────── */
+.nav-banner {
+  position: absolute;
+  z-index: 8;
+  top: 10px;
+  left: max(10px, env(safe-area-inset-left));
+  right: max(10px, env(safe-area-inset-right));
+  max-width: 560px;
+  display: grid;
+  gap: 6px;
+}
+.nav-turn {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 16px;
+  border-radius: 18px;
+  background: #0f5132;
+  color: #fff;
+  box-shadow: var(--shadow);
+}
+.nav-arrow {
+  font-size: 40px;
+  line-height: 1;
+  font-weight: 800;
+  width: 44px;
+  text-align: center;
+}
+.nav-distance {
+  font-size: 26px;
+  font-weight: 800;
+  line-height: 1.1;
+}
+.nav-instruction {
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.nav-incident {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: #f08a24;
+  color: #1a0d00;
+  font-size: 14px;
+  font-weight: 700;
+  box-shadow: var(--shadow);
+}
+.nav-incident.closure {
+  background: #8b0f1a;
+  color: #fff;
+}
+.nav-incident.calm {
+  background: var(--card);
+  color: var(--text-muted);
+  font-weight: 500;
+}
+.nav-incident svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+.nav-bottom {
+  position: absolute;
+  z-index: 8;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px max(16px, env(safe-area-inset-right)) calc(14px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  border-radius: 18px 18px 0 0;
+  background: var(--card);
+  box-shadow: var(--shadow);
+}
+.nav-eta {
+  flex: 1;
+  display: grid;
+  min-width: 0;
+}
+.nav-eta strong {
+  font-size: 22px;
+  color: var(--success);
+}
+.btn-danger {
+  min-height: 44px;
+  padding: 10px 22px;
+  border-radius: 9999px;
+  background: #d93838;
+  color: #fff;
+  font-weight: 800;
+}
+/* While navigating the map fills the screen: no Ask bar, no tabs. */
+html.navigating .topbar,
+html.navigating .tabbar,
+html.navigating .update-strip {
+  display: none;
+}
+
+/* ── Small shared pieces ────────────────────────────────────────── */
+.link-btn {
+  color: var(--accent-text);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.notice.calm {
+  border-left-color: var(--text-faint);
+}
+.notice.good {
+  border-left-color: var(--success);
+}
+.icon-btn.small {
+  width: 30px;
+  height: 30px;
+  border: 0;
+}
+.icon-btn.small svg,
+.icon-btn svg {
+  width: 18px;
+  height: 18px;
+}
+.update-strip {
+  grid-area: strip;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 4px max(12px, env(safe-area-inset-right)) 4px max(12px, env(safe-area-inset-left));
+  font-size: 13px;
+  background: var(--secondary-tint);
+  border-bottom: 1px solid var(--border-accent);
+  color: var(--text);
+}
+.update-strip.calm {
+  color: var(--text-muted);
+}
+.progress {
+  height: 8px;
+  border-radius: 9999px;
+  background: var(--bg-alt);
+  overflow: hidden;
+}
+.progress span {
+  display: block;
+  height: 100%;
+  background: linear-gradient(120deg, #f0c44c, #d4a017);
+  transition: width 0.2s linear;
+}
+.toggle-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 12px 0 6px;
+  font-size: 15px;
+}
+.toggle-row input {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--primary-dark);
+}
+.sheet-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.sheet-actions svg {
+  width: 18px;
+  height: 18px;
 }
 .chip {
   pointer-events: auto;
@@ -945,7 +1488,7 @@ label.field {
 .legend {
   position: absolute;
   left: 12px;
-  bottom: 12px;
+  bottom: 40px;
   z-index: 5;
   border-radius: 14px;
   padding: 12px;

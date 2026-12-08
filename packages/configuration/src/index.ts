@@ -114,6 +114,25 @@ export const envSchema = z.object({
   /** App-side cap on Claude requests per calendar month (UTC). 0 stops them. */
   AI_ASSISTANT_MONTHLY_REQUEST_LIMIT: nonNegativeInt(1000),
 
+  /**
+   * Routes and turn-by-turn directions for driving, walking and cycling, from a
+   * Valhalla routing server (OpenStreetMap data). The default is the free public
+   * server run by FOSSGIS, meant for light use: fine for testing, but a
+   * production app needs its own server or a paid routing service.
+   */
+  ENABLE_ROUTING: bool(true),
+  VALHALLA_URL: z.string().url().default('https://valhalla1.openstreetmap.de'),
+  /** Place and address search (Photon, OpenStreetMap data). The default public server is for light use. */
+  GEOCODER_URL: z.string().url().default('https://photon.komoot.io'),
+
+  /**
+   * Problem reports from the app. They are always written to the server log;
+   * with a token they also become GitHub issues in GITHUB_REPORTS_REPO. Use a
+   * fine-grained token limited to that repository with Issues: read and write.
+   */
+  GITHUB_REPORTS_TOKEN: optionalSecret,
+  GITHUB_REPORTS_REPO: z.string().regex(/^[\w.-]+\/[\w.-]+$/).default('quantari-solutions/MoveAu-Travel'),
+
   ENABLE_PRIVATE_PARKING: bool(false),
   ENABLE_SATELLITE_TASKING: bool(false),
   ENABLE_PAID_APIS: bool(false),

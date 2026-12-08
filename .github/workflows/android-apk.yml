@@ -7,9 +7,10 @@ name: Android test APK
 # It is a debug build with its own ID, dev.moveau.integration.test, shown as
 # "MoveAU Test". It installs next to the 0.1.0 app instead of replacing it,
 # because that app's signing key stays on the original PC and is kept for real
-# releases. Like the iPhone test builds, it gets its data from the MoveAU test
-# server on Render: live where a provider is connected, demonstration data
-# labelled DEMO otherwise.
+# releases. Like the iPhone test builds, it gets live data from the MoveAU
+# server on Render. Each build also publishes android-version.json, which the
+# server reads so the app can offer the update itself (Profile, App updates).
+# The version number is shared with the iPhone build of the same commit.
 
 on:
   push:
@@ -43,6 +44,8 @@ jobs:
       GH_REPO: ${{ github.repository }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the whole history, to count commits for the version number
 
       - uses: actions/setup-node@v4
         with:
@@ -57,10 +60,18 @@ jobs:
       - run: npm ci
 
       - name: Version
+        # One number for both phones: a commit gets the same version on Android and iPhone,
+        # 0.2.<number of commits>. It never goes down: if the count is lower than the build
+        # already published (after a squash merge, say), it continues from that build.
         run: |
           base=$(node -p "require('./apps/web/package.json').version.split('.').slice(0, 2).join('.')")
-          echo "VERSION=$base.$GITHUB_RUN_NUMBER" >> "$GITHUB_ENV"
-          echo "BUILD=$GITHUB_RUN_NUMBER" >> "$GITHUB_ENV"
+          count=$(git rev-list --count HEAD)
+          published=$(gh release download "$RELEASE_TAG" -p android-version.json -O - 2>/dev/null | jq -r '.build // 0' || echo 0)
+          build=$count
+          if [ "$count" -lt "${published:-0}" ] 2>/dev/null; then build=$((published + 1)); fi
+          echo "VERSION=$base.$build" >> "$GITHUB_ENV"
+          echo "BUILD=$build" >> "$GITHUB_ENV"
+          echo "Version $base.$build (commits: $count, last published build: ${published:-none})" >> "$GITHUB_STEP_SUMMARY"
 
       # Android installs an update only if it is signed with the same key as the
       # installed app. The test key is kept in GitHub's cache (never in the
@@ -88,6 +99,8 @@ jobs:
         working-directory: apps/web
         env:
           VITE_API_BASE: ${{ env.MOVEAU_API_BASE }}
+          VITE_APP_VERSION: ${{ env.VERSION }}
+          VITE_APP_BUILD: ${{ env.BUILD }}
         run: |
           npm run build:app
           npx cap sync android
@@ -107,10 +120,27 @@ jobs:
           sha256sum "$APK" | tee -a "$GITHUB_STEP_SUMMARY"
           ls -l "$APK"
 
+      # What the app's "App updates" reads (through the MoveAU server) to offer this build.
+      # The app checks the downloaded APK against this SHA-256 before it installs it.
+      - name: Describe the build for in-app updates
+        run: |
+          jq -n \
+            --arg version "$VERSION" \
+            --argjson build "$BUILD" \
+            --arg commit "$GITHUB_SHA" \
+            --arg sha256 "$(sha256sum "$APK" | cut -d' ' -f1)" \
+            --argjson size "$(stat -c %s "$APK")" \
+            --arg url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG/$APK" \
+            --arg publishedAt "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            '{version: $version, build: $build, commit: $commit, sha256: $sha256, size: $size, url: $url, publishedAt: $publishedAt}' > android-version.json
+          cat android-version.json
+
       - uses: actions/upload-artifact@v4
         with:
           name: MoveAU-Test-${{ env.VERSION }}
-          path: ${{ env.APK }}
+          path: |
+            ${{ env.APK }}
+            android-version.json
           retention-days: 30
 
       - name: Publish on the android-test release
@@ -121,11 +151,15 @@ jobs:
 
           Download **$APK** below on the phone and open it. It installs as "MoveAU Test", next to any other MoveAU app. Android asks once to allow installs from the browser or Files app.
 
-          It gets live parking, fuel, traffic and transport data from the MoveAU test server where a provider is connected. Everything else is demonstration data, labelled DEMO in the app. It is a test build, so don't rely on it for travel decisions. See docs/mobile/ANDROID-TEST.md.
+          Once installed, MoveAU offers new builds itself: Profile, App updates, "Download and install". Android asks once to allow installs from MoveAU Test.
+
+          It shows live parking, fuel, traffic and transport data from the MoveAU server, with directions and live incidents along the route. It is a test build. See docs/mobile/ANDROID-TEST.md.
           EOF
           if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
             gh release create "$RELEASE_TAG" --prerelease --target "$GITHUB_SHA" --title "MoveAU Test for Android" --notes-file "$RUNNER_TEMP/notes.md"
           fi
+          # The APK first, then the description that points at it.
           gh release upload "$RELEASE_TAG" "$APK" --clobber
+          gh release upload "$RELEASE_TAG" android-version.json --clobber
           gh release edit "$RELEASE_TAG" --notes-file "$RUNNER_TEMP/notes.md"
           echo "Download: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG/$APK" | tee -a "$GITHUB_STEP_SUMMARY"

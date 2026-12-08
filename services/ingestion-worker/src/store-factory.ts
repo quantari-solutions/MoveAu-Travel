@@ -26,7 +26,11 @@ export async function openStore(config: AppConfig, now: () => number = Date.now)
     notices.push('No DATABASE_URL: data is held in memory and lost on restart.');
   }
   await syncAllProviders(store);
-  if (config.DATA_MODE !== 'live') {
+  if (config.DATA_MODE === 'live') {
+    // Live-only: demonstration records left from an earlier mode must never be served.
+    const removed = await store.removeSynthetic();
+    if (removed) console.info(JSON.stringify({ event: 'store', message: `Live mode: removed ${removed} demonstration records left from an earlier mode.` }));
+  } else {
     const recent = await store.occupancyHistory('demo-carpark:27', now() - 7 * 86_400_000);
     if (recent.length === 0) await seedStore(store, now(), { historyDays: 28 });
   }

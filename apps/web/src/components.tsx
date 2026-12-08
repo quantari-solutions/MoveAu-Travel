@@ -50,10 +50,14 @@ export function Loading({ what }: { what: string }) {
   return <div className="empty" aria-busy="true">Loading {what}…</div>;
 }
 
+/**
+ * Said calmly when live data has not arrived: it is tried again by itself, and
+ * the failure is recorded so "Send report" can tell the developer.
+ */
 export function ErrorNote({ message }: { message: string }) {
   return (
-    <div className="notice error" role="alert">
-      {message} Check that the MoveAU API is running.
+    <div className="notice calm" role="status">
+      {/^Can't reach the MoveAU server/.test(message) ? 'Connecting to live data. The server may take up to a minute to wake up; this updates by itself.' : `Couldn't update this just now (${message.replace(/\.$/, '')}). Trying again by itself.`}
     </div>
   );
 }
@@ -99,6 +103,14 @@ const ICONS: Record<string, ReactNode> = {
   chevron: <path d="m9 6 6 6-6 6" />,
   swap: <path d="M7 4v16m0 0-3-3m3 3 3-3M17 20V4m0 0-3 3m3-3 3 3" />,
   locate: <path d="M12 2v3m0 14v3M2 12h3m14 0h3M12 18a6 6 0 1 0 0-12 6 6 0 0 0 0 12zm0-3.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z" />,
+  compass: <path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zm3.5-12.5-2 5-5 2 2-5z" />,
+  directions: <path d="M12 2.5 21.5 12 12 21.5 2.5 12zM9 14v-2.5a1.5 1.5 0 0 1 1.5-1.5H15m-2-2 2 2-2 2" />,
+  search: <path d="M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zm5-2 5 5" />,
+  report: <path d="M5 21V4h11l-1.5 4L16 12H5" />,
+  update: <path d="M12 3v12m0 0-4-4m4 4 4-4M5 21h14" />,
+  volume: <path d="M4 9v6h4l5 4V5L8 9zm12.5-1a5 5 0 0 1 0 8" />,
+  mute: <path d="M4 9v6h4l5 4V5L8 9zm11 0 5 6m0-6-5 6" />,
+  nearby: <path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11zm0-8.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z" />,
 };
 
 export function Icon({ name }: { name: keyof typeof ICONS | string }) {

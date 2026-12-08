@@ -1,0 +1,282 @@
+import type { LngLat, TrafficIncident } from '@moveau/shared-types';
+
+/**
+ * Routes and turn-by-turn directions from a Valhalla routing server, and place
+ * search from a Photon geocoder. Both use OpenStreetMap data. The app never
+ * calls them directly: the MoveAU server does, so the providers can be changed
+ * without an app update and usage can be limited in one place.
+ */
+
+export type TravelMode = 'drive' | 'walk' | 'cycle';
+
+export const COSTING: Record<TravelMode, string> = { drive: 'auto', walk: 'pedestrian', cycle: 'bicycle' };
+
+export interface RouteStep {
+  /** Written instruction, e.g. "Turn right onto George Street." */
+  instruction: string;
+  /** Spoken shortly before the manoeuvre, e.g. "Turn right onto George Street." */
+  spokenBefore: string | null;
+  /** Spoken well ahead of the manoeuvre, e.g. "In 400 metres, turn right." Valhalla's "alert". */
+  spokenAlert: string | null;
+  /** Spoken just after, e.g. "Continue for 2 kilometres." */
+  spokenAfter: string | null;
+  /** Valhalla manoeuvre type (1 start, 4 destination, 10 right, 15 left, ...). */
+  type: number;
+  streetNames: string[];
+  distanceMetres: number;
+  durationSeconds: number;
+  /** Index in the route geometry where this step starts and ends. */
+  startIndex: number;
+  endIndex: number;
+}
+
+export interface RouteIncident {
+  incident: TrafficIncident;
+  /** Distance from the start of the route to the point of the route nearest the incident. */
+  metresAlongRoute: number;
+  /** How far the incident is from the route line. */
+  metresFromRoute: number;
+}
+
+export interface Route {
+  mode: TravelMode;
+  distanceMetres: number;
+  /** The routing server's estimate. It does not include live traffic. */
+  durationSeconds: number;
+  /** [lng, lat] pairs. */
+  geometry: Array<[number, number]>;
+  steps: RouteStep[];
+  /** Live incidents (crashes, closures, roadworks, hazards) on or next to this route. */
+  incidents: RouteIncident[];
+}
+
+export interface Place {
+  name: string;
+  /** Street, suburb, state: whatever the geocoder knows. */
+  address: string;
+  location: LngLat;
+  kind: string | null;
+}
+
+// ---------------------------------------------------------------------------
+// Geometry
+// ---------------------------------------------------------------------------
+
+/** Decodes an encoded polyline (Valhalla uses 6 decimal places) into [lng, lat] pairs. */
+export function decodePolyline(encoded: string, precision = 6): Array<[number, number]> {
+  const factor = 10 ** precision;
+  const points: Array<[number, number]> = [];
+  let index = 0;
+  let lat = 0;
+  let lng = 0;
+  const next = () => {
+    let result = 0;
+    let shift = 0;
+    let byte: number;
+    do {
+      if (index >= encoded.length) throw new Error('Truncated polyline');
+      byte = encoded.charCodeAt(index++) - 63;
+      result |= (byte & 0x1f) << shift;
+      shift += 5;
+    } while (byte >= 0x20);
+    return result & 1 ? ~(result >> 1) : result >> 1;
+  };
+  while (index < encoded.length) {
+    lat += next();
+    lng += next();
+    points.push([lng / factor, lat / factor]);
+  }
+  return points;
+}
+
+const EARTH = 6_371_008.8;
+const RAD = Math.PI / 180;
+
+export function metresBetween(a: [number, number], b: [number, number]): number {
+  const h = Math.sin(((b[1] - a[1]) * RAD) / 2) ** 2 + Math.cos(a[1] * RAD) * Math.cos(b[1] * RAD) * Math.sin(((b[0] - a[0]) * RAD) / 2) ** 2;
+  return 2 * EARTH * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+/**
+ * Where a point meets a line: its distance from the line, how far along the
+ * line that nearest point is, and which segment it is on. Uses a local flat
+ * projection, which is accurate to well under a metre at street scale.
+ */
+export function nearestOnLine(line: Array<[number, number]>, point: [number, number]): { metresFromLine: number; metresAlong: number; segment: number } {
+  let best = { metresFromLine: Infinity, metresAlong: 0, segment: 0 };
+  let along = 0;
+  const kx = Math.cos(point[1] * RAD) * RAD * EARTH;
+  const ky = RAD * EARTH;
+  for (let i = 0; i < line.length - 1; i++) {
+    const a = line[i]!;
+    const b = line[i + 1]!;
+    const ax = (a[0] - point[0]) * kx;
+    const ay = (a[1] - point[1]) * ky;
+    const bx = (b[0] - point[0]) * kx;
+    const by = (b[1] - point[1]) * ky;
+    const dx = bx - ax;
+    const dy = by - ay;
+    const length2 = dx * dx + dy * dy;
+    const t = length2 === 0 ? 0 : Math.max(0, Math.min(1, -(ax * dx + ay * dy) / length2));
+    const x = ax + t * dx;
+    const y = ay + t * dy;
+    const distance = Math.hypot(x, y);
+    const segmentLength = Math.sqrt(length2);
+    if (distance < best.metresFromLine) best = { metresFromLine: distance, metresAlong: along + t * segmentLength, segment: i };
+    along += segmentLength;
+  }
+  if (line.length === 1) best = { metresFromLine: metresBetween(line[0]!, point), metresAlong: 0, segment: 0 };
+  return best;
+}
+
+export function boundsOf(line: Array<[number, number]>, padDegrees = 0): { west: number; south: number; east: number; north: number } {
+  let west = Infinity;
+  let south = Infinity;
+  let east = -Infinity;
+  let north = -Infinity;
+  for (const [lng, lat] of line) {
+    west = Math.min(west, lng);
+    east = Math.max(east, lng);
+    south = Math.min(south, lat);
+    north = Math.max(north, lat);
+  }
+  return { west: west - padDegrees, south: south - padDegrees, east: east + padDegrees, north: north + padDegrees };
+}
+
+/** Live incidents within `withinMetres` of the route line, in the order you reach them. Ended incidents are left out. */
+export function incidentsAlong(line: Array<[number, number]>, incidents: TrafficIncident[], withinMetres = 150): RouteIncident[] {
+  return incidents
+    .filter((incident) => !incident.ended)
+    .map((incident) => {
+      const nearest = nearestOnLine(line, [incident.location.lng, incident.location.lat]);
+      return { incident, metresAlongRoute: Math.round(nearest.metresAlong), metresFromRoute: Math.round(nearest.metresFromLine) };
+    })
+    .filter((item) => item.metresFromRoute <= withinMetres)
+    .sort((a, b) => a.metresAlongRoute - b.metresAlongRoute);
+}
+
+// ---------------------------------------------------------------------------
+// Valhalla
+// ---------------------------------------------------------------------------
+
+interface ValhallaManeuver {
+  type: number;
+  instruction: string;
+  verbal_transition_alert_instruction?: string;
+  verbal_pre_transition_instruction?: string;
+  verbal_post_transition_instruction?: string;
+  street_names?: string[];
+  time: number;
+  length: number;
+  begin_shape_index: number;
+  end_shape_index: number;
+}
+
+interface ValhallaTrip {
+  legs: Array<{ maneuvers: ValhallaManeuver[]; shape: string }>;
+  summary: { length: number; time: number };
+  units?: string;
+}
+
+export interface ValhallaResponse {
+  trip?: ValhallaTrip;
+  alternates?: Array<{ trip: ValhallaTrip }>;
+  error?: string;
+  error_code?: number;
+}
+
+/** The Valhalla request for a route from A to B. Lengths come back in kilometres. */
+export function valhallaRequest(from: LngLat, to: LngLat, mode: TravelMode, alternates: number): Record<string, unknown> {
+  return {
+    locations: [
+      { lat: from.lat, lon: from.lng },
+      { lat: to.lat, lon: to.lng },
+    ],
+    costing: COSTING[mode],
+    directions_options: { units: 'kilometers', language: 'en-US' },
+    ...(alternates > 0 ? { alternates } : {}),
+  };
+}
+
+/** Turns one Valhalla trip into a MoveAU route (incidents are added separately). */
+export function routeFromTrip(trip: ValhallaTrip, mode: TravelMode): Omit<Route, 'incidents'> {
+  const geometry: Array<[number, number]> = [];
+  const steps: RouteStep[] = [];
+  for (const leg of trip.legs) {
+    const offset = geometry.length === 0 ? 0 : geometry.length - 1;
+    const points = decodePolyline(leg.shape, 6);
+    geometry.push(...(geometry.length === 0 ? points : points.slice(1)));
+    for (const maneuver of leg.maneuvers) {
+      steps.push({
+        instruction: maneuver.instruction,
+        spokenBefore: maneuver.verbal_pre_transition_instruction ?? null,
+        spokenAlert: maneuver.verbal_transition_alert_instruction ?? null,
+        spokenAfter: maneuver.verbal_post_transition_instruction ?? null,
+        type: maneuver.type,
+        streetNames: maneuver.street_names ?? [],
+        distanceMetres: Math.round(maneuver.length * 1000),
+        durationSeconds: Math.round(maneuver.time),
+        startIndex: maneuver.begin_shape_index + offset,
+        endIndex: maneuver.end_shape_index + offset,
+      });
+    }
+  }
+  return { mode, distanceMetres: Math.round(trip.summary.length * 1000), durationSeconds: Math.round(trip.summary.time), geometry, steps };
+}
+
+// ---------------------------------------------------------------------------
+// Photon (place search)
+// ---------------------------------------------------------------------------
+
+interface PhotonFeature {
+  geometry: { type: 'Point'; coordinates: [number, number] };
+  properties: {
+    name?: string;
+    housenumber?: string;
+    street?: string;
+    district?: string;
+    locality?: string;
+    city?: string;
+    county?: string;
+    state?: string;
+    postcode?: string;
+    countrycode?: string;
+    osm_key?: string;
+    osm_value?: string;
+  };
+}
+
+export interface PhotonResponse {
+  features?: PhotonFeature[];
+}
+
+const STATE_SHORT: Record<string, string> = {
+  'New South Wales': 'NSW',
+  Victoria: 'VIC',
+  Queensland: 'QLD',
+  'Western Australia': 'WA',
+  'South Australia': 'SA',
+  Tasmania: 'TAS',
+  'Australian Capital Territory': 'ACT',
+  'Northern Territory': 'NT',
+};
+
+export function placesFromPhoton(response: PhotonResponse): Place[] {
+  const seen = new Set<string>();
+  const places: Place[] = [];
+  for (const feature of response.features ?? []) {
+    const p = feature.properties;
+    if (p.countrycode && p.countrycode.toUpperCase() !== 'AU') continue;
+    const street = [p.housenumber, p.street].filter(Boolean).join(' ');
+    const name = p.name ?? (street || p.city || p.locality || p.district);
+    if (!name) continue;
+    const area = p.district ?? p.locality ?? p.city ?? p.county;
+    const address = [street !== name ? street : null, area !== name ? area : null, p.state ? (STATE_SHORT[p.state] ?? p.state) : null, p.postcode].filter(Boolean).join(', ');
+    const [lng, lat] = feature.geometry.coordinates;
+    const key = `${name}|${address}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    places.push({ name, address, location: { lng, lat }, kind: p.osm_value ?? null });
+  }
+  return places;
+}
