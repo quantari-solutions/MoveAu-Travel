@@ -65,7 +65,9 @@ export function mergePlaces(first: Place[], second: Place[], limit = 10): Place[
   for (const place of second) {
     const duplicate = merged.some((other) => {
       if (other.name.toLowerCase() !== place.name.toLowerCase()) return false;
-      const reach = other.kind === 'suburb' && place.kind === 'suburb' ? 0.1 : 0.003;
+      const suburbs = Number(other.kind === 'suburb') + Number(place.kind === 'suburb');
+      if (suburbs === 1) return false; // a street named after its suburb is its own result
+      const reach = suburbs === 2 ? 0.1 : 0.003;
       return Math.abs(other.location.lat - place.location.lat) < reach && Math.abs(other.location.lng - place.location.lng) < reach;
     });
     if (!duplicate) merged.push(place);
