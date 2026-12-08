@@ -10,9 +10,9 @@ To test the keys before a server exists, add them as GitHub repository secrets (
 
 | Variable | Provider | How to get it | Cost | Status |
 | --- | --- | --- | --- | --- |
-| `TFNSW_API_KEY` | Transport for NSW Open Data | Register at opendata.transport.nsw.gov.au, create an application, create a key, subscribe to Car Park, Live Traffic hazards and GTFS-Realtime | Free (60,000 requests/day per key) | Key created by the owner and kept in their password manager. ☐ Not yet on a server. |
-| `NSW_FUELCHECK_API_KEY`, `NSW_FUELCHECK_API_SECRET` | NSW FuelCheck via API.NSW | Register at api.nsw.gov.au, subscribe to the Fuel API (product 22) on the free plan | Free (2,500 calls/month) | Key and secret created by the owner and kept in their password manager. ☐ Not yet on a server. |
-| None | City of Melbourne parking sensors | Open data, no registration | Free | Dataset and CC BY 4.0 licence confirmed by the owner on 7 Dec 2026. ☐ Just set `ENABLE_MELBOURNE_PARKING_SENSORS=true` on the server. |
+| `TFNSW_API_KEY` | Transport for NSW Open Data | Register at opendata.transport.nsw.gov.au, create an application, create a key, subscribe to Car Park, Live Traffic hazards and GTFS-Realtime | Free (60,000 requests/day per key) | Key created by the owner. ☑ On the Render test server since 8 Dec 2026 ([details](../deployment/RENDER.md)); called live successfully. |
+| `NSW_FUELCHECK_API_KEY`, `NSW_FUELCHECK_API_SECRET` | NSW FuelCheck via API.NSW | Register at api.nsw.gov.au, subscribe to the Fuel API (product 22) on the free plan | Free (2,500 calls/month) | Key and secret created by the owner. ☑ On the Render test server since 8 Dec 2026; called live successfully. |
+| None | City of Melbourne parking sensors | Open data, no registration | Free | Dataset and CC BY 4.0 licence confirmed by the owner on 7 Dec 2026. ☑ Switched on on the Render test server since 8 Dec 2026. |
 
 ## Needed to run the service
 

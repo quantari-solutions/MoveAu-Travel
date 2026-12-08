@@ -35,8 +35,8 @@ export const fuelcheckDescriptor: ProviderDescriptor = {
   attribution: 'Fuel prices: NSW Government FuelCheck',
   refreshSeconds: null,
   quota: { limit: 2_500, period: 'month', sharedAcrossEndpoints: true, source: 'https://api.nsw.gov.au/Product/Index/22', verifiedOn: '2026-12-07' },
-  verification: 'UNVERIFIED',
-  notes: 'Free tier is 2,500 calls a month, so the worker loads all prices once a day and then polls "new prices" about every 30 minutes (about 1,500 calls a month). Paths and field names must be confirmed against the Postman collection.',
+  verification: 'VERIFIED_LIVE',
+  notes: 'Called live from the MoveAU test server on 8 Dec 2026: the full load parsed 9,659 prices; 903 more were for fuels MoveAU does not show (EV charging 902, B20 1). Station codes arrive as numbers. Free tier is 2,500 calls a month, so the worker loads all prices once a day and then polls "new prices" about every 30 minutes (about 1,500 calls a month).',
 };
 
 /** FuelCheck "lastupdated" is "dd/MM/yyyy HH:mm:ss" in NSW local time. */

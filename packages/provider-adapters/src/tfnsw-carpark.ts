@@ -39,8 +39,8 @@ export const tfnswCarparkDescriptor: ProviderDescriptor = {
   attribution: 'Data: Transport for NSW',
   refreshSeconds: 15,
   quota: { limit: 60_000, period: 'day', sharedAcrossEndpoints: true, source: 'https://opendata.transport.nsw.gov.au/developers/api-basics', verifiedOn: '2026-12-07' },
-  verification: 'CONTRACT_TESTED',
-  notes: 'Mapping tested against the sample feed in the November 2026 Car Park API document. Not yet called live: no TFNSW_API_KEY in this environment. Counts are estimates (TfNSW terms), so the UI shows "~".',
+  verification: 'VERIFIED_LIVE',
+  notes: 'Called live from the MoveAU test server on 8 Dec 2026: all 12 default Park&Ride car parks parsed, none rejected. Counts are estimates (TfNSW terms), so the UI shows "~".',
 };
 
 function parseSydneyLocal(value: unknown): number | null {

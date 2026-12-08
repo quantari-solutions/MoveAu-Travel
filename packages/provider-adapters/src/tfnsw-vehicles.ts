@@ -34,8 +34,8 @@ export const tfnswVehiclesDescriptor: ProviderDescriptor = {
   attribution: 'Data: Transport for NSW',
   refreshSeconds: 15,
   quota: { limit: 60_000, period: 'day', sharedAcrossEndpoints: true, source: 'https://opendata.transport.nsw.gov.au/developers/api-basics', verifiedOn: '2026-12-07' },
-  verification: 'UNVERIFIED',
-  notes: 'Protobuf decoding is tested; feed paths and trip ID joins are not yet tested against TfNSW. Five feeds at 15 s would need 28,800 requests/day, half the shared quota.',
+  verification: 'VERIFIED_LIVE',
+  notes: 'Called live from the MoveAU test server on 8 Dec 2026: the Metro and Sydney Trains feeds (the two polled by default) gave about 245 vehicles, none rejected. The bus, ferry and light rail feeds are built but not polled, and trip ID joins are not yet checked. Five feeds at 15 s would need 28,800 requests/day, half the shared quota.',
 };
 
 export function vehiclesFromFeed(payload: Uint8Array, mode: TransportMode, fetchedAt: number): { vehicles: VehiclePosition[]; rejected: number } {

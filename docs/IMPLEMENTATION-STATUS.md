@@ -2,7 +2,7 @@
 
 Last updated 7 December 2026, on branch `claude/zen-hopper-ijicfx`.
 
-**Summary:** Phase 1 foundation plus a working demo. **Not production-ready.** Every screen works on demonstration data, and that data is labelled DEMO wherever it appears. No live provider has been called from the app server yet, because this build environment had no provider keys and its network blocked the provider hosts.
+**Summary:** Phase 1 foundation plus a working demo. **Not production-ready.** Since 8 Dec 2026 a test server on Render's free plan ([details](deployment/RENDER.md)) calls the real providers: Transport for NSW car parks, traffic hazards and train and Metro positions, NSW FuelCheck prices, and the City of Melbourne parking sensors. The SideStore iPhone builds get their data from it. Everything else (public transport trips, departures, food places, traffic flow) is still demonstration data, labelled DEMO wherever it appears.
 
 ## Verified in this build
 
@@ -53,15 +53,15 @@ These were run, and passed, on 7 December 2026:
 | Provider | Adapter | Evidence | Called live by this app? |
 | --- | --- | --- | --- |
 | Demo provider | Built | Contract-tested | n/a (synthetic) |
-| TfNSW Car Park API | Built | Mapping tested against the sample in the TfNSW Car Park API document | **No.** Needs `TFNSW_API_KEY`. |
-| TfNSW Live Traffic hazards | Built | Contract-tested against the GeoJSON shape | **No.** Needs `TFNSW_API_KEY`. |
-| TfNSW GTFS-Realtime vehicle positions | Built | Protobuf decoding tested; feed paths **unverified** | **No.** Needs `TFNSW_API_KEY`. |
-| NSW FuelCheck (API.NSW) | Built | Field names and paths **unverified** against the Postman collection | **No.** Needs a key and secret. |
-| City of Melbourne parking bay sensors | Built | A real response from 7 Dec 2026 parses correctly | **No.** The build network blocked the host. |
+| TfNSW Car Park API | Built | Mapping tested against the sample in the TfNSW Car Park API document | **Yes**, from the test server since 8 Dec 2026: all 12 default Park&Ride car parks parsed, none rejected |
+| TfNSW Live Traffic hazards | Built | Contract-tested against the GeoJSON shape | **Yes**, since 8 Dec 2026: 421 open hazards parsed, none rejected |
+| TfNSW GTFS-Realtime vehicle positions | Built | Protobuf decoding tested | **Yes**, since 8 Dec 2026: the Metro and Sydney Trains feeds (polled by default) gave about 245 vehicles, none rejected. Bus, ferry and light rail feeds are built but not polled. Trip ID joins not yet checked |
+| NSW FuelCheck (API.NSW) | Built | Field names confirmed by the live load | **Yes**, since 8 Dec 2026: the first load rejected every record (station codes come as numbers); after the fix, 9,659 prices parsed and 903 were for fuels MoveAU doesn't show (EV charging 902, B20 1) |
+| City of Melbourne parking bay sensors | Built | A real response from 7 Dec 2026 parses correctly | **Yes**, since 8 Dec 2026: 100 CBD bays, about half shown as stale because their status had not changed in over 72 hours |
 
 ## Known limitations
 
-- **No live data yet.** See above. The first live run for each provider should be watched in **Profile → Providers and costs** and `/api/v1/admin/ingestion-runs`.
+- **The live data comes from a free test server.** It sleeps after 15 minutes without use and takes up to a minute to wake; while asleep it fetches nothing. It has no database yet, so every restart starts empty, including the counters that keep FuelCheck under its monthly limit. See [the Render notes](deployment/RENDER.md).
 - **Schematic map.**
   - The default map draws no basemap tiles: you see a dark grid with roads drawn from data.
   - This avoids third-party tile requests and costs.

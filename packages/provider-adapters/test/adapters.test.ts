@@ -223,9 +223,9 @@ describe('NSW FuelCheck normaliser', () => {
     ]);
     expect(result.rejectedShapes.join(' ')).not.toMatch(/abc|189|151/);
   });
-  it('is UNVERIFIED and off by default', () => {
+  it('is verified live and off by default', () => {
     const adapter = createFuelcheckAdapter();
-    expect(adapter.descriptor.verification).toBe('UNVERIFIED');
+    expect(adapter.descriptor.verification).toBe('VERIFIED_LIVE');
     expect(adapter.configuredStatus(loadConfig({})).status).toBe('DISABLED');
   });
 });

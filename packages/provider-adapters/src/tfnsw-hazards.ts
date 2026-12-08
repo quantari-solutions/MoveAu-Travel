@@ -29,8 +29,8 @@ export const tfnswHazardsDescriptor: ProviderDescriptor = {
   attribution: 'Data: Transport for NSW, Live Traffic NSW',
   refreshSeconds: 60,
   quota: { limit: 60_000, period: 'day', sharedAcrossEndpoints: true, source: 'https://opendata.transport.nsw.gov.au/developers/api-basics', verifiedOn: '2026-12-07' },
-  verification: 'CONTRACT_TESTED',
-  notes: 'Contract-tested against the GeoJSON shape used by the v0.1 engine. Not yet called live.',
+  verification: 'VERIFIED_LIVE',
+  notes: 'Called live from the MoveAU test server on 8 Dec 2026: 421 open hazards parsed, none rejected.',
 };
 
 const CATEGORY_RULES: Array<[RegExp, IncidentCategory]> = [

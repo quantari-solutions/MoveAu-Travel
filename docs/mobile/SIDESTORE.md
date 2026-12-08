@@ -8,9 +8,9 @@
 https://github.com/quantari-solutions/MoveAu-Travel/releases/download/sideload/source.json
 ```
 
-**Status:** builds have been published since 7 December 2026: 0.2.1 first, 0.2.2 (the fix for screens scrolling sideways), then 0.2.3 (natural voice, live understanding while you speak, and "Did you mean" choices). Each published .ipa was checked against the source (checksum, size, version, build number, bundle ID and permissions). The app has been installed on an iPhone through SideStore and a demo trip tried by voice, which led to the natural-voice and "Did you mean" changes in 0.2.3.
+**Status:** builds have been published since 7 December 2026: 0.2.1 first, 0.2.2 (the fix for screens scrolling sideways), then 0.2.3 (natural voice, live understanding while you speak, and "Did you mean" choices). Each published .ipa was checked against the source (checksum, size, version, build number, bundle ID and permissions). The app has been installed on an iPhone through SideStore and a demo trip tried by voice, which led to the natural-voice and "Did you mean" changes in 0.2.3. From 0.2.6 (8 Dec 2026) the builds get their data from the MoveAU test server, and 0.2.8 adds the first-choice cuisine in Profile.
 
-These are **test builds on demonstration data**. Nothing in them is live, so don't use them for travel decisions. They are not the App Store release (see the [release guide](APP-STORE-RELEASE.md)).
+These are **test builds**. Since 0.2.6 they show live Transport for NSW car parks, traffic hazards and train and Metro positions, NSW fuel prices and City of Melbourne parking sensors from the MoveAU test server on Render ([details](../deployment/RENDER.md)). Everything else is demonstration data, labelled DEMO. The test server sleeps when nobody uses it, so the first screen after a quiet spell can take up to a minute to load. Don't use these builds for travel decisions. They are not the App Store release (see the [release guide](APP-STORE-RELEASE.md)).
 
 ## Install
 
@@ -41,7 +41,7 @@ These come from Apple and SideStore, not from MoveAU:
 
 The workflow `.github/workflows/ios-sideload.yml` runs on a GitHub-hosted Mac:
 
-1. Builds the web layer as the demo build (`npm run build:app`) and copies it into the iOS project (`cap sync ios`).
+1. Builds the web layer (`npm run build:app`) with `VITE_API_BASE` set to the test server (`MOVEAU_API_BASE` in the workflow), and copies it into the iOS project (`cap sync ios`). With `MOVEAU_API_BASE` empty, the app is built on its built-in demonstration data instead.
 2. Builds the app with Xcode, **unsigned**. SideStore signs it on the phone with your Apple ID.
 3. Packs it into `MoveAU-<version>.ipa`.
 4. Writes `source.json` with `apps/web/scripts/sideload-source.ts`.
@@ -53,7 +53,7 @@ The **sideload** release is marked as a pre-release. The MoveAU 0.1.0 Android ap
 
 ## Who can get it
 
-The repository is public, so anyone with the source address can install these test builds. They contain no keys or personal data: the demo build runs entirely on the phone, on demonstration data. To stop publishing, disable the workflow in GitHub (Actions, "iOS build for SideStore", Disable workflow) and delete the **sideload** release.
+The repository is public, so anyone with the source address can install these test builds. They contain no keys or personal data: the keys stay on the test server, and the app only knows the server's address. Anyone who installs a build uses the test server too. To stop publishing, disable the workflow in GitHub (Actions, "iOS build for SideStore", Disable workflow) and delete the **sideload** release.
 
 ## If something goes wrong
 
