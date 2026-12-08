@@ -3,6 +3,7 @@ import { roadTime } from './live-trips';
 import { sydneyDate } from './routes/parking';
 import { USER_AGENT } from './routing';
 import type { RailDistances } from './opal-fares';
+import type { FoodPlaces } from './food-places';
 import { fareStop, journeysFromTrip, networkCode, placesFromStopFinder, shapeOf, stopFinderParams, TfnswError, tripParams, type TfnswClient } from './tfnsw';
 
 /**
@@ -24,6 +25,8 @@ export interface ProviderCheckDeps {
   log: (event: Record<string, unknown>) => void;
   /** TfNSW's station track distances, once downloaded, to check that Opal fares can be worked out. */
   rail?: () => Promise<RailDistances | null>;
+  /** Places to eat from OpenStreetMap, to check that the Overpass server answers. */
+  foodPlaces?: FoodPlaces | null;
 }
 
 const CENTRAL = { lng: 151.2063, lat: -33.8832 };
@@ -94,6 +97,13 @@ export async function checkProviders(deps: ProviderCheckDeps): Promise<void> {
       // roadTime gives null for a refusal, an error status or no connection alike.
       if (!road) throw Object.assign(new Error('The router gave no route.'), { name: 'NoRoute' });
       return { minutes: road.minutes, km: road.km };
+    });
+  }
+  if (deps.foodPlaces) {
+    await run('food-places', async () => {
+      const places = await deps.foodPlaces!.near(TOWN_HALL, 400);
+      if (!places) throw Object.assign(new Error('The Overpass server gave no answer.'), { name: 'NoAnswer' });
+      return { places: places.length, withHours: places.filter((place) => place.openingHours).length, withDiets: places.filter((place) => Object.keys(place.diets).length).length };
     });
   }
   if (deps.geocoderUrl) {

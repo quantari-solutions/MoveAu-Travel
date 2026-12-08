@@ -66,6 +66,7 @@ if (config.PROVIDER_CHECK_AT_START && config.DATA_MODE !== 'demo') {
     },
     valhallaUrl: config.ENABLE_ROUTING ? config.VALHALLA_URL : null,
     geocoderUrl: config.ENABLE_ROUTING ? config.GEOCODER_URL : null,
+    foodPlaces,
     now: Date.now,
     log: (event) => app.log.info(event),
   });
