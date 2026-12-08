@@ -92,6 +92,24 @@ export const text = (value: unknown, max = 300): string | null => {
   const clean = value.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
   return clean || null;
 };
+/** An identifier sent as text or as a whole number (FuelCheck station codes). */
+export const idOf = (value: unknown, max = 60): string | null =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? String(value) : text(value, max);
+
+/**
+ * The shape of a record, field names and value types only, never values:
+ * "{code: number, location: {latitude: number}}". Used to report records that
+ * do not parse, so a provider's changed format shows in the logs without data.
+ */
+export function shapeOf(value: unknown, depth = 0): string {
+  if (Array.isArray(value)) return `[${value.length ? shapeOf(value[0], depth + 1) : ''}]`;
+  if (value === null) return 'null';
+  if (typeof value !== 'object') return typeof value;
+  if (depth > 2) return '{…}';
+  const entries = Object.entries(value as Record<string, unknown>).slice(0, 20);
+  return `{${entries.map(([key, item]) => `${key.slice(0, 40)}: ${shapeOf(item, depth + 1)}`).join(', ')}}`;
+}
+
 /** Integer from a number or a numeric string (TfNSW sends counts as strings). */
 export const intOf = (value: unknown): number | null => {
   if (typeof value === 'number' && Number.isInteger(value)) return value;

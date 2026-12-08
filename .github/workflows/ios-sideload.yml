@@ -4,7 +4,9 @@ name: iOS build for SideStore
 # so a phone with SideStore can install MoveAU and get every new build as an update.
 # SideStore signs the app with the phone owner's Apple ID. See docs/mobile/SIDESTORE.md.
 #
-# This is the demo build: the API runs inside the app on demonstration data.
+# The app gets its data from the MoveAU test server on Render (MOVEAU_API_BASE):
+# live where a provider is connected, demonstration data labelled DEMO otherwise.
+# With MOVEAU_API_BASE empty, the API runs inside the app on demonstration data.
 
 on:
   push:
@@ -24,6 +26,9 @@ permissions:
 concurrency:
   group: ios-sideload
   cancel-in-progress: false
+
+env:
+  MOVEAU_API_BASE: https://moveau-api.onrender.com/api/v1
 
 jobs:
   ipa:
@@ -51,8 +56,13 @@ jobs:
           echo "BUILD=$GITHUB_RUN_NUMBER" >> "$GITHUB_ENV"
           echo "IPA=MoveAU-$base.$GITHUB_RUN_NUMBER.ipa" >> "$GITHUB_ENV"
 
-      - name: Build the web layer (demo) and copy it into the iOS project
+      - name: Build the web layer and copy it into the iOS project
         working-directory: apps/web
+        # The app gets its data from the MoveAU test server on Render (live where a
+        # provider is connected, demonstration data labelled DEMO otherwise).
+        # Leave VITE_API_BASE empty to build the app on its built-in demo data.
+        env:
+          VITE_API_BASE: ${{ env.MOVEAU_API_BASE }}
         run: |
           npm run build:app
           npx cap sync ios
@@ -100,7 +110,8 @@ jobs:
             --ipa "sideload/$IPA" \
             --download-url "$base/$IPA" \
             --icon-url "$base/icon.png" \
-            --notes "Build $BUILD, from commit ${GITHUB_SHA::7} on ${GITHUB_REF_NAME}: $subject. Demonstration data only." \
+            --notes "Build $BUILD, from commit ${GITHUB_SHA::7} on ${GITHUB_REF_NAME}: $subject. ${MOVEAU_API_BASE:+Uses the MoveAU test server: live data where connected, demonstration data labelled DEMO.}${MOVEAU_API_BASE:-Demonstration data only.}" \
+            --api-base "$MOVEAU_API_BASE" \
             --out sideload/source.json
           ls -l sideload
 

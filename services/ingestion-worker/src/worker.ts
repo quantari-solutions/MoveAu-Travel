@@ -261,7 +261,8 @@ export class IngestionWorker {
       : { ...previous, status: 'ERROR', lastErrorAt: new Date(finishedAt).toISOString(), lastError: outcome.error };
     this.health.set(providerId, health);
     await this.store.saveHealth(health);
-    this.log({ event: 'ingestion', ...outcome, durationMs: finishedAt - startedAt });
+    // Notes go to the log too (the first few): they explain rejected records, such as a provider's changed field names.
+    this.log({ event: 'ingestion', ...outcome, notes: result.ok ? result.notes.slice(0, 4) : [], durationMs: finishedAt - startedAt });
     return outcome;
   }
 

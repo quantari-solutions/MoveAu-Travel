@@ -35,6 +35,8 @@ export interface SideloadBuild {
   date: Date;
   /** What changed, shown in SideStore's version history. */
   notes: string;
+  /** The MoveAU server the app was built to use, or null when the app runs on its built-in demonstration data. */
+  apiBase?: string | null;
 }
 
 /** ISO 8601 without fractional seconds: SideStore's source reader does not accept milliseconds. */
@@ -76,8 +78,9 @@ export function buildSource(build: SideloadBuild) {
   const privacy = privacyPermissions(plist);
   const date = sourceDate(build.date);
   const name = typeof plist.CFBundleDisplayName === 'string' && plist.CFBundleDisplayName ? plist.CFBundleDisplayName : 'MoveAU';
-  const demo =
-    'This test build runs on demonstration data inside the app. Nothing in it is live, so don\'t use it for travel decisions.';
+  const demo = build.apiBase
+    ? 'This test build gets live parking, fuel, traffic and transport data from the MoveAU test server where a provider is connected. Everything else is demonstration data, labelled DEMO in the app. It is a test build, so don\'t rely on it for travel decisions.'
+    : 'This test build runs on demonstration data inside the app. Nothing in it is live, so don\'t use it for travel decisions.';
 
   return {
     name: 'MoveAU test builds',
@@ -145,6 +148,7 @@ function main(): void {
       'download-url': { type: 'string' },
       'icon-url': { type: 'string' },
       notes: { type: 'string', default: '' },
+      'api-base': { type: 'string', default: '' },
       out: { type: 'string' },
     },
   });
@@ -171,6 +175,7 @@ function main(): void {
     iconURL: need('icon-url'),
     date: new Date(),
     notes: values.notes || 'A new test build.',
+    apiBase: values['api-base'] || null,
   });
   writeFileSync(need('out'), `${JSON.stringify(source, null, 2)}\n`);
   const app = source.apps[0]!;

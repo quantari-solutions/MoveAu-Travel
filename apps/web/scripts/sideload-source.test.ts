@@ -75,7 +75,15 @@ describe('SideStore source', () => {
   it('says the build is demonstration data', () => {
     const source = buildSource(build());
     expect(source.description).toMatch(/demonstration data/);
+    expect(source.description).not.toMatch(/live parking/);
     expect(source.apps[0]!.localizedDescription).toMatch(/demonstration data/);
+  });
+
+  it('says which data is live when the app is built to use the MoveAU server', () => {
+    const source = buildSource(build({ apiBase: 'https://moveau-api.onrender.com/api/v1' }));
+    expect(source.description).toMatch(/live parking, fuel, traffic and transport data/);
+    expect(source.description).toMatch(/Everything else is demonstration data, labelled DEMO/);
+    expect(source.apps[0]!.localizedDescription).toMatch(/don't rely on it/);
   });
 
   it('refuses a plist read from the project instead of the built app', () => {

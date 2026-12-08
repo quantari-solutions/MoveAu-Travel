@@ -165,8 +165,17 @@ const BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? '/api/v1';
 /** A full address on the API, for links (in the phone apps the API is on another host). */
 export const apiUrl = (path: string): string => `${BASE}${path}`;
 
+/** Shown when the server can't be reached. The test server sleeps when idle and takes up to a minute to wake. */
+export const SERVER_UNREACHABLE = "Can't reach the MoveAU server. If nobody has used it for a while it takes up to a minute to wake up, so try again shortly.";
+
 async function request<T>(path: string, init: RequestInit = {}): Promise<Envelope<T>> {
-  const response = await fetch(`${BASE}${path}`, { ...init, headers: { Accept: 'application/json', ...(init.body ? { 'Content-Type': 'application/json' } : {}), ...init.headers } });
+  let response: Response;
+  try {
+    response = await fetch(`${BASE}${path}`, { ...init, headers: { Accept: 'application/json', ...(init.body ? { 'Content-Type': 'application/json' } : {}), ...init.headers } });
+  } catch {
+    // fetch only rejects when no answer came back at all (offline, or the server is still starting).
+    throw new ApiRequestError(0, SERVER_UNREACHABLE);
+  }
   const body = (await response.json().catch(() => null)) as { error?: { message?: string } } | null;
   if (!response.ok) throw new ApiRequestError(response.status, body?.error?.message ?? `Request failed (${response.status}).`);
   return body as Envelope<T>;

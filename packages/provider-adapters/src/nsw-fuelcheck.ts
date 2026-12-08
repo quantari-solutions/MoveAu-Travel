@@ -2,7 +2,7 @@ import type { FuelPrice, FuelStation, Jurisdiction, ProviderDescriptor, SourceIn
 import { RequestBudget } from '@moveau/cost-engine';
 import { classifyFuelPrice, mapFuelCode, normaliseFuelPrice } from '@moveau/fuel';
 import { wallTime } from '@moveau/transport';
-import { arr, australianLngLat, numOf, obj, requestJson, text, ProviderHttpError } from './http';
+import { arr, australianLngLat, idOf, numOf, obj, requestJson, shapeOf, text, ProviderHttpError } from './http';
 import { statusFromConfig, type AdapterContext, type FetchResult, type FuelSnapshot, type ProviderAdapter } from './types';
 
 /**
@@ -51,7 +51,7 @@ export function parseFuelcheckTime(value: unknown): number | null {
   }
 }
 
-export function normaliseFuelcheck(document: unknown, fetchedAt: number): FuelSnapshot & { rejected: number } {
+export function normaliseFuelcheck(document: unknown, fetchedAt: number): FuelSnapshot & { rejected: number; rejectedShapes: string[] } {
   const root = obj(document);
   if (!root || !Array.isArray(root.prices)) throw new Error('Unexpected FuelCheck schema.');
   const ingestedAt = new Date(fetchedAt).toISOString();
@@ -65,13 +65,16 @@ export function normaliseFuelcheck(document: unknown, fetchedAt: number): FuelSn
   });
   const stations = new Map<string, FuelStation>();
   let rejected = 0;
+  // The shape (names and types, no values) of the first station and price that did not parse.
+  const rejectedShapes: string[] = [];
   for (const raw of arr(root.stations)) {
     const station = obj(raw);
-    const code = text(station?.code ?? station?.stationcode, 30);
+    const code = idOf(station?.code ?? station?.stationcode, 30);
     const location = obj(station?.location);
     const point = australianLngLat(numOf(location?.longitude), numOf(location?.latitude));
     const state = (text(station?.state, 3) ?? 'NSW').toUpperCase() as Jurisdiction;
     if (!code || !point || !['NSW', 'TAS'].includes(state)) {
+      if (!rejected) rejectedShapes.push(`station ${shapeOf(raw)}`);
       rejected++;
       continue;
     }
@@ -84,12 +87,15 @@ export function normaliseFuelcheck(document: unknown, fetchedAt: number): FuelSn
   const prices: FuelPrice[] = [];
   for (const raw of root.prices) {
     const price = obj(raw);
-    const code = text(price?.stationcode, 30);
+    const code = idOf(price?.stationcode, 30);
     const fuelType = mapFuelCode(text(price?.fueltype, 10) ?? '');
     const value = numOf(price?.price);
     const normalised = value === null ? null : normaliseFuelPrice(value, 'cents_per_litre');
     const reportedAt = parseFuelcheckTime(price?.lastupdated);
     if (!code || !fuelType || !normalised?.ok || !stations.has(code)) {
+      if (rejectedShapes.length < 2 && !rejectedShapes.some((shape) => shape.startsWith('price'))) {
+        rejectedShapes.push(`price ${shapeOf(raw)}${code && !stations.has(code) ? ' (its station is not in the load)' : ''}`);
+      }
       rejected++;
       continue;
     }
@@ -99,7 +105,7 @@ export function normaliseFuelcheck(document: unknown, fetchedAt: number): FuelSn
       state: classifyFuelPrice(reportedAt, fetchedAt), source: baseSource(reportedAt),
     });
   }
-  return { stations: [...stations.values()], prices, rejected };
+  return { stations: [...stations.values()], prices, rejected, rejectedShapes };
 }
 
 function fuelcheckTimestamp(now: number): string {
@@ -159,7 +165,7 @@ export function createFuelcheckAdapter(): ProviderAdapter {
         });
         const result = normaliseFuelcheck(document, context.now());
         if (full) lastFullLoadDay = today;
-        return { ok: true, data: { stations: result.stations, prices: result.prices }, fetchedAt: now, rejected: result.rejected, notes: [full ? 'Full price load.' : 'Incremental "new prices" load.'] };
+        return { ok: true, data: { stations: result.stations, prices: result.prices }, fetchedAt: now, rejected: result.rejected, notes: [full ? 'Full price load.' : 'Incremental "new prices" load.', ...result.rejectedShapes.map((shape) => `Did not parse: ${shape}`)] };
       } catch (error) {
         if (error instanceof ProviderHttpError && error.status === 401) token = null;
         const retry = error instanceof ProviderHttpError ? error.retryAfterMs ?? 5 * 60_000 : 5 * 60_000;

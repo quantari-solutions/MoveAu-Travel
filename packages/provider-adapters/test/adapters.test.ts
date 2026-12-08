@@ -201,6 +201,27 @@ describe('NSW FuelCheck normaliser', () => {
     expect(result.prices[0]).toMatchObject({ fuelType: 'U91', centsPerLitre: 189.9, state: 'REPORTED' });
     expect(result.rejected).toBe(3);
   });
+  it('accepts station codes sent as numbers', () => {
+    const result = normaliseFuelcheck({
+      stations: [{ code: 1234, brand: 'Brand', name: 'Station', location: { latitude: -33.8, longitude: 151.0 }, state: 'NSW' }],
+      prices: [{ stationcode: 1234, fueltype: 'U91', price: 189.9, lastupdated: '07/12/2026 09:30:00' }],
+    }, at);
+    expect(result.prices).toHaveLength(1);
+    expect(result.prices[0]!.stationId).toBe('fuelcheck:1234');
+    expect(result.rejectedShapes).toEqual([]);
+  });
+  it('reports the shape of records that do not parse, without their values', () => {
+    const result = normaliseFuelcheck({
+      stations: [{ id: 'abc', position: { lat: -33.8, lng: 151.0 } }],
+      prices: [{ station: 'abc', fuel: 'U91', cents: 189.9 }],
+    }, at);
+    expect(result.prices).toHaveLength(0);
+    expect(result.rejectedShapes).toEqual([
+      'station {id: string, position: {lat: number, lng: number}}',
+      'price {station: string, fuel: string, cents: number}',
+    ]);
+    expect(result.rejectedShapes.join(' ')).not.toMatch(/abc|189|151/);
+  });
   it('is UNVERIFIED and off by default', () => {
     const adapter = createFuelcheckAdapter();
     expect(adapter.descriptor.verification).toBe('UNVERIFIED');
