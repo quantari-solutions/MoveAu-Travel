@@ -49,9 +49,22 @@ export function parseTime(text: string): LocalTime | null {
   return { hour, minute, dayOffset };
 }
 
+// Formatters are reused: each Intl.DateTimeFormat holds native memory the
+// garbage collector does not see, so building one per call adds up on a server.
+const formatters = new Map<string, Intl.DateTimeFormat>();
+function formatter(locale: string, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  const key = `${locale} ${JSON.stringify(options)}`;
+  let found = formatters.get(key);
+  if (!found) {
+    found = new Intl.DateTimeFormat(locale, options);
+    formatters.set(key, found);
+  }
+  return found;
+}
+
 function zoneOffsetMs(at: number, timeZone: string): number {
   const parts = Object.fromEntries(
-    new Intl.DateTimeFormat('en-AU', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' })
+    formatter('en-AU', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' })
       .formatToParts(new Date(at))
       .map((part) => [part.type, Number(part.value)]),
   ) as Record<string, number>;
@@ -77,10 +90,10 @@ export function resolveLocalTime(time: LocalTime, now: number, timeZone = ASSIST
 
 /** "8:00 tomorrow", "5:30 pm today", in the traveller's time zone. */
 export function describeTime(at: number, now: number, timeZone = ASSISTANT_TIME_ZONE): string {
-  const day = (ms: number) => new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ms));
-  const clock = new Intl.DateTimeFormat('en-AU', { timeZone, hour: 'numeric', minute: '2-digit', hour12: true }).format(new Date(at)).replace(/\s/g, ' ');
+  const day = (ms: number) => formatter('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ms));
+  const clock = formatter('en-AU', { timeZone, hour: 'numeric', minute: '2-digit', hour12: true }).format(new Date(at)).replace(/\s/g, ' ');
   const today = day(now);
   const tomorrow = day(now + 86_400_000);
-  const when = day(at) === today ? 'today' : day(at) === tomorrow ? 'tomorrow' : new Intl.DateTimeFormat('en-AU', { timeZone, weekday: 'long' }).format(new Date(at));
+  const when = day(at) === today ? 'today' : day(at) === tomorrow ? 'tomorrow' : formatter('en-AU', { timeZone, weekday: 'long' }).format(new Date(at));
   return `${clock} ${when}`;
 }

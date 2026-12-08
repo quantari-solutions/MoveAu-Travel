@@ -81,9 +81,18 @@ export function distanceToSegment(point: LngLat, a: LngLat, b: LngLat): { metres
   return { metres: Math.hypot(px - along * bx, py - along * by), along };
 }
 
+// One formatter per time zone: building an Intl.DateTimeFormat per call holds
+// native memory the garbage collector does not see.
+const clocks = new Map<string, Intl.DateTimeFormat>();
+
 /** Day of week (0 Sunday) and minutes past midnight in a time zone. */
 export function localClock(epochMs: number, timeZone = 'Australia/Sydney'): { day: number; minutes: number } {
-  const parts = new Intl.DateTimeFormat('en-AU', { timeZone, weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(epochMs);
+  let clock = clocks.get(timeZone);
+  if (!clock) {
+    clock = new Intl.DateTimeFormat('en-AU', { timeZone, weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+    clocks.set(timeZone, clock);
+  }
+  const parts = clock.formatToParts(epochMs);
   const get = (type: string) => parts.find((part) => part.type === type)?.value ?? '0';
   const day = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(get('weekday'));
   return { day: day < 0 ? 0 : day, minutes: Number(get('hour')) * 60 + Number(get('minute')) };

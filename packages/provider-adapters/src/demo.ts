@@ -62,8 +62,12 @@ function noise(key: string, slot: number): number {
   return ((hash >>> 0) % 10_000) / 10_000;
 }
 
+// Built once: each Intl.DateTimeFormat holds native memory the garbage collector
+// does not see, and the demo history calls this thousands of times at start-up.
+const SYDNEY_CLOCK = new Intl.DateTimeFormat('en-AU', { timeZone: 'Australia/Sydney', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', weekday: 'short' });
+
 function sydneyHour(now: number): number {
-  const parts = new Intl.DateTimeFormat('en-AU', { timeZone: 'Australia/Sydney', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', weekday: 'short' }).formatToParts(now);
+  const parts = SYDNEY_CLOCK.formatToParts(now);
   const get = (type: string) => parts.find((part) => part.type === type)?.value ?? '0';
   const weekend = ['Sat', 'Sun'].includes(get('weekday'));
   const hour = Number(get('hour')) + Number(get('minute')) / 60;
