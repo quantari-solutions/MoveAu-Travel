@@ -104,13 +104,18 @@ jobs:
           cp apps/web/assets/icon-only.png sideload/icon.png
           base="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG"
           subject=$(git log -1 --format=%s)
+          if [ -n "$MOVEAU_API_BASE" ]; then
+            data_note="Uses the MoveAU test server: live data where connected, demonstration data labelled DEMO."
+          else
+            data_note="Demonstration data only."
+          fi
           npx tsx apps/web/scripts/sideload-source.ts \
             --info-plist "$RUNNER_TEMP/Info.json" \
             --entitlements "$RUNNER_TEMP/ent.json" \
             --ipa "sideload/$IPA" \
             --download-url "$base/$IPA" \
             --icon-url "$base/icon.png" \
-            --notes "Build $BUILD, from commit ${GITHUB_SHA::7} on ${GITHUB_REF_NAME}: $subject. ${MOVEAU_API_BASE:+Uses the MoveAU test server: live data where connected, demonstration data labelled DEMO.}${MOVEAU_API_BASE:-Demonstration data only.}" \
+            --notes "Build $BUILD, from commit ${GITHUB_SHA::7} on ${GITHUB_REF_NAME}: $subject. $data_note" \
             --api-base "$MOVEAU_API_BASE" \
             --out sideload/source.json
           ls -l sideload

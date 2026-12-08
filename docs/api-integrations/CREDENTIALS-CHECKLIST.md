@@ -4,6 +4,8 @@ All keys go in the server's environment (`.env` locally, the host's secret store
 
 To get them, paste the [API keys prompt](GET-API-KEYS-PROMPT.md) into Claude or another assistant that can browse with you. It walks through every sign-up below without the keys passing through the chat.
 
+The Phase 1 keys are done. For what comes next (a database, then optional paid keys), use the [next keys prompt](NEXT-KEYS-PROMPT.md).
+
 To test the keys before a server exists, add them as GitHub repository secrets (Settings > Secrets and variables > Actions) with the same names. The **Live feed check** workflow (`.github/workflows/live-feeds.yml`) then calls each provider through MoveAU's adapters and reports the results without printing the keys. The City of Melbourne sensors need no key and are checked on every run.
 
 ## Needed for Phase 1 live data

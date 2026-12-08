@@ -1,5 +1,7 @@
 # Prompt: get the API keys for live data
 
+> Part 1 is done (8 Dec 2026). For the next steps, use the shorter [next keys prompt](NEXT-KEYS-PROMPT.md).
+
 Paste everything in the box below into Claude, or into another assistant that can browse the web with you. It walks you through every sign-up MoveAU needs for live data, one provider at a time, without the keys ever passing through the chat.
 
 The variable names in it are the ones the MoveAU server reads (see the [credentials checklist](CREDENTIALS-CHECKLIST.md) and `.env.example`).
