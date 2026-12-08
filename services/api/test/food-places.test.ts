@@ -81,3 +81,21 @@ describe('OpenStreetMap places to eat', () => {
     expect(await throwing.near({ lng: 150.88, lat: -33.7 }, 900)).toBeNull();
   });
 });
+
+describe('several Overpass servers', () => {
+  it('tries the next server when the first fails, and logs the failure without a place', async () => {
+    const calls: string[] = [];
+    const fetch = vi.fn(async (url: string | URL | Request) => {
+      calls.push(String(url));
+      if (String(url).includes('first')) throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNRESET' } });
+      return new Response(JSON.stringify({ elements: [{ type: 'node', id: 7, lat: -33.87, lon: 151.2, tags: { name: 'Corner Cafe', amenity: 'cafe' } }] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    });
+    const log = vi.fn();
+    const places = createFoodPlaces({ fetch: fetch as unknown as typeof globalThis.fetch, url: 'https://first.example/api, https://second.example/api', now: () => NOW, userAgent: 'test', log });
+    const found = await places.near({ lng: 151.2, lat: -33.87 }, 300);
+    expect(calls).toEqual(['https://first.example/api', 'https://second.example/api']);
+    expect(found?.map((place) => place.name)).toEqual(['Corner Cafe']);
+    expect(log).toHaveBeenCalledWith(expect.objectContaining({ event: 'food-places', server: 0, ok: false, failure: 'TypeError', code: 'ECONNRESET', next: true }));
+    expect(JSON.stringify(log.mock.calls)).not.toContain('Corner Cafe');
+  });
+});

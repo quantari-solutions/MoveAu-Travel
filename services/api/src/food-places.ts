@@ -161,6 +161,7 @@ export function alongQuery(path: LngLat[], metres: number, limit = 160): string 
 
 export interface FoodPlacesDeps {
   fetch: typeof fetch;
+  /** The Overpass server, or several separated by commas: the next is tried when one fails or is busy. */
   url: string;
   now: () => number;
   userAgent: string;
@@ -190,18 +191,32 @@ export function createFoodPlaces(deps: FoodPlacesDeps): FoodPlaces {
     if (running) return running;
     const started = Date.now();
     const promise = (async () => {
-      try {
-        const response = await deps.fetch(deps.url, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json', 'User-Agent': deps.userAgent },
-          body: `data=${encodeURIComponent(query)}`,
-          signal: AbortSignal.timeout(12_000),
-        });
-        if (!response.ok) {
-          deps.log({ event: 'food-places', purpose, ok: false, status: response.status, ms: Date.now() - started });
-          return null;
+      const servers = deps.url.split(',').map((url) => url.trim()).filter(Boolean);
+      let body: { elements?: OverpassElement[] } | null = null;
+      for (const [index, server] of servers.entries()) {
+        const last = index === servers.length - 1;
+        try {
+          const response = await deps.fetch(server, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json', 'User-Agent': deps.userAgent },
+            body: `data=${encodeURIComponent(query)}`,
+            signal: AbortSignal.timeout(12_000),
+          });
+          if (!response.ok) {
+            deps.log({ event: 'food-places', purpose, server: index, ok: false, status: response.status, ms: Date.now() - started, ...(last ? {} : { next: true }) });
+            continue;
+          }
+          body = (await response.json()) as { elements?: OverpassElement[] };
+          break;
+        } catch (error) {
+          // The error's name, its network cause and the start of its message: a failed request names no place.
+          const cause = (error as { cause?: { code?: unknown; name?: unknown } } | null)?.cause;
+          const code = cause && typeof cause.code === 'string' ? cause.code : cause && typeof cause.name === 'string' ? cause.name : null;
+          deps.log({ event: 'food-places', purpose, server: index, ok: false, failure: error instanceof Error ? error.name : 'error', code, message: error instanceof Error ? error.message.slice(0, 80) : null, ms: Date.now() - started, ...(last ? {} : { next: true }) });
         }
-        const body = (await response.json()) as { elements?: OverpassElement[] };
+      }
+      try {
+        if (!body) return null;
         const ingestedAt = new Date(deps.now()).toISOString();
         const places = (body.elements ?? []).map((element) => placeOf(element, ingestedAt)).filter((place): place is FoodPlace => place !== null);
         if (cache.size > 400) cache.delete(cache.keys().next().value!);
@@ -210,7 +225,7 @@ export function createFoodPlaces(deps: FoodPlacesDeps): FoodPlaces {
         deps.log({ event: 'food-places', purpose, ok: true, places: places.length, withHours: places.filter((place) => place.openingHours).length, withCuisine: places.filter((place) => place.cuisines.length).length, ms: Date.now() - started });
         return places;
       } catch (error) {
-        deps.log({ event: 'food-places', purpose, ok: false, failure: error instanceof Error ? error.name : 'error', ms: Date.now() - started });
+        deps.log({ event: 'food-places', purpose, ok: false, failure: 'parse', message: error instanceof Error ? error.message.slice(0, 80) : null, ms: Date.now() - started });
         return null;
       } finally {
         pending.delete(key);

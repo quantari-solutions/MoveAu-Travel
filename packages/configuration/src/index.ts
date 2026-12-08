@@ -154,7 +154,8 @@ export const envSchema = z.object({
    * public server is for light use: answers are cached for an hour.
    */
   ENABLE_FOOD_PLACES: bool(true),
-  OVERPASS_URL: z.string().url().default('https://overpass-api.de/api/interpreter'),
+  /** One or more Overpass servers, separated by commas; the next is tried when one fails. */
+  OVERPASS_URL: z.string().trim().min(1).default('https://overpass-api.de/api/interpreter,https://overpass.kumi.systems/api/interpreter'),
 
   /**
    * Problem reports from the app. They are always written to the server log;

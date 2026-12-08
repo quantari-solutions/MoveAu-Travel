@@ -85,7 +85,7 @@ Anything else goes to Ask MoveAU, which answers aloud and acts on a trip or a fo
 | Shortest route, closure avoidance | Valhalla's `shortest` costing option and `exclude_locations` | Sent by the server when the app asks for Shortest or lists closures to avoid. |
 | Map tiles | OpenFreeMap (`tiles.openfreemap.org`) | Free, no key. |
 | Every way with its cost | MoveAU's trip briefing: TfNSW Trip Planner journeys with Opal fares from TfNSW's fare tables, fuel from NSW FuelCheck prices and the car in Profile | Tolls are not known. Fares are estimates from the published tables, not what Opal charges on the day. |
-| Places to eat | OpenStreetMap through the Overpass API (`OVERPASS_URL`, default `overpass-api.de`), cached an hour per square kilometre | Free, ODbL, attribution shown. Public Overpass servers have fair-use limits; heavy use needs an own copy. No ratings or prices. |
+| Places to eat | OpenStreetMap through the Overpass API (`OVERPASS_URL`: `overpass-api.de`, then the `overpass.kumi.systems` mirror when the first fails), cached an hour per square kilometre | Free, ODbL, attribution shown. Public Overpass servers have fair-use limits; heavy use needs an own copy. No ratings or prices. |
 
 The router and Photon can be swapped on the server (`VALHALLA_URL`, `GEOCODER_URL`) without an app update.
 
