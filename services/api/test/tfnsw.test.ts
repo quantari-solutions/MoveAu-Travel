@@ -383,12 +383,21 @@ describe('start-up provider check', () => {
     });
     const byCheck = Object.fromEntries(events.map(({ ms, event, check, ...rest }) => [check as string, { event, ...rest, ms: typeof ms }]));
     expect(byCheck).toEqual({
-      'tfnsw-place-finder': { event: 'provider-check', ok: true, places: 4, kinds: ['suburb', 'station', 'street', 'stop'], ms: 'number' },
+      'tfnsw-place-finder': { event: 'provider-check', ok: true, places: 4, kinds: ['suburb', 'station', 'street', 'stop'], rawTypes: { street: 1, suburb: 1, stop: 2, platform: 1, poi: 1 }, ms: 'number' },
       'tfnsw-trip-planner': { event: 'provider-check', ok: true, journeys: 1, skipped: { 'cancelled service': 1, 'leg without times': 1 }, withFare: 1, realTimeLegs: 1, ms: 'number' },
       'tfnsw-carpark-history': { event: 'provider-check', ok: true, readings: 0, skipped: 0, shape: '{unexpected: [{a: number}]}', ms: 'number' },
       'valhalla-route': { event: 'provider-check', ok: false, failure: 'error', status: null, code: 'NoRoute', ms: 'number' },
       'photon-search': { event: 'provider-check', ok: true, status: 200, ms: 'number' },
     });
   });
-});
 
+  it('describes where fares are, by field names only, when no journey has one', async () => {
+    const events: Array<Record<string, unknown>> = [];
+    const noFares = { journeys: TRIP.journeys.slice(0, 1).map(({ legs }) => ({ legs, fare: { tickets: [{ id: 't', priceBrutto: 4.76, properties: {} }] } })) };
+    const fakeFetch = (async (input: string) => Response.json(new URL(input).pathname === '/v1/tp/trip' ? noFares : {})) as typeof fetch;
+    await checkProviders({ fetch: fakeFetch, tfnsw: createTfnswClient({ fetch: fakeFetch, apiKey: 'test-key', now: () => NOW, dailyLimit: 10 }), valhallaUrl: null, geocoderUrl: null, now: () => NOW, log: (event) => events.push(event) });
+    expect(events.find((event) => event.check === 'tfnsw-trip-planner')).toMatchObject({
+      journeys: 1, withFare: 0, journeyFields: ['legs', 'fare'], ticketFields: ['id', 'priceBrutto', 'properties'], ticketPersons: ['undefined'], priceType: 'number',
+    });
+  });
+});

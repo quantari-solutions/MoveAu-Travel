@@ -135,7 +135,7 @@ export function directionsRoutes(app: FastifyInstance, context: AppContext, deps
         // Transport for NSW's place finder (suburbs, stations, streets, landmarks in NSW) and
         // Photon (OpenStreetMap, all of Australia) are asked together; either one is enough.
         const tfnsw = deps.tfnsw?.configured && context.config.ENABLE_TFNSW_TRIP_PLANNER ? deps.tfnsw : null;
-        const fromTfnsw = tfnsw ? tfnsw.get('/v1/tp/stop_finder', stopFinderParams(q)).then((body) => placesFromStopFinder(body)) : Promise.resolve<Place[]>([]);
+        const fromTfnsw = tfnsw ? tfnsw.get('/v1/tp/stop_finder', stopFinderParams(q)).then((body) => placesFromStopFinder(body, 7)) : Promise.resolve<Place[]>([]);
         const params = new URLSearchParams({ q, limit: '8', lang: 'en', bbox: '112,-44.5,154.5,-9' });
         if (near) {
           params.set('lon', String(near.lng));
@@ -154,7 +154,8 @@ export function directionsRoutes(app: FastifyInstance, context: AppContext, deps
         if (tfnswResult.status === 'rejected' && photonResult.status === 'rejected') {
           throw new ApiError(502, 'UPSTREAM_UNREACHABLE', 'Place search is not answering just now. Try again in a moment.');
         }
-        places = mergePlaces(tfnswResult.status === 'fulfilled' ? tfnswResult.value : [], photonResult.status === 'fulfilled' ? photonResult.value : []);
+        // At most 7 from TfNSW, which can be all stations and stops, so suburbs and streets from OpenStreetMap still fit.
+        places = mergePlaces(tfnswResult.status === 'fulfilled' ? tfnswResult.value : [], photonResult.status === 'fulfilled' ? photonResult.value : [], 12);
         placeCache.set(key, places, now);
       }
       return envelope(context, places, [PLACES_NOTICE]);

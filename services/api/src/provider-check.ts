@@ -42,19 +42,39 @@ export async function checkProviders(deps: ProviderCheckDeps): Promise<void> {
   const tfnsw = deps.tfnsw;
   if (tfnsw) {
     await run('tfnsw-place-finder', async () => {
-      const body = await tfnsw.get('/v1/tp/stop_finder', stopFinderParams('Parramatta'));
+      const body = await tfnsw.get('/v1/tp/stop_finder', stopFinderParams('Schofields'));
       const places = placesFromStopFinder(body);
-      return { places: places.length, kinds: [...new Set(places.map((place) => place.kind))], ...(places.length ? {} : { shape: shapeOf(body) }) };
+      // The kinds TfNSW sent (stop, suburb, street…), counted: names are not logged.
+      const rawTypes: Record<string, number> = {};
+      for (const item of (body as { locations?: Array<{ type?: unknown }> } | null)?.locations ?? []) {
+        const type = typeof item?.type === 'string' ? item.type.slice(0, 20) : typeof item?.type;
+        rawTypes[type] = (rawTypes[type] ?? 0) + 1;
+      }
+      return { places: places.length, kinds: [...new Set(places.map((place) => place.kind))], rawTypes, ...(places.length ? {} : { shape: shapeOf(body) }) };
     });
     await run('tfnsw-trip-planner', async () => {
       const body = await tfnsw.get('/v1/tp/trip', tripParams(CENTRAL, PARRAMATTA, deps.now() + 10 * 60_000, 'depart'));
       const { journeys, skipped } = journeysFromTrip(body);
+      // Where fares are in the answer, by field names and types only.
+      const first = (body as { journeys?: Array<Record<string, unknown>> } | null)?.journeys?.[0];
+      const firstTicket = (first?.fare as { tickets?: Array<Record<string, unknown>> } | undefined)?.tickets?.[0];
+      const fareLayout = first
+        ? {
+            journeyFields: Object.keys(first).slice(0, 30),
+            fareShape: shapeOf(first.fare),
+            ticketFields: firstTicket ? Object.keys(firstTicket).slice(0, 40) : null,
+            // Rider categories are fixed words such as ADULT; prices are not logged.
+            ticketPersons: [...new Set(((first.fare as { tickets?: Array<{ person?: unknown }> } | undefined)?.tickets ?? []).map((ticket) => (typeof ticket.person === 'string' ? ticket.person.slice(0, 20) : typeof ticket.person)))].slice(0, 8),
+            priceType: firstTicket ? typeof firstTicket.priceBrutto : null,
+          }
+        : {};
       return {
         journeys: journeys.length,
         skipped,
         withFare: journeys.filter((journey) => journey.fareCents !== null).length,
         realTimeLegs: journeys.flatMap((journey) => journey.legs).filter((leg) => leg.live).length,
         ...(journeys.length ? {} : { shape: shapeOf(body) }),
+        ...(journeys.length && journeys.every((journey) => journey.fareCents === null) ? fareLayout : {}),
       };
     });
     await run('tfnsw-carpark-history', async () => {
