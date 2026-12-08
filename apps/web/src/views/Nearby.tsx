@@ -6,8 +6,9 @@ import { age, dayTime, distance, greeting, money } from '../format';
 import { retryLocation, useLocation } from '../location';
 import { requestDirections, showOnMap } from '../mapFocus';
 import { tap } from '../native';
-import type { Settings } from '../settings';
+import { foodToSend, type Settings } from '../settings';
 import { useApi } from '../settings';
+import { FoodItem } from '../TripView';
 import { lineName, modeName } from '../transitLines';
 
 /** About 15 km around the traveller, for disruptions near them. */
@@ -27,6 +28,15 @@ export function Nearby({ settings, go }: { settings: Settings; go: (tab: string)
   const bbox = here ? [here.lng - AROUND, here.lat - AROUND, here.lng + AROUND, here.lat + AROUND].map((value) => value.toFixed(3)).join(',') : null;
   const incidents = useApi(() => (bbox ? api.incidents(bbox) : Promise.resolve(null)), [bbox], 60_000);
   const alerts = useApi(() => api.alerts(), [], 120_000);
+  // Places to eat within a short walk: a finer position (about 100 m) than the other cards, so the distances are right.
+  const spot = fix ? { lng: Number(fix.lng.toFixed(3)), lat: Number(fix.lat.toFixed(3)) } : null;
+  const spotKey = spot ? `${spot.lng},${spot.lat}` : null;
+  const foodWanted = settings.suggestFood;
+  const food = useApi(
+    () => (spot && foodWanted ? api.foodSuggest({ near: spot, minutes: 1, ...(foodToSend(settings) ? { food: foodToSend(settings)! } : {}) }) : Promise.resolve(null)),
+    [spotKey, foodWanted, settings.food, settings.favouriteCuisine],
+    600_000,
+  );
   const now = Date.now();
 
   const nearbyIncidents = (incidents.data?.data ?? []).filter((incident) => !incident.ended);
@@ -34,7 +44,7 @@ export function Nearby({ settings, go }: { settings: Settings; go: (tab: string)
 
   return (
     <div className="page">
-      <ScreenTitle title={greeting(now)} sub="Live parking, fuel and disruptions around you." />
+      <ScreenTitle title={greeting(now)} sub="Live parking, fuel, places to eat and disruptions around you." />
 
       <button type="button" className="where-to" onClick={() => { tap(); requestDirections(); }}>
         <span className="cell-icon accent"><Icon name="directions" /></span>
@@ -111,6 +121,26 @@ export function Nearby({ settings, go }: { settings: Settings; go: (tab: string)
             )}
           </Card>
         </div>
+      ) : null}
+
+      {fix && foodWanted ? (
+        <Card title="Something to eat near you" action={<button type="button" className="group-action" onClick={() => go('profile')}>Preferences</button>}>
+          {food.error && !food.data ? <ErrorNote message={food.error} /> : null}
+          {!food.data?.data ? (
+            food.error ? null : <Loading what="places to eat" />
+          ) : food.data.data.nearDestination.length ? (
+            <>
+              <ul className="cells inset">
+                {food.data.data.nearDestination.slice(0, 3).map((pick) => (
+                  <FoodItem key={pick.place.id} pick={pick} />
+                ))}
+              </ul>
+              <p className="faint">{food.data.data.note ? `${food.data.data.note} ` : ''}{food.data.data.attribution ?? 'Places to eat: © OpenStreetMap contributors. No ratings or prices.'}</p>
+            </>
+          ) : (
+            <div className="empty">{food.data.data.note ?? 'Nothing suitable is open within a short walk right now.'}</div>
+          )}
+        </Card>
       ) : null}
 
       <Card title={fix ? 'Disruptions near you' : 'Transport disruptions'}>

@@ -143,7 +143,7 @@ const BAKERY_FILTER = '["name"]["shop"="bakery"]';
 /** The Overpass query for places within `metres` of a point. */
 export function nearQuery(center: LngLat, metres: number, limit = 120): string {
   const at = `${center.lat.toFixed(5)},${center.lng.toFixed(5)}`;
-  return `[out:json][timeout:8];(nwr${PLACE_FILTER}(around:${Math.round(metres)},${at});nwr${BAKERY_FILTER}(around:${Math.round(metres)},${at}););out center ${limit};`;
+  return `[out:json][timeout:15];(nwr${PLACE_FILTER}(around:${Math.round(metres)},${at});nwr${BAKERY_FILTER}(around:${Math.round(metres)},${at}););out center ${limit};`;
 }
 
 /** Points of a path thinned to at most `max`, keeping the ends. */
@@ -156,7 +156,7 @@ export function thinPath(path: LngLat[], max = 60): LngLat[] {
 /** The Overpass query for places within `metres` of a path (Overpass takes `around` with a line). */
 export function alongQuery(path: LngLat[], metres: number, limit = 160): string {
   const line = thinPath(path).map((point) => `${point.lat.toFixed(5)},${point.lng.toFixed(5)}`).join(',');
-  return `[out:json][timeout:10];(nwr${PLACE_FILTER}(around:${Math.round(metres)},${line});nwr${BAKERY_FILTER}(around:${Math.round(metres)},${line}););out center ${limit};`;
+  return `[out:json][timeout:15];(nwr${PLACE_FILTER}(around:${Math.round(metres)},${line});nwr${BAKERY_FILTER}(around:${Math.round(metres)},${line}););out center ${limit};`;
 }
 
 export interface FoodPlacesDeps {
@@ -178,6 +178,10 @@ export interface FoodPlaces {
 }
 
 const CELL = 0.01; // about 1 km: nearby requests share an answer
+/** How long an answer is kept after it goes stale, to stand in when every Overpass server fails. Places change slowly. */
+const STALE_MS = 24 * 60 * 60_000;
+/** Overpass can take a while on the busy public server, so the wait allows for its own query timeout plus the queue. */
+const FETCH_TIMEOUT_MS = 20_000;
 
 export function createFoodPlaces(deps: FoodPlacesDeps): FoodPlaces {
   const cacheMs = deps.cacheMs ?? 60 * 60_000;
@@ -190,7 +194,7 @@ export function createFoodPlaces(deps: FoodPlacesDeps): FoodPlaces {
     const running = pending.get(key);
     if (running) return running;
     const started = Date.now();
-    const promise = (async () => {
+    const promise = (async (): Promise<FoodPlace[] | null> => {
       const servers = deps.url.split(',').map((url) => url.trim()).filter(Boolean);
       let body: { elements?: OverpassElement[] } | null = null;
       for (const [index, server] of servers.entries()) {
@@ -200,7 +204,7 @@ export function createFoodPlaces(deps: FoodPlacesDeps): FoodPlaces {
             method: 'POST',
             headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json', 'User-Agent': deps.userAgent },
             body: `data=${encodeURIComponent(query)}`,
-            signal: AbortSignal.timeout(12_000),
+            signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
           });
           if (!response.ok) {
             deps.log({ event: 'food-places', purpose, server: index, ok: false, status: response.status, ms: Date.now() - started, ...(last ? {} : { next: true }) });
@@ -225,10 +229,18 @@ export function createFoodPlaces(deps: FoodPlacesDeps): FoodPlaces {
         }
       }
       try {
-        if (!body) return null;
+        if (!body) {
+          // Every server failed: the last answer for this spot stands in for up to a day, said so in the log (counts only).
+          if (hit && deps.now() - hit.at < STALE_MS) {
+            deps.log({ event: 'food-places', purpose, ok: true, stale: true, ageMinutes: Math.round((deps.now() - hit.at) / 60_000), places: hit.places.length, ms: Date.now() - started });
+            return hit.places;
+          }
+          return null;
+        }
         const ingestedAt = new Date(deps.now()).toISOString();
         const places = (body.elements ?? []).map((element) => placeOf(element, ingestedAt)).filter((place): place is FoodPlace => place !== null);
         if (cache.size > 400) cache.delete(cache.keys().next().value!);
+        cache.delete(key);
         cache.set(key, { at: deps.now(), places });
         // Counts only: never a place or a position.
         deps.log({ event: 'food-places', purpose, ok: true, places: places.length, withHours: places.filter((place) => place.openingHours).length, withCuisine: places.filter((place) => place.cuisines.length).length, ms: Date.now() - started });

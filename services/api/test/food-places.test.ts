@@ -82,6 +82,26 @@ describe('OpenStreetMap places to eat', () => {
   });
 });
 
+describe('when Overpass is down', () => {
+  it('stands in with the last answer for a day, and says so in the log without a place', async () => {
+    let now = NOW;
+    let up = true;
+    const fetch = vi.fn(async () => (up ? new Response(JSON.stringify({ elements: [{ type: 'node', id: 7, lat: -33.87, lon: 151.2, tags: { name: 'Corner Cafe', amenity: 'cafe' } }] }), { status: 200 }) : new Response('<html>Error : runtime error: open64</html>', { status: 200 })));
+    const log = vi.fn();
+    const places = createFoodPlaces({ fetch: fetch as unknown as typeof globalThis.fetch, url: 'https://overpass.example/api/interpreter', now: () => now, userAgent: 'test', log, cacheMs: 60_000 });
+    expect(await places.near({ lng: 151.2, lat: -33.87 }, 900)).toHaveLength(1);
+    up = false;
+    now += 2 * 60 * 60_000;
+    expect(await places.near({ lng: 151.2, lat: -33.87 }, 900)).toHaveLength(1);
+    expect(log).toHaveBeenCalledWith(expect.objectContaining({ event: 'food-places', ok: true, stale: true, ageMinutes: 120, places: 1 }));
+    expect(JSON.stringify(log.mock.calls)).not.toMatch(/Corner|151\.2/);
+    // A spot never answered for stays unknown, and after a day the old answer is not used either.
+    expect(await places.near({ lng: 150.5, lat: -33.5 }, 900)).toBeNull();
+    now += 25 * 60 * 60_000;
+    expect(await places.near({ lng: 151.2, lat: -33.87 }, 900)).toBeNull();
+  });
+});
+
 describe('several Overpass servers', () => {
   it('tries the next server when the first fails, and logs the failure without a place', async () => {
     const calls: string[] = [];

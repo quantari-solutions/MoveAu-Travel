@@ -60,6 +60,8 @@ Platforms are exactly as TfNSW names them (stand or wharf for buses and ferries)
 
 ### Something to eat
 
+**Nearby** shows **three places to eat within a short walk** of where you are, open now, matching the diets and cuisines in Profile (first choice first), each with a Directions button; the Preferences button opens Profile. The card is hidden when **Food on your trips** is off. When OpenStreetMap's servers cannot be reached, MoveAU's server reuses its last answer for that spot for up to a day, and says plainly when it has none.
+
 With **Food on your trips** on in Profile, a driving route shows **three places to eat on the way** (within about 500 m of the road, between 10% and 90% of the way, matching the diets and cuisines in Profile, first choice first), and while you drive MoveAU says "Coming up in 2 km: Name, why" about 3 km before each, once, never over a turn or a camera warning. For public transport, Park&Ride, walking and cycling the three places are **near the destination** instead. Places come from OpenStreetMap (© OpenStreetMap contributors, ODbL): OpenStreetMap has no ratings or prices, so none are shown, and opening hours and diet tags are only as complete as mappers made them. The diet and cuisine preferences stay on the phone and travel only with the trip request; the server logs counts, never place names or positions.
 
 ### Voice commands
