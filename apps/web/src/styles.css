@@ -3132,7 +3132,7 @@ button.row:active {
 .voice-toast p + p { margin-top: 4px; }
 .voice-toast .voice-heard { color: var(--text-muted); font-style: italic; }
 
-/* ── Trips tab: departures board ─────────────────────────────────── */
+/* ── Trips tab: next journey and later ones ─────────────────────── */
 :root {
   --line-train: #f6891f;
   --line-metro: #168388;
@@ -3141,40 +3141,174 @@ button.row:active {
   --line-ferry: #5ab031;
   --line-light_rail: #ee343f;
 }
-.board {
+.jl {
   display: grid;
   gap: 18px;
 }
-.board-alerts {
+.jl-alerts {
   display: grid;
   gap: 8px;
 }
-.board-alert-bar {
+.jl-alert-bar {
   display: flex;
   align-items: center;
   gap: 10px;
   width: 100%;
-  padding: 10px 12px;
-  border-radius: 12px;
+  padding: 9px 12px;
+  border-radius: 999px;
   border: 1px solid var(--primary-dark);
-  background: color-mix(in srgb, var(--warning) 14%, var(--card));
+  background: color-mix(in srgb, var(--warning) 12%, var(--card));
   color: var(--text);
   text-align: left;
-  font-size: 14px;
+  font-size: 13px;
+  font-weight: 600;
 }
-.board-alert-bar > svg {
+.jl-alert-bar > svg {
   flex: none;
-  width: 18px;
-  height: 18px;
+  width: 16px;
+  height: 16px;
   color: var(--accent-text);
 }
-.board-alert-bar > span:nth-child(2) {
+.jl-alert-bar > span:nth-child(2) {
   flex: 1;
 }
-.board-alert-bar.open .chev {
+.jl-alert-bar.open .chev {
   transform: rotate(90deg);
 }
-.departures {
+.jl-next {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 18px;
+  border: 1px solid var(--border-accent);
+  background: linear-gradient(160deg, var(--secondary-tint), var(--card) 60%);
+}
+.jl-next.gone {
+  opacity: 0.7;
+}
+.jl-next-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+.jl-countdown {
+  font-size: 34px;
+  font-weight: 900;
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+.jl-leave {
+  margin-top: 4px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.jl-lines {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+  max-width: 45%;
+}
+.jl-line {
+  display: inline-block;
+  min-width: 30px;
+  padding: 2px 7px;
+  border-radius: 7px;
+  background: var(--line-train);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 800;
+  text-align: center;
+  line-height: 1.3;
+}
+.jl-line.metro { background: var(--line-metro); }
+.jl-line.bus { background: var(--line-bus); }
+.jl-line.coach { background: var(--line-coach); }
+.jl-line.ferry { background: var(--line-ferry); }
+.jl-line.light_rail { background: var(--line-light_rail); }
+.jl-line.more { background: var(--bg-alt); color: var(--text-muted); }
+.jl-strip {
+  display: flex;
+  gap: 2px;
+  height: 14px;
+  width: 100%;
+}
+.jl-seg {
+  flex-basis: 0;
+  min-width: 4px;
+  border-radius: 4px;
+  background: var(--line-train);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 14px;
+  text-align: center;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.jl-seg.walk,
+.jl-seg.cycle { background: var(--border-accent); }
+.jl-seg.wait { background: transparent; box-shadow: inset 0 0 0 1px var(--border-accent); }
+.jl-seg.metro { background: var(--line-metro); }
+.jl-seg.bus { background: var(--line-bus); }
+.jl-seg.coach { background: var(--line-coach); }
+.jl-seg.ferry { background: var(--line-ferry); }
+.jl-seg.light_rail { background: var(--line-light_rail); }
+.jl-seg.drive,
+.jl-seg.park { background: var(--text-faint); }
+.jl-next-ends {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  flex-wrap: wrap;
+}
+.jl-next-ends strong {
+  font-variant-numeric: tabular-nums;
+}
+.jl-arrow {
+  color: var(--accent-text);
+}
+.jl-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.jl-fare {
+  color: var(--accent-text);
+  font-weight: 700;
+}
+.jl-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 600;
+}
+.jl-status.good { color: var(--success); }
+.jl-status.warn { color: var(--accent-text); }
+.jl-status.bad { color: var(--error); }
+.jl-status.faint { color: var(--text-faint); font-weight: 500; }
+.jl-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: currentColor;
+}
+.jl-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.jl-more {
+  justify-self: start;
+  font-size: 13px;
+}
+.jl-rows {
   list-style: none;
   margin: 0;
   padding: 0;
@@ -3183,173 +3317,118 @@ button.row:active {
   border-radius: 14px;
   overflow: hidden;
 }
-.departures > li + li {
+.jl-rows > li + li {
   border-top: 1px solid var(--border);
 }
-.departure.gone {
-  opacity: 0.55;
-}
-.departure-head {
+.jl-row-head {
   display: flex;
-  align-items: stretch;
+  align-items: flex-start;
   gap: 12px;
   width: 100%;
-  padding: 0 12px 0 0;
+  padding: 12px 12px 12px 14px;
   color: var(--text);
   text-align: left;
 }
-.board-band {
+.jl-row-when {
   flex: none;
-  width: 64px;
   display: grid;
-  place-items: center;
-  padding: 10px 4px;
-  color: #fff;
-  background: var(--line-train);
-  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.25);
+  width: 58px;
 }
-.board-band.metro { background: var(--line-metro); }
-.board-band.bus { background: var(--line-bus); }
-.board-band.coach { background: var(--line-coach); }
-.board-band.ferry { background: var(--line-ferry); }
-.board-band.light_rail { background: var(--line-light_rail); }
-.board-when {
-  font-size: 15px;
-  font-weight: 800;
-  text-align: center;
-  line-height: 1.15;
+.jl-row-when strong {
+  font-size: 17px;
   font-variant-numeric: tabular-nums;
 }
-.departure-main {
+.jl-row-when .faint {
+  font-size: 11px;
+}
+.jl-row-main {
   flex: 1;
   min-width: 0;
   display: grid;
-  gap: 2px;
-  padding: 10px 0;
+  gap: 6px;
+  padding-top: 4px;
 }
-.departure-row {
+.jl-row-sub {
   display: flex;
   justify-content: space-between;
-  gap: 10px;
-  font-size: 14px;
-}
-.departure-stop {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-weight: 600;
-}
-.departure-stop.faint {
-  font-weight: 500;
-}
-.departure-time {
-  flex: none;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-.departure-status {
+  gap: 8px;
   font-size: 12px;
-  margin-top: 2px;
-  flex-wrap: wrap;
+  color: var(--text-muted);
 }
-.board-status {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-weight: 600;
-}
-.board-status.good { color: var(--success); }
-.board-status.warn { color: var(--accent-text); }
-.board-status.bad { color: var(--error); }
-.board-status.faint { color: var(--text-faint); font-weight: 500; }
-.board-dot {
-  width: 9px;
-  height: 9px;
-  border-radius: 2px;
-  background: currentColor;
-}
-.board-lines {
-  flex: none;
+.jl-row-why {
   display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  justify-content: center;
-  gap: 4px;
-}
-.board-line {
-  display: inline-block;
-  min-width: 30px;
-  padding: 2px 6px;
-  border-radius: 6px;
-  background: var(--line-train);
-  color: #fff;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
   font-size: 12px;
-  font-weight: 800;
-  text-align: center;
-  line-height: 1.3;
 }
-.board-line.metro { background: var(--line-metro); }
-.board-line.bus { background: var(--line-bus); }
-.board-line.coach { background: var(--line-coach); }
-.board-line.ferry { background: var(--line-ferry); }
-.board-line.light_rail { background: var(--line-light_rail); }
-.board-line.more { background: var(--bg-alt); color: var(--text-muted); }
-.departure-body {
+.jl-why {
+  color: var(--success);
+  font-weight: 600;
+}
+.jl-row-side {
+  flex: none;
+  display: grid;
+  justify-items: end;
+  gap: 6px;
+  max-width: 120px;
+  font-size: 11px;
+}
+.jl-row-side .jl-lines {
+  max-width: none;
+}
+.jl-row-body {
   display: grid;
   gap: 10px;
-  padding: 4px 14px 14px 14px;
+  padding: 2px 14px 14px;
   background: var(--bg-alt);
-  border-top: 1px dashed var(--border);
 }
-.board-legs {
+.jl-legs {
   list-style: none;
   margin: 0;
   padding: 0;
   display: grid;
-  gap: 8px;
+  gap: 10px;
 }
-.board-leg {
+.jl-leg {
   display: flex;
   gap: 10px;
-  align-items: flex-start;
+  align-items: stretch;
   font-size: 14px;
 }
-.board-leg.wait,
-.board-leg.walk,
-.board-leg.cycle {
-  color: var(--text-faint);
-  font-size: 13px;
-}
-.board-leg-mark {
+.jl-leg-mark {
   flex: none;
   width: 6px;
-  align-self: stretch;
-  min-height: 20px;
-  margin-top: 2px;
   border-radius: 3px;
   background: var(--border-accent);
 }
-.board-leg-mark.train { background: var(--line-train); }
-.board-leg-mark.metro { background: var(--line-metro); }
-.board-leg-mark.bus { background: var(--line-bus); }
-.board-leg-mark.coach { background: var(--line-coach); }
-.board-leg-mark.ferry { background: var(--line-ferry); }
-.board-leg-mark.light_rail { background: var(--line-light_rail); }
-.board-leg-main {
+.jl-leg.wait .jl-leg-mark { background: transparent; box-shadow: inset 0 0 0 1px var(--border-accent); }
+.jl-leg-mark.train { background: var(--line-train); }
+.jl-leg-mark.metro { background: var(--line-metro); }
+.jl-leg-mark.bus { background: var(--line-bus); }
+.jl-leg-mark.coach { background: var(--line-coach); }
+.jl-leg-mark.ferry { background: var(--line-ferry); }
+.jl-leg-mark.light_rail { background: var(--line-light_rail); }
+.jl-leg-main {
+  flex: 1;
+  min-width: 0;
   display: grid;
   gap: 3px;
-  min-width: 0;
 }
-.board-leg-text {
-  font-weight: 600;
+.jl-leg-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
 }
-.board-leg.wait .board-leg-text,
-.board-leg.walk .board-leg-text,
-.board-leg.cycle .board-leg-text {
-  font-weight: 500;
+.jl-leg-row.faint {
+  font-size: 13px;
 }
-.board-leg-sub {
+.jl-leg-time {
+  flex: none;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.jl-leg-sub {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -3357,7 +3436,7 @@ button.row:active {
   font-size: 12px;
   color: var(--text-faint);
 }
-.board-note {
+.jl-note {
   margin: 0;
   font-size: 12px;
 }

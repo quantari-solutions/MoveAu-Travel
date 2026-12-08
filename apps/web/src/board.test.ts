@@ -57,3 +57,41 @@ describe('the departures board', () => {
     expect(otherWays({ modes }).map((mode) => mode.kind)).toEqual(['walk', 'park_and_ride']);
   });
 });
+
+import { changesOf, journeySegments, leaveBy, smartLabels, versusNext, walkMinutes } from './board';
+import type { TransitOption } from './api';
+
+const fare = (cents: number | null) => ({ kind: 'fare' as const, label: 'Fare', amountCents: cents, certainty: 'ESTIMATED' as const, optional: false, explanation: '' });
+const journey = (departAt: number, legs: JourneyLeg[], cents: number | null = 500, trackwork = false): TransitOption => {
+  const totalMinutes = legs.reduce((sum, leg) => sum + leg.durationMinutes, 0);
+  return { departAt, arriveAt: departAt + totalMinutes * 60_000, totalMinutes, legs, lines: [], modes: [], fare: fare(cents), disruptions: [], live: false, trackwork };
+};
+const walk = (minutes: number): JourneyLeg => ({ mode: 'walk', label: 'Walk', durationMinutes: minutes, distanceKm: null, state: 'ESTIMATED' });
+const train = (minutes: number, live = true): JourneyLeg => ({ mode: 'train', label: 'T1', durationMinutes: minutes, distanceKm: null, state: live ? 'LIVE' : 'SCHEDULED', line: 'T1', lateMinutes: live ? 0 : null });
+const wait = (minutes: number): JourneyLeg => ({ mode: 'wait', label: 'Wait', durationMinutes: minutes, distanceKm: null, state: 'SCHEDULED' });
+
+describe('smart departures', () => {
+  const direct = journey(0, [walk(6), train(40), walk(4)]);
+  const change = journey(5 * 60_000, [walk(2), train(20), wait(4), { ...train(10), mode: 'metro', line: 'M1' }, walk(1)], 400);
+  const untracked = journey(10 * 60_000, [walk(6), train(45, false)], 500, true);
+
+  it('draws the journey as shares of its time and counts changes and walking', () => {
+    expect(journeySegments(direct).map((segment) => [segment.mode, Math.round(segment.share * 100)])).toEqual([['walk', 12], ['train', 80], ['walk', 8]]);
+    expect(changesOf(direct)).toBe(0);
+    expect(changesOf(change)).toBe(1);
+    expect(walkMinutes(change)).toBe(3);
+    expect(leaveBy(direct)).toMatchObject({ at: 0, walk: 6 });
+    expect(leaveBy(direct).first?.line).toBe('T1');
+  });
+
+  it('labels what helps choose and says why a later journey may still be better', () => {
+    expect(smartLabels([direct, change, untracked])).toEqual([
+      ['Direct', 'All tracked', 'Avoids trackwork'],
+      ['Quickest', 'Cheapest', 'Least walking', 'All tracked', 'Avoids trackwork'],
+      ['Direct', 'Trackwork'],
+    ]);
+    expect(versusNext(change, direct)).toEqual(['arrives 8 min earlier', 'saves $1.00', '7 min less walking']);
+    expect(versusNext(direct, change)).toEqual(['no changes']);
+    expect(versusNext(direct, direct)).toEqual([]);
+  });
+});

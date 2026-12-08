@@ -105,3 +105,60 @@ export function legLine(leg: JourneyLeg): string {
   if (from && to && leg.startAt && leg.endAt) return `${from} ${clock(leg.startAt)} → ${to} ${clock(leg.endAt)}`;
   return leg.label;
 }
+
+/** A journey drawn as a strip: each leg's share of the whole, so a glance shows how much is walking, waiting and riding. */
+export function journeySegments(option: Pick<TransitOption, 'legs' | 'totalMinutes'>): Array<{ mode: LegMode; share: number; line: string | null }> {
+  const total = Math.max(1, option.legs.reduce((sum, leg) => sum + leg.durationMinutes, 0));
+  return option.legs.map((leg) => ({ mode: leg.mode, share: leg.durationMinutes / total, line: isRide(leg) ? (leg.line ?? null) : null }));
+}
+
+/** How many times the traveller changes services. */
+export const changesOf = (option: Pick<TransitOption, 'legs'>): number => Math.max(0, option.legs.filter(isRide).length - 1);
+
+/** How long the traveller walks in all. */
+export const walkMinutes = (option: Pick<TransitOption, 'legs'>): number => option.legs.filter((leg) => leg.mode === 'walk').reduce((sum, leg) => sum + leg.durationMinutes, 0);
+
+/** "Leave by 7:52": when to set off so the first service is made, and what that first service is. */
+export function leaveBy(option: Pick<TransitOption, 'legs' | 'departAt'>): { at: number; walk: number; first: JourneyLeg | null } {
+  const first = option.legs.find(isRide) ?? null;
+  const walk = option.legs.slice(0, first ? option.legs.indexOf(first) : option.legs.length).filter((leg) => leg.mode === 'walk').reduce((sum, leg) => sum + leg.durationMinutes, 0);
+  return { at: option.departAt, walk, first };
+}
+
+/** Labels that help choose: Quickest, Cheapest, Direct or Fewest changes, Least walking, All tracked; "+N min" against the soonest for the rest. */
+export function smartLabels(options: TransitOption[]): string[][] {
+  if (!options.length) return [];
+  const quickest = Math.min(...options.map((option) => option.totalMinutes));
+  const fares = options.map((option) => option.fare.amountCents).filter((cents): cents is number => cents !== null);
+  const cheapest = fares.length > 1 ? Math.min(...fares) : null;
+  const changes = options.map(changesOf);
+  const fewest = Math.min(...changes);
+  const walks = options.map(walkMinutes);
+  const leastWalk = Math.min(...walks);
+  return options.map((option, index) => {
+    const labels: string[] = [];
+    if (option.totalMinutes === quickest && options.length > 1) labels.push('Quickest');
+    if (cheapest !== null && option.fare.amountCents === cheapest && fares.some((cents) => cents !== cheapest)) labels.push('Cheapest');
+    if (changes[index] === 0) labels.push('Direct');
+    else if (changes[index] === fewest && changes.some((count) => count !== fewest)) labels.push('Fewest changes');
+    if (walks[index] === leastWalk && walks.some((minutes) => minutes !== leastWalk)) labels.push('Least walking');
+    const rides = option.legs.filter(isRide);
+    if (rides.length && rides.every((leg) => leg.state === 'LIVE')) labels.push('All tracked');
+    if (option.trackwork) labels.push('Trackwork');
+    else if (options.some((other) => other.trackwork)) labels.push('Avoids trackwork');
+    return labels;
+  });
+}
+
+/** Why a later journey might still be the better pick, against the next one: arrives earlier, fewer changes, cheaper, less walking. */
+export function versusNext(option: TransitOption, next: TransitOption): string[] {
+  if (option === next) return [];
+  const notes: string[] = [];
+  if (option.arriveAt < next.arriveAt) notes.push(`arrives ${Math.round((next.arriveAt - option.arriveAt) / 60_000)} min earlier`);
+  const fewer = changesOf(next) - changesOf(option);
+  if (fewer > 0) notes.push(fewer === changesOf(next) ? 'no changes' : `${fewer} fewer ${fewer === 1 ? 'change' : 'changes'}`);
+  if (option.fare.amountCents !== null && next.fare.amountCents !== null && option.fare.amountCents < next.fare.amountCents) notes.push(`saves ${((next.fare.amountCents - option.fare.amountCents) / 100).toFixed(2).replace(/^/, '$')}`);
+  const lessWalk = walkMinutes(next) - walkMinutes(option);
+  if (lessWalk >= 3) notes.push(`${lessWalk} min less walking`);
+  return notes;
+}
