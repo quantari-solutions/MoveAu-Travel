@@ -1,7 +1,9 @@
 import { fileURLToPath } from 'node:url';
 import { loadConfig } from '@moveau/configuration';
 import { IngestionWorker, openStore } from '@moveau/ingestion-worker';
+import { checkProviders } from './provider-check';
 import { buildServer } from './server';
+import { createTfnswClient } from './tfnsw';
 
 const config = loadConfig(process.env);
 const { store, notices } = await openStore(config);
@@ -26,3 +28,16 @@ process.on('SIGTERM', close);
 
 await app.listen({ port: config.PORT, host: config.HOST });
 app.log.info(`MoveAU API ${config.DATA_MODE} mode on http://${config.HOST}:${config.PORT}/api/v1 (store: ${store.kind})`);
+
+// Live and mixed modes: check once that the outside services answer and their answers parse. Counts only in the log.
+if (config.PROVIDER_CHECK_AT_START && config.DATA_MODE !== 'demo') {
+  const tfnsw = config.TFNSW_API_KEY && config.ENABLE_TFNSW_TRIP_PLANNER ? createTfnswClient({ fetch, apiKey: config.TFNSW_API_KEY, now: Date.now, dailyLimit: 10 }) : null;
+  void checkProviders({
+    fetch,
+    tfnsw,
+    valhallaUrl: config.ENABLE_ROUTING ? config.VALHALLA_URL : null,
+    geocoderUrl: config.ENABLE_ROUTING ? config.GEOCODER_URL : null,
+    now: Date.now,
+    log: (event) => app.log.info(event),
+  });
+}

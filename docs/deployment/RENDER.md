@@ -27,6 +27,7 @@ Names only; the values are in the service's **Environment** tab on Render. Keys 
 | `ENABLE_TFNSW_CARPARK`, `ENABLE_TFNSW_HAZARDS`, `ENABLE_TFNSW_VEHICLE_POSITIONS` | `true` |
 | `ENABLE_TFNSW_TRIP_PLANNER` | `true` (the default): public transport and Park&Ride trips, and place search as you type, from the TfNSW Trip Planner APIs with the same `TFNSW_API_KEY`. The key's application on the TfNSW Open Data Hub must include **Trip Planner APIs**; if it doesn't, the app says so on the Trips screen |
 | `TFNSW_API_DAILY_LIMIT` | `10000` (the default): the most TfNSW requests the server itself makes in a day for trips, place search and car park history (the ingestion worker has its own budget) |
+| `PROVIDER_CHECK_AT_START` | `true` (the default): once at start-up in live mode, the server tries one TfNSW place search, one trip (Central to Parramatta), one day of car park history, one road route and one Photon search, and logs each as a `provider-check` event with counts, status and timing only. Search the log for `provider-check` to see which outside services work |
 | `NSW_FUELCHECK_API_KEY`, `NSW_FUELCHECK_API_SECRET` | Secret |
 | `ENABLE_NSW_FUELCHECK` | `true` |
 | `ENABLE_MELBOURNE_PARKING_SENSORS` | `true` (no key) |

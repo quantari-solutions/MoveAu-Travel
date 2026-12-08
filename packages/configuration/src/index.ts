@@ -75,6 +75,8 @@ export const envSchema = z.object({
   ENABLE_TFNSW_TRIP_PLANNER: bool(true),
   /** Daily cap on the API's own TfNSW calls (trip planning, place search, car park history), on top of the worker's. Together they stay under the 60,000 a day quota. */
   TFNSW_API_DAILY_LIMIT: nonNegativeInt(10_000),
+  /** At start-up, check once that the Trip Planner, place search, car park history and router answer (counts only in the log). */
+  PROVIDER_CHECK_AT_START: bool(true),
 
   NSW_FUELCHECK_API_KEY: optionalSecret,
   NSW_FUELCHECK_API_SECRET: optionalSecret,

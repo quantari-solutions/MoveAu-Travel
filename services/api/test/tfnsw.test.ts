@@ -6,6 +6,7 @@ import { normaliseCarpark, parseCarparkHistory } from '@moveau/provider-adapters
 import { bestLiveJourney, liveDisruptions, liveLegs, type ParkingRecordLike } from '@moveau/trips';
 import { buildServer } from '../src/index';
 import { parkAndRideCandidates, plannerGap } from '../src/live-trips';
+import { checkProviders } from '../src/provider-check';
 import { mergePlaces } from '../src/routes/directions';
 import { sydneyDate, thinReadings } from '../src/routes/parking';
 import { createTfnswClient, journeysFromTrip, lngLatOf, placesFromStopFinder, shapeOf, sydneyDateTime, TfnswError, tripParams } from '../src/tfnsw';
@@ -360,3 +361,34 @@ describe('live trips and place search on the server', () => {
     expect(response.statusCode).toBe(502);
   });
 });
+
+describe('start-up provider check', () => {
+  it('logs counts and status for each outside service, and no places or values', async () => {
+    const events: Array<Record<string, unknown>> = [];
+    const fakeFetch = (async (input: string) => {
+      const url = new URL(input);
+      if (url.pathname === '/v1/tp/stop_finder') return Response.json(STOP_FINDER);
+      if (url.pathname === '/v1/tp/trip') return Response.json(TRIP);
+      if (url.pathname === '/v1/carpark/history') return Response.json({ unexpected: [{ a: 1 }] });
+      if (url.hostname === 'photon.example') return Response.json({ features: [] });
+      throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ENOTFOUND' } });
+    }) as typeof fetch;
+    await checkProviders({
+      fetch: fakeFetch,
+      tfnsw: createTfnswClient({ fetch: fakeFetch, apiKey: 'test-key', now: () => NOW, dailyLimit: 10 }),
+      valhallaUrl: 'https://valhalla.example',
+      geocoderUrl: 'https://photon.example',
+      now: () => NOW,
+      log: (event) => events.push(event),
+    });
+    const byCheck = Object.fromEntries(events.map(({ ms, event, check, ...rest }) => [check as string, { event, ...rest, ms: typeof ms }]));
+    expect(byCheck).toEqual({
+      'tfnsw-place-finder': { event: 'provider-check', ok: true, places: 4, kinds: ['suburb', 'station', 'street', 'stop'], ms: 'number' },
+      'tfnsw-trip-planner': { event: 'provider-check', ok: true, journeys: 1, skipped: { 'cancelled service': 1, 'leg without times': 1 }, withFare: 1, realTimeLegs: 1, ms: 'number' },
+      'tfnsw-carpark-history': { event: 'provider-check', ok: true, readings: 0, skipped: 0, shape: '{unexpected: [{a: number}]}', ms: 'number' },
+      'valhalla-route': { event: 'provider-check', ok: false, failure: 'error', status: null, code: 'NoRoute', ms: 'number' },
+      'photon-search': { event: 'provider-check', ok: true, status: 200, ms: 'number' },
+    });
+  });
+});
+

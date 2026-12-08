@@ -1,0 +1,80 @@
+import { CARPARK_HISTORY_PATH, DEFAULT_FACILITY_IDS, parseCarparkHistory } from '@moveau/provider-adapters';
+import { roadTime } from './live-trips';
+import { sydneyDate } from './routes/parking';
+import { USER_AGENT } from './routing';
+import { journeysFromTrip, networkCode, placesFromStopFinder, shapeOf, stopFinderParams, TfnswError, tripParams, type TfnswClient } from './tfnsw';
+
+/**
+ * A check of the outside services the trip and search features use, run once
+ * when the server starts: one place search, one trip, one day of car park
+ * history, one road route and one Photon search. Each is logged as a
+ * `provider-check` event with counts, status and timing only. The places used
+ * are fixed public landmarks (Central and Parramatta stations), never a
+ * traveller's. It answers "is the key subscribed and does the answer parse?"
+ * without waiting for someone to use the app.
+ */
+
+export interface ProviderCheckDeps {
+  fetch: typeof fetch;
+  tfnsw: TfnswClient | null;
+  valhallaUrl: string | null;
+  geocoderUrl: string | null;
+  now: () => number;
+  log: (event: Record<string, unknown>) => void;
+}
+
+const CENTRAL = { lng: 151.2063, lat: -33.8832 };
+const PARRAMATTA = { lng: 151.0045, lat: -33.817 };
+const TOWN_HALL = { lng: 151.2068, lat: -33.8731 };
+
+const failureOf = (error: unknown) =>
+  error instanceof TfnswError ? { failure: error.failure, status: error.status, code: error.cause_code } : { failure: 'error', status: null, code: networkCode(error) ?? (error as Error).name };
+
+export async function checkProviders(deps: ProviderCheckDeps): Promise<void> {
+  const run = async (check: string, work: () => Promise<Record<string, unknown>>) => {
+    const started = Date.now();
+    try {
+      deps.log({ event: 'provider-check', check, ok: true, ...(await work()), ms: Date.now() - started });
+    } catch (error) {
+      deps.log({ event: 'provider-check', check, ok: false, ...failureOf(error), ms: Date.now() - started });
+    }
+  };
+  const tfnsw = deps.tfnsw;
+  if (tfnsw) {
+    await run('tfnsw-place-finder', async () => {
+      const body = await tfnsw.get('/v1/tp/stop_finder', stopFinderParams('Parramatta'));
+      const places = placesFromStopFinder(body);
+      return { places: places.length, kinds: [...new Set(places.map((place) => place.kind))], ...(places.length ? {} : { shape: shapeOf(body) }) };
+    });
+    await run('tfnsw-trip-planner', async () => {
+      const body = await tfnsw.get('/v1/tp/trip', tripParams(CENTRAL, PARRAMATTA, deps.now() + 10 * 60_000, 'depart'));
+      const { journeys, skipped } = journeysFromTrip(body);
+      return {
+        journeys: journeys.length,
+        skipped,
+        withFare: journeys.filter((journey) => journey.fareCents !== null).length,
+        realTimeLegs: journeys.flatMap((journey) => journey.legs).filter((leg) => leg.live).length,
+        ...(journeys.length ? {} : { shape: shapeOf(body) }),
+      };
+    });
+    await run('tfnsw-carpark-history', async () => {
+      const body = await tfnsw.get(CARPARK_HISTORY_PATH, { facility: DEFAULT_FACILITY_IDS[0]!, eventdate: sydneyDate(deps.now() - 7 * 86_400_000) });
+      const { readings, skipped } = parseCarparkHistory(body);
+      return { readings: readings.length, skipped, ...(readings.length || skipped ? {} : { shape: shapeOf(body) }) };
+    });
+  }
+  if (deps.valhallaUrl) {
+    await run('valhalla-route', async () => {
+      const road = await roadTime({ fetch: deps.fetch, tfnsw: null, valhallaUrl: deps.valhallaUrl, log: () => undefined }, CENTRAL, TOWN_HALL, 'drive');
+      // roadTime gives null for a refusal, an error status or no connection alike.
+      if (!road) throw Object.assign(new Error('The router gave no route.'), { name: 'NoRoute' });
+      return { minutes: road.minutes, km: road.km };
+    });
+  }
+  if (deps.geocoderUrl) {
+    await run('photon-search', async () => {
+      const response = await deps.fetch(`${deps.geocoderUrl!.replace(/\/$/, '')}/api/?q=Parramatta&limit=1`, { headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' }, signal: AbortSignal.timeout(6_000) });
+      return { status: response.status };
+    });
+  }
+}
