@@ -442,9 +442,33 @@ select:focus {
 .ask-option {
   flex-wrap: wrap;
 }
-.btn-outline.small {
+.btn-outline.small,
+.btn-primary.small {
   padding: 5px 12px;
   font-size: 13px;
+  min-height: 0;
+  width: auto;
+}
+.btn-primary.small svg {
+  width: 14px;
+  height: 14px;
+}
+/* "Version 0.2.66 is ready." with a small Update button on the same line. */
+.notice.update-ready {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+.notice.update-ready .btn-primary.small {
+  padding: 4px 12px;
+  font-size: 12px;
+}
+.notice.update-ready .btn-primary.small {
+  flex: 0 0 auto;
+  white-space: nowrap;
 }
 .ask-suggestions {
   display: flex;

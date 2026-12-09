@@ -20,16 +20,19 @@ export function UpdatesCard() {
         <p className="faint">The web version is always the newest. The iPhone and Android apps update from here.</p>
       ) : update.available && update.latest ? (
         <div className="list">
-          <div className="notice good">Version {update.latest.version} is ready.</div>
+          <div className="notice good update-ready">
+            <span>Version {update.latest.version} is ready.</span>
+            {update.downloading === null ? (
+              <button type="button" className="btn-primary small" onClick={() => void installUpdate()}>
+                <Icon name="update" /> Update
+              </button>
+            ) : null}
+          </div>
           {update.downloading !== null ? (
             <div className="progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={update.downloading} aria-label="Downloading the update">
               <span style={{ width: `${update.downloading}%` }} />
             </div>
-          ) : (
-            <button type="button" className="btn-primary" onClick={() => void installUpdate()}>
-              <Icon name="update" /> {platform() === 'ios' ? 'Update in SideStore' : 'Download and install'}
-            </button>
-          )}
+          ) : null}
         </div>
       ) : (
         <p className="faint">{update.checking ? 'Checking for updates…' : update.checkedAt ? 'You have the newest version.' : 'Not checked yet.'}</p>
