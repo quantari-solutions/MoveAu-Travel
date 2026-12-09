@@ -41,6 +41,14 @@ describe('understanding requests (built-in parser)', () => {
     ['Is the M2 closed?', { intent: 'traffic' }],
     ['parking in Bondi', { intent: 'find_parking', place: 'Bondi' }],
     ['hello there', { intent: 'unknown' }],
+    // Said the way people say it: where to end up, where from, a break on the way, "7 Hills", and "when do I need to start".
+    [
+      "I want to reach Parramatta from Schofields, in between I had to take a break of 10 minutes at 7 Hills. I just want to see tomorrow if I want to reach at 10 o'clock. When do I need to start from Schofields?",
+      { intent: 'plan_trip', origin: 'Schofields', place: 'Parramatta', via: { place: 'Seven Hills', minutes: 10 }, time: { hour: 10, minute: 0, dayOffset: 1 }, timeKind: 'arrive' },
+    ],
+    ['when do I need to leave Schofields to be at Central by 9am', { intent: 'plan_trip', origin: 'Schofields', place: 'Central', via: null, time: { hour: 9, minute: 0, dayOffset: 0 }, timeKind: 'arrive' }],
+    ['from Kellyville to Parramatta via Blacktown leaving at 7:30', { intent: 'plan_trip', origin: 'Kellyville', place: 'Parramatta', via: { place: 'Blacktown', minutes: 0 }, timeKind: 'depart' }],
+    ['stop at Blacktown for 15 minutes on the way from Penrith to Central', { intent: 'plan_trip', origin: 'Penrith', place: 'Central', via: { place: 'Blacktown', minutes: 15 } }],
   ] as Array<[string, Partial<AssistantQuery>]>)('%s', (text, expected) => {
     expect(parseRequest(text)).toMatchObject(expected);
   });
@@ -248,6 +256,39 @@ describe('answers come only from MoveAU data', () => {
     // With a shared location it plans from there.
     await run('fastest way to Martin Place', api.call, { near: { lng: 151.0, lat: -33.73 } });
     expect(api.paths).toEqual(['/trips/plan']);
+  });
+
+  it('plans a trip with a break on the way as two legs: the last leg to arrive on time, the first to reach the stop before the break', async () => {
+    const minute = 60_000;
+    const arriveBy = NOW + 60 * minute; // 10:00 am Sydney
+    const journey = (departAt: number, arriveAt: number) => ({ departAt, arriveAt, totalMinutes: Math.round((arriveAt - departAt) / minute), legs: [], cost: { totalCents: 450, knownSubtotalCents: 450, unknownRequired: [], items: [] } });
+    const briefing = (from: string, to: string, departAt: number, arriveAt: number) => ({
+      from: { name: from }, to: { name: to }, at: new Date(arriveAt).toISOString(), timeKind: 'arrive', straightKm: 10,
+      modes: [{ kind: 'public_transport', title: 'Train', available: true, reason: null, journey: journey(departAt, arriveAt), lines: ['T1'], disruptions: [], basis: 'live', synthetic: false }],
+      recommended: 'public_transport', fastest: 'public_transport', cheapest: 'public_transport', recommendation: '', disruptions: [], fuel: null, food: null, parking: { closest: null, cheapest: null, options: [], note: null }, notices: [], synthetic: false,
+    });
+    const bodies: Array<{ from: { name: string }; to: { name: string }; at?: string; timeKind?: string }> = [];
+    const call: ApiCaller = async (_method, _path, body) => {
+      const asked = body as (typeof bodies)[number];
+      bodies.push(asked);
+      // Seven Hills to Parramatta: the planner's last train arriving by 10:00 leaves at 9:35. Schofields to Seven Hills, arriving by 9:25: leaves 9:02.
+      const data = asked.from.name === 'Seven Hills' ? briefing('Seven Hills', 'Parramatta', arriveBy - 25 * minute, arriveBy - 3 * minute) : briefing('Schofields', 'Seven Hills', arriveBy - 58 * minute, arriveBy - 37 * minute);
+      return { status: 200, body: { data, meta: { notices: [] } } };
+    };
+    const answer = await run('I want to reach Parramatta from Schofields with a 10 minute break at Seven Hills, there by 10. When do I need to leave?', call);
+    expect(answer.status).toBe('ANSWERED');
+    expect(bodies.map((body) => `${body.from.name}>${body.to.name} ${body.timeKind} ${body.at}`)).toEqual([
+      `Seven Hills>Parramatta arrive ${new Date(arriveBy).toISOString()}`,
+      // The first leg must arrive 10 minutes before the second leg leaves at 9:35.
+      `Schofields>Seven Hills arrive ${new Date(arriveBy - 35 * minute).toISOString()}`,
+    ]);
+    expect(answer.answer).toContain('Leave Schofields Station at 9:02 am today');
+    expect(answer.answer).toContain('reach Seven Hills Station about 9:23 am');
+    expect(answer.answer).toContain('leave Seven Hills Station at 9:35 am');
+    expect(answer.answer).toContain('arrive Parramatta Station about 9:57 am');
+    expect(answer.answer).toContain('$9.00');
+    expect(answer.understood.summary).toContain('via Seven Hills Station (10 min break)');
+    expect(answer.options.map((option) => option.id)).toEqual(['leg-1', 'leg-2']);
   });
 
   it('plans the trip with the traveller’s Opal card, and leaves it out for Adult', async () => {

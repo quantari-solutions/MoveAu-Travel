@@ -9,7 +9,7 @@ import type { LocalTime } from './time';
  * no data and no network, so the screen can follow the traveller as they speak.
  */
 
-export type SlotKey = 'intent' | 'from' | 'to' | 'near' | 'when' | 'how' | 'fuel' | 'litres' | 'food';
+export type SlotKey = 'intent' | 'from' | 'to' | 'via' | 'near' | 'when' | 'how' | 'fuel' | 'litres' | 'food';
 
 export interface UnderstoodSlot {
   key: SlotKey;
@@ -21,7 +21,7 @@ export interface UnderstoodSlot {
 
 /** A place that was named but that MoveAU doesn't know, and the known places it may have been. */
 export interface PlaceDoubt {
-  role: 'from' | 'to' | 'near';
+  role: 'from' | 'to' | 'via' | 'near';
   /** The place as heard. */
   heard: string;
   /** Known places it sounds or looks like, most likely first. Empty when nothing is close. */
@@ -69,6 +69,7 @@ export function understand(text: string): Understanding {
   if (query.intent === 'plan_trip') {
     if (query.origin) slots.push(placeSlot('from', 'From', query.origin));
     if (query.place) slots.push(placeSlot('to', 'To', query.place));
+    if (query.via) slots.push({ key: 'via', label: 'Via', value: query.via.minutes ? `${query.via.place}, ${query.via.minutes} min break` : query.via.place, known: resolvePlace(query.via.place) !== null });
   } else if (query.place) {
     slots.push(placeSlot('near', query.intent === 'unknown' ? 'Place' : 'Near', query.place));
   }
@@ -83,8 +84,8 @@ export function understand(text: string): Understanding {
   if (query.food) slots.push({ key: 'food', label: 'Food', value: capital(describeFood(query.food)), known: true });
 
   const doubts: PlaceDoubt[] = slots
-    .filter((slot): slot is UnderstoodSlot & { key: 'from' | 'to' | 'near' } => (slot.key === 'from' || slot.key === 'to' || slot.key === 'near') && !slot.known)
-    .map((slot) => ({ role: slot.key, heard: slot.value, options: suggestPlaces(slot.value) }));
+    .filter((slot): slot is UnderstoodSlot & { key: 'from' | 'to' | 'via' | 'near' } => (slot.key === 'from' || slot.key === 'to' || slot.key === 'via' || slot.key === 'near') && !slot.known)
+    .map((slot) => ({ role: slot.key, heard: slot.key === 'via' ? slot.value.replace(/, \d+ min break$/, '') : slot.value, options: suggestPlaces(slot.key === 'via' ? slot.value.replace(/, \d+ min break$/, '') : slot.value) }));
   return { text, query, slots, doubts, sure: query.intent !== 'unknown' && doubts.length === 0 && !origin };
 }
 
@@ -97,7 +98,7 @@ export function describeUnderstanding(understanding: Understanding): string {
   const near = slot('near') ? ` near ${slot('near')}` : '';
   switch (q.intent) {
     case 'plan_trip':
-      return `Trip${slot('from') ? ` from ${slot('from')}` : ''}${slot('to') ? ` to ${slot('to')}` : ''}${tail}`;
+      return `Trip${slot('from') ? ` from ${slot('from')}` : ''}${slot('to') ? ` to ${slot('to')}` : ''}${slot('via') ? ` via ${slot('via')}` : ''}${tail}`;
     case 'find_parking':
       return `Parking${near}${tail}`;
     case 'cheapest_fuel':
@@ -174,7 +175,7 @@ function swapPlace(text: string, heard: string[], replacement: string): string |
 function meaning(understanding: Understanding): string {
   const q = understanding.query;
   if (q.intent === 'unknown') return `unknown:${normalise(understanding.text).trim()}`;
-  return JSON.stringify([q.intent, q.origin, q.place, q.time, q.timeKind, q.fuelType, q.litres, q.priority, q.parkAndRideOnly, q.food]);
+  return JSON.stringify([q.intent, q.origin, q.place, q.via ?? null, q.time, q.timeKind, q.fuelType, q.litres, q.priority, q.parkAndRideOnly, q.food]);
 }
 
 const placesOf = (understanding: Understanding) => understanding.slots.filter((slot) => slot.key === 'from' || slot.key === 'to' || slot.key === 'near').map((slot) => slot.value);

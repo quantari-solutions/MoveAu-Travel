@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { PLACES } from '@moveau/assistant';
 import { api, ApiRequestError, type Journey, type Place as FoundPlace, type SavingsResult, type TripBriefing } from '../api';
-import { farWords, instantPlaces, kindLabel, SEARCH_DEBOUNCE_MS, searchPlaces } from '../places';
+import { farWords, instantPlaces, kindLabel, SEARCH_DEBOUNCE_MS, searchPlaces, stationsFirst } from '../places';
 import { Card, DemoTag, ErrorNote, Icon, Loading, Notices, ScreenTitle } from '../components';
 import { clock, duration, journeyLabel, money, priceText } from '../format';
 import { useTripFocus, useTripRequest } from '../mapFocus';
@@ -256,7 +256,8 @@ function PlaceField({ label, value, onPick, onHere }: { label: string; value: Sp
   const lower = query.toLowerCase();
   // Every suburb, station, street and place comes from the server (suburbs answer at once, with their postcode); nothing is made up locally.
   const local: Suggestion[] = [];
-  const remote: Suggestion[] = (typing ? (found ?? []) : []).map((place) => ({ key: `found:${place.name}|${place.location.lng},${place.location.lat}`, name: place.name, address: place.address, detail: [kindLabel(place.kind), farWords(place, fix)].filter(Boolean).join(' · '), location: place.location }));
+  // This tab plans everything but driving, so stations and wharves come first, then bus and light rail stops, then other places, and a suburb last.
+  const remote: Suggestion[] = (typing ? stationsFirst(found ?? []) : []).map((place) => ({ key: `found:${place.name}|${place.location.lng},${place.location.lat}`, name: place.name, address: place.address, detail: [kindLabel(place.kind), farWords(place, fix)].filter(Boolean).join(' · '), location: place.location }));
   const hereItem: Suggestion[] = !typing || 'my location'.startsWith(lower) ? [{ key: 'here', name: HERE, detail: fix ? 'Where you are now' : 'Uses your phone’s location', location: null, here: true }] : [];
   const suggestions = [...hereItem, ...local, ...remote].slice(0, 12);
 

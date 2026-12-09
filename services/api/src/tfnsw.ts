@@ -158,7 +158,9 @@ export function placesFromStopFinder(body: unknown, limit = 10): Place[] {
     if (type === 'suburb' || type === 'locality') name = name.split(',')[0]!.trim();
     const classes = arr(item.productClasses).map(num).filter((value): value is number => value !== null);
     const known = KIND_OF_TYPE[type] ?? { kind: 'place', label: 'Place' };
-    const kind = type === 'stop' && classes.length && !classes.some((value) => STATION_CLASSES.has(value)) ? 'stop' : known.kind;
+    // A stop is a station when it carries trains, Metro or light rail; without product classes, when its name says station, wharf or light rail. The rest are bus stops.
+    const isStation = classes.length ? classes.some((value) => STATION_CLASSES.has(value)) : /\b(station|wharf|light rail|interchange)\b/i.test(name);
+    const kind = type === 'stop' && !isStation ? 'stop' : known.kind;
     // "Rouse Hill, NSW" (the server adds the postcode when it knows it); a suburb's own address is just "NSW".
     const address = area && area !== name ? `${area}, NSW` : 'NSW';
     const key = `${name.toLowerCase()}|${kind}`;

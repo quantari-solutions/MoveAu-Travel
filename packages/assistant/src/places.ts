@@ -38,7 +38,7 @@ export const PLACES: Place[] = [
   station('Central', -33.8832, 151.207, ['central station', 'sydney central']),
   station('Schofields', -33.704477, 150.873817),
   station('Hornsby', -33.702801, 151.098494),
-  station('Seven Hills', -33.77443, 150.936513),
+  station('Seven Hills', -33.77443, 150.936513, ['7 hills', '7 hills station']),
   station('West Ryde', -33.807172, 151.090229),
   station('Blacktown', -33.7686, 150.9058),
   station('Parramatta', -33.817, 151.0049),
@@ -72,7 +72,7 @@ const NOT_PLACES = new Set(
   ('a an and any are at be best by can car cheap cheaper cheapest closed do diesel e10 fast faster fastest find for from fuel get go how i in is it ' +
     'litres me my near nearest now of on or park parking petrol please price prices ride road show space spaces spot spots station the there ' +
     'to today tomorrow traffic train trip way what when where which will with near morning evening tonight am pm metro bus drive driving ' +
-    'free full open cost costs much many long take time leave arrive work home city town').split(' '),
+    'free full open cost costs much many long take time leave arrive work home city town reach break stop minutes minute mins want need start see between').split(' '),
 );
 
 /** How many letters must change to turn one word into the other. */

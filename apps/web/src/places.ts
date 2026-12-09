@@ -153,3 +153,12 @@ export function kindLabel(kind: string | null): string {
 export function placeLine(place: Pick<Place, 'name' | 'address'>): string {
   return place.address ? `${place.name}, ${place.address}` : place.name;
 }
+
+const PLACE_RANK: Record<string, number> = { station: 0, halt: 0, ferry_terminal: 0, tram_stop: 1, stop: 1, bus_stop: 1, suburb: 3 };
+/** Stations first, then stops, then streets and places, then suburbs: on the Trips tab "Sch" means Schofields Station before the suburb. */
+export function stationsFirst<T extends { kind: string | null }>(places: T[]): T[] {
+  return places
+    .map((place, index) => ({ place, index }))
+    .sort((a, b) => (PLACE_RANK[a.place.kind ?? ''] ?? 2) - (PLACE_RANK[b.place.kind ?? ''] ?? 2) || a.index - b.index)
+    .map(({ place }) => place);
+}

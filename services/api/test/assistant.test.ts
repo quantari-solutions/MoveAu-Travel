@@ -227,7 +227,7 @@ describe('Claude set-up', () => {
   });
 
   it('drops values MoveAU cannot use', () => {
-    const base = { intent: 'find_parking' as const, origin: 'Kellyville', timeKind: 'arrive' as const, food: null, fuelType: null, priority: null, parkAndRideOnly: false };
+    const base = { intent: 'find_parking' as const, origin: 'Kellyville', via: null, timeKind: 'arrive' as const, food: null, fuelType: null, priority: null, parkAndRideOnly: false };
     expect(cleanQuery({ ...base, place: '  ', litres: 0, time: { hour: 25, minute: 0, dayOffset: 0 } })).toMatchObject({ place: null, litres: null, time: null });
     expect(cleanQuery({ ...base, place: ' Tallawong ', litres: 45, time: { hour: 8, minute: 15, dayOffset: 1 } })).toMatchObject({ place: 'Tallawong', litres: 45, time: { hour: 8, minute: 15, dayOffset: 1 } });
     // Trip fields only belong to trips; empty food is no food; budgets stay within 1 to 4.

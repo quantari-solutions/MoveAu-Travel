@@ -28,6 +28,7 @@ export const UnderstandingSchema = z.object({
   intent: z.enum(ASSISTANT_INTENTS),
   place: z.string().nullable(),
   origin: z.string().nullable(),
+  via: z.object({ place: z.string(), minutes: z.number().int() }).nullable(),
   timeKind: z.enum(['depart', 'arrive']).nullable(),
   food: z
     .object({
@@ -60,7 +61,8 @@ intent:
 place: the station, suburb or city the request is about; for plan_trip, the destination. When it matches one of these, write the name exactly as listed: ${PLACES.map((place) => place.name).join(', ')}. For "the city" or "the CBD" in Sydney, write Martin Place. If it names somewhere not listed, write the name as said. Use null for "near me", "here", or when no place is named. For traffic "on the way" somewhere, use null.
 
 origin: for plan_trip, where the trip starts, written the same way as place. Null when not said ("from here" or "from home" is null).
-timeKind: for plan_trip with a time, "arrive" for arriving by then and "depart" for leaving then. Null without a time.
+via: for plan_trip, a place to stop at on the way, written the same way as place, with minutes the break there (0 for "via" with no break): "a 10 minute break at Seven Hills" is {"place": "Seven Hills", "minutes": 10}. Null when no stop is named.
+timeKind: for plan_trip with a time, "arrive" for arriving by then and "depart" for leaving then. "When do I need to leave to reach X at 10" is arrive. Null without a time.
 food: eating preferences said in the request, or null. diets lists only requirements they state (vegetarian, vegan, halal, kosher, gluten_free). likes and avoid list cuisines: ${CUISINES.join(', ')}. maxPriceLevel is 1 to 4 when they mention a budget (cheap eats is 2), otherwise null. Never guess preferences that were not said.
 
 fuelType: U91 (unleaded, regular, 91), E10, P95 (premium 95, or "premium" alone), P98, E85, DL (diesel), PDL (premium diesel), LPG (gas, autogas). Null when not said.
@@ -106,5 +108,6 @@ export function cleanQuery(parsed: z.infer<typeof UnderstandingSchema>): Assista
     ? { ...parsed.food, maxPriceLevel: parsed.food.maxPriceLevel !== null && parsed.food.maxPriceLevel >= 1 && parsed.food.maxPriceLevel <= 4 ? (parsed.food.maxPriceLevel as PriceLevel) : null }
     : null;
   const trip = parsed.intent === 'plan_trip';
-  return { ...parsed, place: parsed.place?.trim() || null, origin: trip ? parsed.origin?.trim() || null : null, timeKind: trip && time ? parsed.timeKind : null, food, litres, time };
+  const via = trip && parsed.via && parsed.via.place.trim() && parsed.via.minutes >= 0 && parsed.via.minutes <= 600 ? { place: parsed.via.place.trim(), minutes: parsed.via.minutes } : null;
+  return { ...parsed, place: parsed.place?.trim() || null, origin: trip ? parsed.origin?.trim() || null : null, via, timeKind: trip && time ? parsed.timeKind : null, food, litres, time };
 }
