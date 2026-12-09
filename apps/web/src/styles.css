@@ -3726,3 +3726,53 @@ button.row:active {
   font-size: 13px;
 }
 .jl-ride svg { width: 16px; height: 16px; }
+
+/* Live or preview in the 3D ride */
+.ride-switch {
+  display: flex;
+  flex: 0 0 auto;
+  border: 1px solid var(--border);
+  border-radius: 9999px;
+  padding: 2px;
+  gap: 2px;
+}
+.ride-switch button {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 9999px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+.ride-switch button.on {
+  color: #050508;
+  background: var(--primary);
+}
+.ride-live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.ride-switch button.on .ride-live-dot {
+  background: #d7263d;
+  box-shadow: 0 0 0 0 rgba(215, 38, 61, 0.6);
+  animation: ride-pulse 1.6s ease-out infinite;
+}
+@keyframes ride-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(215, 38, 61, 0.6); }
+  100% { box-shadow: 0 0 0 6px rgba(215, 38, 61, 0); }
+}
+.ride-status {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+.ride-status.good { color: var(--success); }
+.ride-status.warn { color: var(--warning); }
+.ride-status.faint { color: var(--text-muted); font-weight: 500; }
+.ride-legs li button:disabled { opacity: 1; cursor: default; }
+.ride-me.off-route .ride-me-dot { background: var(--warning); }
