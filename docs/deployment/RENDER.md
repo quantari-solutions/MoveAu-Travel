@@ -6,9 +6,9 @@ The iPhone test builds from SideStore get their data from this server. It is a *
 | --- | --- |
 | Service | `moveau-api`, a free web service in the Quantari Solutions Render workspace |
 | Region | Singapore (the Render region closest to Sydney) |
-| Address | https://moveau-api.onrender.com/api/v1 (health check: `/api/v1/health`) |
+| Address | https://moveau-api.onrender.com/api/v1 (health check: `/api/v1/health`). The web app itself is at https://moveau-api.onrender.com/ (see [the home-screen web app](../mobile/HOME-SCREEN-WEB-APP.md)) |
 | Code | `quantari-solutions/MoveAu-Travel`, branch `claude/zen-hopper-ijicfx`, deployed on every push. **Switch it to `main` once the pull request is merged.** |
-| Build command | `npm ci --include=dev && if [ -n "$DATABASE_URL" ]; then npm run db:migrate; fi` (the server runs TypeScript through `tsx`, a development dependency; the migrations run before each deploy, and a failed migration stops the deploy while the previous one keeps running) |
+| Build command | `npm ci --include=dev && npm run build -w @moveau/web && if [ -n "$DATABASE_URL" ]; then npm run db:migrate; fi` (the server runs TypeScript through `tsx`, a development dependency; the web app is built into `apps/web/dist`, which the server serves at `/` so the same address is the home-screen web app; the migrations run before each deploy, and a failed migration stops the deploy while the previous one keeps running) |
 | Start command | `node --import tsx services/api/src/main.ts` (one process; `npm start` would add two more) |
 | Node.js | 22 (`NODE_VERSION`) |
 
