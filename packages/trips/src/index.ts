@@ -112,6 +112,10 @@ export interface LiveLeg {
   toPlatform?: string | null;
   /** Minutes behind the timetable at departure when tracked (0 on time); null when not tracked. */
   lateMinutes?: number | null;
+  /** Where the leg starts and ends on the map, and the line it follows, when the planner gives them. */
+  fromLocation?: LngLat | null;
+  toLocation?: LngLat | null;
+  path?: LngLat[];
 }
 
 export interface LiveAlert {
@@ -671,6 +675,8 @@ export function liveLegs(journey: LiveTransitJourney, startAt: number): JourneyL
         startAt: item.startAt, endAt: item.endAt, line: item.line,
         ...(item.from !== undefined ? { from: item.from, to: item.to ?? null, fromPlatform: item.fromPlatform ?? null, toPlatform: item.toPlatform ?? null } : {}),
         ...(item.mode !== 'walk' && item.mode !== 'cycle' ? { lateMinutes: item.live ? (item.lateMinutes ?? 0) : null } : {}),
+        ...(item.fromLocation !== undefined ? { fromLocation: item.fromLocation, toLocation: item.toLocation ?? null } : {}),
+        ...(item.path && item.path.length >= 2 ? { path: item.path } : {}),
       });
     }
     cursor = end;

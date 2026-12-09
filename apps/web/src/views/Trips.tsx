@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { PLACES } from '@moveau/assistant';
-import { api, ApiRequestError, type Journey, type Place as FoundPlace, type SavingsResult, type TripBriefing } from '../api';
+import { api, ApiRequestError, type Journey, type Place as FoundPlace, type SavingsResult, type TransitOption, type TripBriefing, type TripMode } from '../api';
+import { JourneyRide, type RideRequest } from './JourneyRide';
 import { farWords, instantPlaces, kindLabel, SEARCH_DEBOUNCE_MS, searchPlaces, stationsFirst } from '../places';
 import { Card, DemoTag, ErrorNote, Icon, Loading, Notices, ScreenTitle } from '../components';
 import { clock, duration, journeyLabel, money, priceText } from '../format';
@@ -352,8 +353,35 @@ function PlaceField({ label, value, onPick, onHere }: { label: string; value: Sp
   );
 }
 
+/** "M1 Metro, 48 min" or "T1 then 732 bus": a journey's lines, for the ride's title. */
+function journeyTitle(option: TransitOption): string {
+  const lines = option.lines.length ? option.lines.join(' then ') : option.modes.map((mode) => mode.replace('_', ' ')).join(' then ');
+  return `${lines || 'Public transport'} · ${duration(option.totalMinutes)}`;
+}
+
+/**
+ * A walk or cycle ride follows the route the server plans for it (the same
+ * one the Map tab would draw); a Park&Ride or drive is not offered here. When
+ * the route cannot be fetched, the ride runs straight between the ends and says so.
+ */
+async function rideMode(briefing: TripBriefing, mode: TripMode): Promise<RideRequest> {
+  const journey = mode.journey!;
+  const base: RideRequest = { title: `${mode.title} · ${duration(journey.totalMinutes)}`, from: briefing.from, to: briefing.to, legs: journey.legs, departAt: journey.departAt, arriveAt: journey.arriveAt };
+  if (mode.kind !== 'walk' && mode.kind !== 'cycle') return base;
+  try {
+    const found = await api.directions({ from: briefing.from.location, to: briefing.to.location, mode: mode.kind, alternatives: false });
+    const route = found.data.routes[0];
+    if (!route) return base;
+    const path = route.geometry.map(([lng, lat]) => ({ lng, lat }));
+    return { ...base, legs: [{ mode: mode.kind, label: `${mode.title} to ${briefing.to.name}`, durationMinutes: journey.totalMinutes, distanceKm: Math.round(route.distanceMetres / 100) / 10, state: 'ESTIMATED', from: briefing.from.name, to: briefing.to.name, fromLocation: briefing.from.location, toLocation: briefing.to.location, path }] };
+  } catch {
+    return base;
+  }
+}
+
 /** Where from, where to, and when: public transport as a departures board, then every other way that isn't driving. */
-function PlanTrip({ settings }: { settings: Settings }) {
+function PlanTrip({ settings, theme }: { settings: Settings; theme: 'dark' | 'light' }) {
+  const [ride, setRide] = useState<RideRequest | null>(null);
   // From where the traveller is, when the phone already knows; otherwise a sample commute until they pick.
   const [from, setFrom] = useState<Spot>(() => {
     const known = getLocation().fix;
@@ -542,7 +570,16 @@ function PlanTrip({ settings }: { settings: Settings }) {
       ) : null}
       {error ? <p className="notice error" role="alert">{error}</p> : null}
       {loading && !briefing ? <Loading what="trains, Metro, buses, light rail and ferries" /> : null}
-      {briefing ? <Board briefing={briefing} settings={settings} loading={loading} /> : null}
+      {briefing ? (
+        <Board
+          briefing={briefing}
+          settings={settings}
+          loading={loading}
+          onRide={(option: TransitOption) => setRide({ title: journeyTitle(option), from: briefing.from, to: briefing.to, legs: option.legs, departAt: option.departAt, arriveAt: option.arriveAt })}
+          onRideMode={(mode: TripMode) => void rideMode(briefing, mode).then(setRide)}
+        />
+      ) : null}
+      {ride ? <JourneyRide request={ride} theme={theme} onClose={() => setRide(null)} /> : null}
     </>
   );
 }
@@ -585,7 +622,7 @@ const SECTIONS = [
   ['fuel', 'Fuel savings'],
 ] as const;
 
-export function Trips({ settings, live = false }: { settings: Settings; live?: boolean }) {
+export function Trips({ settings, live = false, theme = 'dark' }: { settings: Settings; live?: boolean; theme?: 'dark' | 'light' }) {
   const [section, setSection] = useState<(typeof SECTIONS)[number][0]>('plan');
   const [focus] = useTripFocus();
   useEffect(() => {
@@ -602,7 +639,7 @@ export function Trips({ settings, live = false }: { settings: Settings; live?: b
           ))}
         </div>
       </ScreenTitle>
-      {section === 'plan' ? <PlanTrip settings={settings} /> : null}
+      {section === 'plan' ? <PlanTrip settings={settings} theme={theme} /> : null}
       {section === 'commute' && !live ? <Commute /> : null}
       {section === 'fuel' ? <SavingsCalculator settings={settings} /> : null}
     </div>

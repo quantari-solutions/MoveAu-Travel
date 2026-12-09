@@ -3354,6 +3354,14 @@ button.row:active {
   justify-self: start;
   font-size: 13px;
 }
+.jl-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.jl-actions .jl-ride { margin-top: 0; }
 .jl-rows {
   list-style: none;
   margin: 0;
@@ -3530,3 +3538,191 @@ button.row:active {
 .recent-trip .faint {
   font-size: 11px;
 }
+
+/* ── The 3D ride-along (Trips tab) ─────────────────────────────────────── */
+.ride {
+  position: fixed;
+  inset: 0;
+  z-index: 900;
+  background: var(--bg);
+}
+.ride-map {
+  position: absolute;
+  inset: 0;
+}
+.ride-loading,
+.ride-failed {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  right: 0;
+  text-align: center;
+  color: var(--text-muted);
+  padding: 0 24px;
+}
+.ride-top {
+  position: absolute;
+  top: calc(12px + env(safe-area-inset-top));
+  left: 12px;
+  right: 12px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  z-index: 2;
+}
+.ride-title {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 8px 14px;
+  border-radius: 14px;
+}
+.ride-title strong,
+.ride-title span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 14px;
+}
+.ride-title span { font-size: 12px; }
+.ride-panel {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: calc(12px + env(safe-area-inset-bottom));
+  z-index: 2;
+  border-radius: 16px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 42vh;
+}
+.ride-caption {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+.ride-caption > div {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.ride-caption strong { font-size: 15px; }
+.ride-caption .faint { font-size: 12px; }
+.ride-note { margin-top: 2px; }
+.ride-mode {
+  flex: 0 0 auto;
+  color: #050508;
+  font-weight: 800;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 4px 8px;
+  border-radius: 8px;
+}
+.ride-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.ride-controls input[type='range'] {
+  flex: 1;
+  accent-color: var(--primary);
+}
+.ride-controls .icon-btn svg { width: 20px; height: 20px; }
+.ride-speed {
+  min-width: 42px;
+  padding: 5px 8px;
+  border-radius: 9999px;
+  border: 1px solid var(--border);
+  font-weight: 700;
+  font-size: 13px;
+  color: var(--text);
+}
+.ride-legs {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.ride-legs li button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  font-size: 12px;
+  padding: 5px 10px;
+  border-radius: 9999px;
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+}
+.ride-legs li.current button {
+  color: var(--text);
+  border-color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 16%, transparent);
+}
+.ride-leg-dot,
+.ride-stop-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  display: inline-block;
+  flex: 0 0 auto;
+}
+.ride-stop {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  pointer-events: none;
+}
+.ride-stop-dot {
+  width: 12px;
+  height: 12px;
+  border: 2px solid #fff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+}
+.ride-stop-name {
+  font-size: 12px;
+  font-weight: 700;
+  color: #fff;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9), 0 0 2px rgba(0, 0, 0, 0.9);
+  display: flex;
+  flex-direction: column;
+  line-height: 1.1;
+}
+.ride-stop-name small {
+  font-weight: 500;
+  font-size: 10px;
+}
+.ride-me {
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+}
+.ride-me-dot {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--primary);
+  border: 3px solid #fff;
+  box-shadow: 0 0 0 6px color-mix(in srgb, var(--primary) 35%, transparent), 0 2px 8px rgba(0, 0, 0, 0.5);
+}
+.jl-ride {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 7px 12px;
+  border-radius: 9999px;
+  border: 1px solid var(--primary);
+  color: var(--primary);
+  font-weight: 700;
+  font-size: 13px;
+}
+.jl-ride svg { width: 16px; height: 16px; }

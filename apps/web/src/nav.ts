@@ -6,7 +6,7 @@ import type { Route, RouteCamera, RouteCameraRoad, RouteIncident, RouteStep } fr
  * say and when, and whether they have left the route.
  */
 
-type Point = [number, number];
+export type Point = [number, number];
 
 const EARTH = 6_371_008.8;
 const RAD = Math.PI / 180;

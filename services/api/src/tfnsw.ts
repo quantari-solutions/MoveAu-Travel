@@ -252,6 +252,14 @@ export function fareStop(stop: Obj | null): FareStop {
   return { ids, name: stopName(stop), location };
 }
 
+/** The planner's path for a leg, thinned to at most `max` points with both ends kept, for the app's 3D ride-along. */
+export function legPath(value: unknown, max = 120): LngLat[] {
+  const points = arr(value).map(lngLatOf).filter((point): point is LngLat => point !== null);
+  if (points.length <= max) return points;
+  const step = (points.length - 1) / (max - 1);
+  return Array.from({ length: max }, (_, index) => points[Math.min(points.length - 1, Math.round(index * step))]!);
+}
+
 /** Length of the line a service follows, from the planner's path, in km. */
 function pathKm(value: unknown): number | null {
   const points = arr(value).map(lngLatOf).filter((point): point is LngLat => point !== null);
@@ -319,6 +327,7 @@ export function journeysFromTrip(body: unknown, options: TripParseOptions = {}):
       legs.push({
         mode, label: label.slice(0, 160), startAt: start, endAt: end, distanceKm: distance !== null ? Math.round(distance / 100) / 10 : null, line: transit ? line : null, live: transit && live,
         from: fromName, to: toName, fromPlatform: platformOf(origin), toPlatform: platformOf(destination), lateMinutes,
+        fromLocation: lngLatOf(origin?.coord), toLocation: lngLatOf(destination?.coord), path: legPath(raw.coords),
       });
       if (transit) {
         const from = fareStop(origin);

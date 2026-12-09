@@ -126,7 +126,36 @@ describe('Transport for NSW readers', () => {
       ['Castle Hill', null, 'Castle Hill Station', 'Platform 1', null],
       ['Castle Hill Station', 'Platform 1', 'Chatswood Station', null, 3],
     ]);
+    // Each leg carries where it starts and ends on the map, for the 3D ride-along; a path only when TfNSW draws one.
+    expect(journey!.legs.map((item) => [item.fromLocation, item.toLocation, item.path ?? []])).toEqual([
+      [null, null, []],
+      [null, null, []],
+    ]);
     expect(journeysFromTrip({ error: 'x' })).toEqual({ journeys: [], skipped: {} });
+  });
+
+  it('keeps a leg\'s path from the planner, thinned, and the coordinates at each end', () => {
+    const coords = Array.from({ length: 400 }, (_, i) => [-33.73 + i * 0.0002, 150.99 + i * 0.0002]);
+    const trip = {
+      journeys: [{
+        legs: [leg({
+          duration: 1200,
+          origin: { name: 'A', type: 'stop', coord: [-33.73, 150.99], departureTimePlanned: '2026-12-07T22:10:00Z' },
+          destination: { name: 'B', type: 'stop', coord: [-33.65, 151.07], arrivalTimePlanned: '2026-12-07T22:30:00Z' },
+          transportation: { product: { class: 1, name: 'Sydney Trains' }, number: 'T1' },
+          coords,
+        })],
+      }],
+    };
+    const [journey] = journeysFromTrip(trip).journeys;
+    const [ride] = journey!.legs;
+    expect(ride!.fromLocation).toEqual({ lng: 150.99, lat: -33.73 });
+    expect(ride!.toLocation).toEqual({ lng: 151.07, lat: -33.65 });
+    expect(ride!.path!.length).toBeGreaterThan(50);
+    expect(ride!.path!.length).toBeLessThanOrEqual(121);
+    expect(ride!.path![0]).toEqual({ lng: 150.99, lat: -33.73 });
+    expect(ride!.path!.at(-1)?.lng).toBeCloseTo(150.99 + 399 * 0.0002, 5);
+    expect(ride!.path!.at(-1)?.lat).toBeCloseTo(-33.73 + 399 * 0.0002, 5);
   });
 
   it('describes an answer by its shape only, never its values', () => {

@@ -33,7 +33,7 @@ export function DisruptionItem({ item }: { item: TripDisruption }) {
   );
 }
 
-function ModeItem({ mode, briefing, open, toggle }: { mode: TripMode; briefing: TripBriefing; open: boolean; toggle: () => void }) {
+function ModeItem({ mode, briefing, open, toggle, onRide }: { mode: TripMode; briefing: TripBriefing; open: boolean; toggle: () => void; onRide?: (mode: TripMode) => void }) {
   if (!mode.available || !mode.journey) {
     return (
       <li className="cell mode unavailable">
@@ -93,6 +93,7 @@ function ModeItem({ mode, briefing, open, toggle }: { mode: TripMode; briefing: 
             ))}
           </div>
           <p className="faint">{mode.basis}</p>
+          {onRide && mode.kind !== 'drive' && mode.kind !== 'park_and_ride' ? <button type="button" className="jl-ride" onClick={() => { tap(); onRide(mode); }}><Icon name="ride" /> Ride it in 3D</button> : null}
         </div>
       ) : null}
     </li>
@@ -166,7 +167,7 @@ function ParkingItem({ pick, label }: { pick: ParkingPick; label: string }) {
  * board and never driving); the fuel, parking and food sections then follow
  * the ways that remain.
  */
-export function TripView({ briefing, compact = false, hide = [], waysTitle = 'Ways to go', head = !compact }: { briefing: TripBriefing; compact?: boolean; hide?: TripModeKind[]; waysTitle?: string; head?: boolean }) {
+export function TripView({ briefing, compact = false, hide = [], waysTitle = 'Ways to go', head = !compact, onRide }: { briefing: TripBriefing; compact?: boolean; hide?: TripModeKind[]; waysTitle?: string; head?: boolean; onRide?: (mode: TripMode) => void }) {
   const modes = briefing.modes.filter((mode) => !hide.includes(mode.kind));
   const [open, setOpen] = useState<string | null>(compact ? null : modes.some((mode) => mode.kind === briefing.recommended) ? briefing.recommended : null);
   const driving = modes.some((mode) => mode.available && (mode.kind === 'drive' || mode.kind === 'park_and_ride'));
@@ -185,7 +186,7 @@ export function TripView({ briefing, compact = false, hide = [], waysTitle = 'Wa
         <h3 className="group-title">{waysTitle}</h3>
         <ul className="cells">
           {modes.map((mode) => (
-            <ModeItem key={mode.kind} mode={mode} briefing={briefing} open={open === mode.kind} toggle={() => setOpen(open === mode.kind ? null : mode.kind)} />
+            <ModeItem key={mode.kind} mode={mode} briefing={briefing} open={open === mode.kind} toggle={() => setOpen(open === mode.kind ? null : mode.kind)} onRide={onRide} />
           ))}
         </ul>
       </section>

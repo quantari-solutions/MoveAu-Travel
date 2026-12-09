@@ -58,6 +58,12 @@ The Trips tab has its own layout, not a timetable. Under From, To and Leave now 
 - **Later, and why you might wait**: the other journeys as compact rows with the departure time and countdown, the same strip, arrival, duration, changes and fare, the lines and status on the right, and a line in green saying when a later one beats the next: "arrives 8 min earlier", "no changes", "saves $1.00", "7 min less walking".
 - **Other ways to go**: Park&Ride (with the car park's spaces), Walk and Cycle with their times and costs; driving is never listed here.
 
+### Ride it in 3D
+
+Every journey on the Trips tab has a **Ride it in 3D** button (on the Next card, on each later row, and on Walk and Cycle under Other ways to go). It opens a full-screen ride-along of that journey: the map tilts, the buildings stand up, and a marker travels the route as the traveller would see it from the train, metro, bus, ferry or light rail, or on foot or by bike. The route is drawn in the line's colour (walks dashed), each stop or change is marked, and a caption names the leg underway with its times and platform. Play and pause, drag the scrubber, and pick 1×, 2× or 4×; a minute of travel plays in 1.5 seconds at 1×. Driving is never offered here: the Map tab owns driving.
+
+The route comes from the leg paths Transport for NSW returns with each journey (thinned to at most 120 points a leg) and, for Walk and Cycle, from the router's geometry. When a leg has no path, the ride runs straight between the leg's ends and says so in the caption; the demo network has no paths, so every demo ride is straight lines. Nothing is sent anywhere to play a ride: it uses the journey already on the phone.
+
 Platforms are exactly as TfNSW names them (stand or wharf for buses and ferries) and left out when it names none. The last five trips planned are kept on the phone only (never sent anywhere) and offered as one-tap chips above the board; a trip from "My location" is looked up afresh when picked. Public transport trips are not guided turn by turn.
 
 **Trackwork.** A journey whose alerts mention trackwork or replacement buses is marked **Trackwork**, and the other journeys that avoid it are marked **Avoids trackwork**: a train, a metro, a bus or a different line, each with its own fare, so the traveller chooses. Nothing is chosen for them. This depends on TfNSW publishing the alert on the journey; weekend trackwork normally is.

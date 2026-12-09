@@ -91,7 +91,7 @@ function Legs({ option }: { option: TransitOption }) {
 }
 
 /** The next journey, large: the countdown, when to set off, the ends and platforms, the status and the lines. */
-function NextCard({ option, from, to, now, labels, open, toggle }: { option: TransitOption; from: string; to: string; now: number; labels: string[]; open: boolean; toggle: () => void }) {
+function NextCard({ option, from, to, now, labels, open, toggle, onRide }: { option: TransitOption; from: string; to: string; now: number; labels: string[]; open: boolean; toggle: () => void; onRide?: (option: TransitOption) => void }) {
   const ends = boardEnds(option, from, to);
   const go = leaveBy(option);
   const gone = option.departAt < now - 60_000;
@@ -122,7 +122,10 @@ function NextCard({ option, from, to, now, labels, open, toggle }: { option: Tra
         <span className="jl-fare">{fareText(option)}</span>
       </div>
       {labels.length ? <div className="jl-tags">{labels.map((label) => <span key={label} className={`tag ${label === 'Trackwork' ? 'bad' : label === 'All tracked' || label === 'Avoids trackwork' ? 'good' : 'neutral'}`}>{label}</span>)}</div> : null}
-      <button type="button" className="link-btn jl-more" aria-expanded={open} onClick={() => { tap(); toggle(); }}>{open ? 'Hide the legs' : 'Every leg, platform and time'}</button>
+      <div className="jl-actions">
+        <button type="button" className="link-btn jl-more" aria-expanded={open} onClick={() => { tap(); toggle(); }}>{open ? 'Hide the legs' : 'Every leg, platform and time'}</button>
+        {onRide ? <button type="button" className="jl-ride" onClick={() => { tap(); onRide(option); }}><Icon name="ride" /> Ride it in 3D</button> : null}
+      </div>
       {open ? <Legs option={option} /> : null}
       {open ? <p className="faint jl-note">{option.fare.label}: {fareText(option)}. {option.fare.explanation}</p> : null}
       {open && option.disruptions.length ? <ul className="cells inset">{option.disruptions.map((item) => <DisruptionItem key={item.id} item={item} />)}</ul> : null}
@@ -131,7 +134,7 @@ function NextCard({ option, from, to, now, labels, open, toggle }: { option: Tra
 }
 
 /** A later journey, compact: when, the strip, how long, what it costs, and why it might beat the next one. */
-function LaterRow({ option, next, now, labels, open, toggle }: { option: TransitOption; next: TransitOption; now: number; labels: string[]; open: boolean; toggle: () => void }) {
+function LaterRow({ option, next, now, labels, open, toggle, onRide }: { option: TransitOption; next: TransitOption; now: number; labels: string[]; open: boolean; toggle: () => void; onRide?: (option: TransitOption) => void }) {
   const why = versusNext(option, next);
   const picks = labels.filter((label) => label !== 'All tracked');
   return (
@@ -161,6 +164,7 @@ function LaterRow({ option, next, now, labels, open, toggle }: { option: Transit
       </button>
       {open ? (
         <div className="jl-row-body">
+          {onRide ? <button type="button" className="jl-ride" onClick={() => { tap(); onRide(option); }}><Icon name="ride" /> Ride it in 3D</button> : null}
           <Legs option={option} />
           <p className="faint jl-note">{option.fare.label}: {fareText(option)}. {option.fare.explanation}</p>
           {option.disruptions.length ? <ul className="cells inset">{option.disruptions.map((item) => <DisruptionItem key={item.id} item={item} />)}</ul> : null}
@@ -170,7 +174,7 @@ function LaterRow({ option, next, now, labels, open, toggle }: { option: Transit
   );
 }
 
-export function Board({ briefing, settings, loading }: { briefing: TripBriefing; settings: Settings; loading: boolean }) {
+export function Board({ briefing, settings, loading, onRide, onRideMode }: { briefing: TripBriefing; settings: Settings; loading: boolean; onRide?: (option: TransitOption) => void; onRideMode?: (mode: TripMode) => void }) {
   const now = useNow();
   const transit: TripMode | null = briefing.modes.find((mode) => mode.kind === 'public_transport') ?? null;
   const options = boardOptions(transit);
@@ -197,7 +201,7 @@ export function Board({ briefing, settings, loading }: { briefing: TripBriefing;
         </div>
       ) : null}
       {next ? (
-        <NextCard option={next} from={briefing.from.name} to={briefing.to.name} now={now} labels={labels[0] ?? []} open={open === 0} toggle={() => setOpen(open === 0 ? null : 0)} />
+        <NextCard option={next} from={briefing.from.name} to={briefing.to.name} now={now} labels={labels[0] ?? []} open={open === 0} toggle={() => setOpen(open === 0 ? null : 0)} onRide={onRide} />
       ) : (
         <p className="notice calm" role="status">{transit?.reason ?? 'Public transport could not be planned for this trip.'}</p>
       )}
@@ -206,7 +210,7 @@ export function Board({ briefing, settings, loading }: { briefing: TripBriefing;
           <h3 className="group-title">Later, and why you might wait</h3>
           <ol className="jl-rows" aria-label="Later journeys">
             {later.map((option, index) => (
-              <LaterRow key={`${option.departAt}:${index}`} option={option} next={next!} now={now} labels={labels[index + 1] ?? []} open={open === index + 1} toggle={() => setOpen(open === index + 1 ? null : index + 1)} />
+              <LaterRow key={`${option.departAt}:${index}`} option={option} next={next!} now={now} labels={labels[index + 1] ?? []} open={open === index + 1} toggle={() => setOpen(open === index + 1 ? null : index + 1)} onRide={onRide} />
             ))}
           </ol>
         </section>
@@ -216,7 +220,7 @@ export function Board({ briefing, settings, loading }: { briefing: TripBriefing;
           Times are from the Transport for NSW Trip Planner. "On time" and lateness come from its real-time tracking; a service it does not track says so. Fares are for your {OPAL_CARD_LABELS[settings.opalCard]} Opal card from TfNSW's published fares (change the card in Profile). MoveAU is not a ticket: tap on with your Opal or contactless card.
         </p>
       ) : null}
-      {others.length ? <TripView briefing={briefing} hide={['drive', 'public_transport']} waysTitle="Other ways to go" head={false} compact /> : null}
+      {others.length ? <TripView briefing={briefing} hide={['drive', 'public_transport']} waysTitle="Other ways to go" head={false} compact onRide={onRideMode} /> : null}
     </div>
   );
 }

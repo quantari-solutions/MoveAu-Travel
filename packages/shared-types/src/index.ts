@@ -369,6 +369,11 @@ export interface JourneyLeg {
   line?: string | null;
   /** For a tracked ride: minutes behind the timetable at departure (0 when on time). Null when the service is not tracked. */
   lateMinutes?: number | null;
+  /** Where the leg starts and ends on the map, when the planner says. */
+  fromLocation?: LngLat | null;
+  toLocation?: LngLat | null;
+  /** The line the leg follows on the map, thinned, when the planner gives it: for the 3D ride-along. */
+  path?: LngLat[];
 }
 
 // ---------------------------------------------------------------------------

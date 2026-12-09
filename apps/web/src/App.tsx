@@ -186,7 +186,7 @@ export function App() {
       <main className="main" id="main" ref={main}>
         {tab === 'map' ? <LiveMap settings={settings} onSettings={update} theme={settings.mapStyle === 'dark' ? theme : 'light'} savedToggle={toggleSaved} isSaved={isSaved} /> : null}
         {tab === 'nearby' ? <Nearby settings={settings} go={go} /> : null}
-        {tab === 'trips' ? <Trips settings={settings} live={mode !== 'demo'} /> : null}
+        {tab === 'trips' ? <Trips settings={settings} live={mode !== 'demo'} theme={settings.mapStyle === 'dark' ? theme : 'light'} /> : null}
         {tab === 'saved' ? <Saved saved={saved} toggle={toggleSaved} go={go} /> : null}
         {tab === 'profile' ? <Profile settings={settings} update={update} /> : null}
       </main>
