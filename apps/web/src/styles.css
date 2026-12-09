@@ -925,11 +925,33 @@ label.field {
   gap: 8px;
   pointer-events: none;
 }
+/* The search bar with the microphone beside it, as in other maps apps. */
+.map-search-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: min(580px, 100%);
+}
+.map-search-row .fab.voice {
+  pointer-events: auto;
+  flex: none;
+  width: 48px;
+  height: 48px;
+}
+.map-search-row .voice-toast {
+  pointer-events: auto;
+  top: 56px;
+  bottom: auto;
+  right: 0;
+}
 .map-search {
   pointer-events: auto;
   display: flex;
   align-items: center;
   gap: 10px;
+  flex: 1;
+  min-width: 0;
   width: min(520px, 100%);
   min-height: 48px;
   padding: 0 16px;

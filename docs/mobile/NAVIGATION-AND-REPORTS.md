@@ -66,7 +66,7 @@ With **Food on your trips** on in Profile, a driving route shows **three places 
 
 ### Voice commands
 
-The **microphone button** on the map (and above the bottom bar while navigating) and the microphone in Ask MoveAU take a spoken request and act on it. Quick phrases are handled on the phone at once:
+The **microphone button** beside "Where to?" at the top of the map (and above the bottom bar while navigating) and the microphone in Ask MoveAU take a spoken request and act on it. Quick phrases are handled on the phone at once:
 
 | Say | MoveAU does |
 | --- | --- |

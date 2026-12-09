@@ -690,10 +690,13 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved }: {
 
       {!navigating && !directionsOpen ? (
         <div className="map-top">
-          <button type="button" className="map-search glass" onClick={openDirections}>
-            <Icon name="search" />
-            <span>Where to?</span>
-          </button>
+          <div className="map-search-row">
+            <button type="button" className="map-search glass" onClick={openDirections}>
+              <Icon name="search" />
+              <span>Where to?</span>
+            </button>
+            <VoiceCommand settings={settings} update={onSettings} navigating={false} />
+          </div>
           <div className="map-chips" role="toolbar" aria-label="Show on the map">
             {(Object.keys(LAYER_LABELS) as LayerKey[]).map((key) => (
               <button key={key} type="button" className="chip glass" aria-pressed={layers[key]} onClick={() => { tap(); setLayers((current) => ({ ...current, [key]: !current[key] })); }}>
@@ -733,7 +736,7 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved }: {
               <Icon name="directions" />
             </button>
           ) : null}
-          <VoiceCommand settings={settings} update={onSettings} navigating={false} />
+          {directionsOpen ? <VoiceCommand settings={settings} update={onSettings} navigating={false} /> : null}
         </div>
       ) : (
         <VoiceCommand settings={settings} update={onSettings} navigating />
