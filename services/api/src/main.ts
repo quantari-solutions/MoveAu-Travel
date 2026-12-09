@@ -1,3 +1,4 @@
+import { existsSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { loadConfig } from '@moveau/configuration';
 import { IngestionWorker, openStore } from '@moveau/ingestion-worker';
@@ -12,7 +13,8 @@ import { createTfnswClient } from './tfnsw';
 
 const config = loadConfig(process.env);
 const { store, notices } = await openStore(config);
-const webRoot = fileURLToPath(new URL('../../../apps/web/dist', import.meta.url));
+// The built web app, served at / so the same address is the home-screen web app. WEB_ROOT points elsewhere when a host builds into another folder.
+const webRoot = process.env.WEB_ROOT || fileURLToPath(new URL('../../../apps/web/dist', import.meta.url));
 // TfNSW's station track distances for Opal fares: downloaded once now, then weekly. The log line is set once the server's logger exists.
 let logDistances: (event: Record<string, unknown>) => void = () => undefined;
 const opalDistances = config.ENABLE_OPAL_FARE_ESTIMATES
@@ -51,6 +53,9 @@ process.on('SIGINT', close);
 process.on('SIGTERM', close);
 
 await app.listen({ port: config.PORT, host: config.HOST });
+// Says whether the web app is being served, and from where, so a missing build shows in the log (folder names only).
+const webParent = fileURLToPath(new URL('..', `file://${webRoot}/`));
+app.log.info({ event: 'web-app', root: webRoot, served: existsSync(webRoot) && existsSync(`${webRoot}/index.html`), siblings: existsSync(webParent) ? readdirSync(webParent).slice(0, 20) : null });
 app.log.info(`MoveAU API ${config.DATA_MODE} mode on http://${config.HOST}:${config.PORT}/api/v1 (store: ${store.kind})`);
 
 // Live and mixed modes: check once that the outside services answer and their answers parse. Counts only in the log.
