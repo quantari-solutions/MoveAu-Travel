@@ -10,7 +10,7 @@ import { TripView } from './TripView';
 import { useSpeech, useVoiceInput } from './voice';
 import { localCommand, sendCommand } from './commands';
 import { requestDirections } from './mapFocus';
-import { searchPlaces } from './places';
+import { farWords, searchPlaces } from './places';
 
 const EXAMPLES = ['From Kellyville to Parramatta', 'Where can I park at Tallawong at 8am tomorrow?', 'Cheapest E10 near Castle Hill', 'Any traffic near Glenhaven?', "I'm vegetarian and I love Thai"];
 const MAX_LENGTH = 300;
@@ -161,7 +161,8 @@ export function AskBar({ settings, update, go }: { settings: Settings; update: (
               setError(`MoveAU doesn't know "${command.query}". Try the name of a suburb, a station or a street.`);
               return;
             }
-            if (settings.speakAnswers !== 'never') speech.speak(`Starting directions to ${place.name}${place.address ? `, ${place.address}` : ''}.`);
+            const far = farWords(place, near);
+            if (settings.speakAnswers !== 'never') speech.speak(`Starting directions to ${place.name}${place.address ? `, ${place.address}` : ''}${far ? `, ${far}` : ''}.`);
             requestDirections(place);
             sendCommand({ type: 'navigate', to: place, ...(command.travel ? { travel: command.travel } : {}) });
           })

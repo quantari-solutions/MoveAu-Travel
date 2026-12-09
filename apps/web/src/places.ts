@@ -1,5 +1,6 @@
 import { api, type Place } from './api';
 import { getLocation, startLocation, type Fix } from './location';
+import { metresBetween } from './nav';
 import { suburbsMatching } from './suburbs';
 
 /**
@@ -31,17 +32,53 @@ export function instantPlaces(query: string, fix: Pick<Fix, 'lng' | 'lat'> | nul
   return suburbsMatching(q, positionFor(fix), limit);
 }
 
+/**
+ * Beyond this a suburb is "far away": another state or the other end of this
+ * one. A traveller in Sydney typing "Wynyard" means the station, not the
+ * Tasmanian town, so far suburbs wait behind the server's nearer places and
+ * say how far they are.
+ */
+export const FAR_METRES = 250_000;
+
+type Near = { lng: number; lat: number } | null | undefined;
+
+/** Metres from the traveller to the place, when the phone knows where they are. */
+export function metresTo(place: Pick<Place, 'location'>, near: Near): number | null {
+  return near ? metresBetween([near.lng, near.lat], [place.location.lng, place.location.lat]) : null;
+}
+
+/** True when the traveller's position is known and the place is beyond FAR_METRES. */
+export function isFar(place: Pick<Place, 'location'>, near: Near): boolean {
+  const metres = metresTo(place, near);
+  return metres !== null && metres > FAR_METRES;
+}
+
+/** "about 1,050 km away" for a far place, or nothing: a nudge that a suburb is in another state. */
+export function farWords(place: Pick<Place, 'location'>, near: Near): string | null {
+  const metres = metresTo(place, near);
+  if (metres === null || metres <= FAR_METRES) return null;
+  const km = Math.round(metres / 10_000) * 10;
+  return `about ${km.toLocaleString('en-AU')} km away`;
+}
+
 const sameSpot = (a: Place, b: Place) => Math.abs(a.location.lng - b.location.lng) < 0.01 && Math.abs(a.location.lat - b.location.lat) < 0.01;
 const sameName = (a: Place, b: Place) => a.name.trim().toLowerCase() === b.name.trim().toLowerCase();
 
-/** The instant suburbs first, then the server's places that are not the same suburb again. */
-export function mergePlaces(instant: Place[], fromServer: Place[], limit = 8): Place[] {
-  const out = [...instant];
+/**
+ * The instant suburbs near the traveller first, then the server's places that
+ * are not the same suburb again, then the far-away suburbs: with a position
+ * known, Wynyard Station (Sydney) comes before Wynyard, TAS.
+ */
+export function mergePlaces(instant: Place[], fromServer: Place[], limit = 8, near: Near = null): Place[] {
+  const out = instant.filter((place) => !isFar(place, near));
+  const far = instant.filter((place) => isFar(place, near));
+  const have = [...instant];
   for (const place of fromServer) {
-    if (out.some((have) => sameName(have, place) && (place.kind === 'suburb' || have.kind === place.kind || sameSpot(have, place)))) continue;
+    if (have.some((known) => sameName(known, place) && (place.kind === 'suburb' || known.kind === place.kind || sameSpot(known, place)))) continue;
     out.push(place);
+    have.push(place);
   }
-  return out.slice(0, limit);
+  return [...out, ...far].slice(0, limit);
 }
 
 /**
@@ -58,7 +95,7 @@ export function searchPlaces(query: string, fix: Pick<Fix, 'lng' | 'lat'> | null
   if (hit) return hit;
   const instant = instantPlaces(q, near);
   const pending = api.places(q, near).then(
-    (answer) => mergePlaces(instant, answer.data),
+    (answer) => mergePlaces(instant, answer.data, 8, near),
     (error: unknown) => {
       cache.delete(key);
       if (instant.length) return instant;

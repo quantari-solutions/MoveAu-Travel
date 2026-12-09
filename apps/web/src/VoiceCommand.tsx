@@ -7,7 +7,7 @@ import { recordProblem } from './diagnostics';
 import { useLocation } from './location';
 import { requestDirections } from './mapFocus';
 import { tap } from './native';
-import { searchPlaces } from './places';
+import { farWords, searchPlaces } from './places';
 import { foodToSend, opalCardToSend, type Settings } from './settings';
 import type { Travel } from './ways';
 import { useSpeech, useVoiceInput } from './voice';
@@ -51,7 +51,8 @@ export function VoiceCommand({ settings, update, navigating }: { settings: Setti
           say(`I couldn't find ${query}. Try the name of a suburb, a station or a street.`, heard);
           return;
         }
-        say(`${travel === 'transit' ? 'Public transport to' : 'Starting directions to'} ${place.name}${place.address ? `, ${place.address}` : ''}.`, heard);
+        const far = farWords(place, fixRef.current);
+        say(`${travel === 'transit' ? 'Public transport to' : 'Starting directions to'} ${place.name}${place.address ? `, ${place.address}` : ''}${far ? `, ${far}` : ''}.`, heard);
         requestDirections(place);
         sendCommand({ type: 'navigate', to: place, ...(travel ? { travel } : {}) });
       } catch {

@@ -44,7 +44,11 @@ While navigating, the map tilts and follows you, zooming out as you go faster. A
 
 If you leave the route, MoveAU waits for two readings in a row off it (allowing for GPS accuracy), then finds a new route from where you are, at most once every 12 seconds. Incidents ahead are refreshed every minute.
 
-### Map tab: driving only. Trips tab: everything else
+### Place search follows the phone
+
+Every place field (Map "Where to?", Trips From and To, the Ask bar and spoken commands) ranks by the phone's position. Suburbs the app carries show at once, nearest first; the server's stations, streets and places (within 60 km first) merge in behind them. A suburb more than 250 km away, such as Wynyard, TAS for a traveller in Sydney, drops below the server's nearer results and says "about 940 km away", so Wynyard Station comes first. While the server is still answering, the list says "Looking for stations, streets and places near you…". The search runs again the first time the phone says where it is.
+
+## Map tab: driving only. Trips tab: everything else
 
 Directions on the map are for **driving**: the fastest and shortest routes, the fuel for the route (the route's kilometres, your car's consumption from Profile and the current price nearby) plus "tolls?", because tolls are not known, incidents, cameras and turn-by-turn guidance. Public transport, Park&Ride, walking and cycling moved to the **Trips** tab. A spoken "navigate to Parramatta by train" or "switch to walking" on the map opens the Trips tab with that destination.
 

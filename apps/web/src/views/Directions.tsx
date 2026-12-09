@@ -36,7 +36,7 @@ import {
   type Tracker,
 } from '../nav';
 import { onBack, tap } from '../native';
-import { instantPlaces, kindLabel, SEARCH_DEBOUNCE_MS, searchPlaces } from '../places';
+import { farWords, instantPlaces, kindLabel, SEARCH_DEBOUNCE_MS, searchPlaces } from '../places';
 import { foodToSend, opalCardToSend, type Settings } from '../settings';
 import { useSpeech } from '../voice';
 import { useCommands, type Command, type CommandResult } from '../commands';
@@ -276,8 +276,8 @@ export function Directions({
       cancelled = true;
       clearTimeout(timer);
     };
-    // The position only ranks results; a new fix does not repeat the search.
-  }, [query]);
+    // The position ranks results: the search runs again once the phone first says where it is, not on every fix after.
+  }, [query, fix !== null]);
 
   // Searching starts the phone's location if it is not already being followed, so the nearest places rank first.
   useEffect(() => {
@@ -1021,7 +1021,7 @@ export function Directions({
               <span className="cell-icon"><Icon name="pin" /></span>
               <span>
                 <span className="place-line"><strong>{place.name}</strong>{place.address ? `, ${place.address}` : ''}</span>
-                <span className="faint">{kindLabel(place.kind)}</span>
+                <span className="faint">{[kindLabel(place.kind), farWords(place, fix)].filter(Boolean).join(' · ')}</span>
               </span>
             </button>
           ))}

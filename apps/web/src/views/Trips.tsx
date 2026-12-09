@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { PLACES } from '@moveau/assistant';
 import { api, ApiRequestError, type Journey, type Place as FoundPlace, type SavingsResult, type TripBriefing } from '../api';
-import { instantPlaces, kindLabel, SEARCH_DEBOUNCE_MS, searchPlaces } from '../places';
+import { farWords, instantPlaces, kindLabel, SEARCH_DEBOUNCE_MS, searchPlaces } from '../places';
 import { Card, DemoTag, ErrorNote, Icon, Loading, Notices, ScreenTitle } from '../components';
 import { clock, duration, journeyLabel, money, priceText } from '../format';
 import { useTripFocus, useTripRequest } from '../mapFocus';
@@ -250,13 +250,13 @@ function PlaceField({ label, value, onPick, onHere }: { label: string; value: Sp
       cancelled = true;
       clearTimeout(timer);
     };
-    // The position only ranks results; a new fix does not repeat the search.
-  }, [query, typing]);
+    // The position ranks results: the search runs again once the phone first says where it is, not on every fix after.
+  }, [query, typing, fix !== null]);
 
   const lower = query.toLowerCase();
   // Every suburb, station, street and place comes from the server (suburbs answer at once, with their postcode); nothing is made up locally.
   const local: Suggestion[] = [];
-  const remote: Suggestion[] = (typing ? (found ?? []) : []).map((place) => ({ key: `found:${place.name}|${place.location.lng},${place.location.lat}`, name: place.name, address: place.address, detail: kindLabel(place.kind), location: place.location }));
+  const remote: Suggestion[] = (typing ? (found ?? []) : []).map((place) => ({ key: `found:${place.name}|${place.location.lng},${place.location.lat}`, name: place.name, address: place.address, detail: [kindLabel(place.kind), farWords(place, fix)].filter(Boolean).join(' · '), location: place.location }));
   const hereItem: Suggestion[] = !typing || 'my location'.startsWith(lower) ? [{ key: 'here', name: HERE, detail: fix ? 'Where you are now' : 'Uses your phone’s location', location: null, here: true }] : [];
   const suggestions = [...hereItem, ...local, ...remote].slice(0, 12);
 
@@ -342,7 +342,7 @@ function PlaceField({ label, value, onPick, onHere }: { label: string; value: Sp
             </button>
           ))}
           {typing && query.length < 2 ? <p className="faint dir-note">Keep typing for every suburb, station, street and place.</p> : null}
-          {typing && searching && !found ? <p className="faint dir-note">Searching…</p> : null}
+          {typing && searching ? <p className="faint dir-note">{found?.length ? 'Looking for stations, streets and places near you…' : 'Searching…'}</p> : null}
           {typing && found && !found.length && !note && !local.length ? <p className="faint dir-note">No places found. Try a suburb, station, street address or the name of a place.</p> : null}
           {note ? <p className="faint dir-note">{note}</p> : null}
         </div>
