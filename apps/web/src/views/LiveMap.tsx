@@ -16,6 +16,7 @@ import { onRefresh } from '../refresh';
 import type { Settings } from '../settings';
 import { useApi } from '../settings';
 import { MAP_MODES, modeColour, vehicleKey } from '../transitLines';
+import { addVehicleIcons, vehicleImage } from '../vehicleIcons';
 import { Directions } from './Directions';
 import { VoiceCommand } from '../VoiceCommand';
 import { AccessibleSheet, FacilitySheet, FuelSheet, IncidentSheet, Levels, MeSheet, SegmentSheet, VehicleSheet } from './Sheets';
@@ -473,7 +474,7 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved }: {
     });
     ensure('vehicles', {
       type: 'FeatureCollection',
-      features: (layers.transport ? (vehicles.data?.data ?? []).filter((vehicle) => shownModes.includes(vehicle.mode)) : []).map((vehicle, index) => ({ type: 'Feature', properties: { key: vehicleKey(vehicle, index), colour: modeColour(vehicle.mode), mode: vehicle.mode, estimated: vehicle.positionSource === 'ESTIMATED' || vehicle.state !== 'LIVE', label: vehicle.label }, geometry: { type: 'Point', coordinates: [vehicle.location.lng, vehicle.location.lat] } })),
+      features: (layers.transport ? (vehicles.data?.data ?? []).filter((vehicle) => shownModes.includes(vehicle.mode)) : []).map((vehicle, index) => ({ type: 'Feature', properties: { key: vehicleKey(vehicle, index), colour: modeColour(vehicle.mode), mode: vehicle.mode, image: vehicleImage(vehicle.mode), estimated: vehicle.positionSource === 'ESTIMATED' || vehicle.state !== 'LIVE', label: vehicle.label }, geometry: { type: 'Point', coordinates: [vehicle.location.lng, vehicle.location.lat] } })),
     });
     if (!map.getSource('me-accuracy')) {
       map.addSource('me-accuracy', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
@@ -494,10 +495,17 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved }: {
         );
       }
     }
+    // Each service is its kind's icon in its colour (train, metro, bus, ferry, light rail, coach); a faded one is estimated or out of date.
+    addVehicleIcons(map);
     if (!map.getLayer('vehicles')) {
       map.addLayer({
-        id: 'vehicles', type: 'circle', source: 'vehicles',
-        paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, 3, 15, 7], 'circle-color': ['get', 'colour'], 'circle-stroke-color': '#050508', 'circle-stroke-width': 1.5, 'circle-opacity': ['case', ['get', 'estimated'], 0.45, 1] },
+        id: 'vehicles', type: 'symbol', source: 'vehicles',
+        layout: {
+          'icon-image': ['case', ['get', 'estimated'], ['concat', ['get', 'image'], '-faded'], ['get', 'image']],
+          'icon-size': ['interpolate', ['linear'], ['zoom'], 9, 0.5, 13, 0.8, 16, 1.1],
+          'icon-allow-overlap': true,
+          'icon-ignore-placement': true,
+        },
       });
     }
     // The tapped vehicle gets a ring, so it can be told apart from the others.
@@ -839,10 +847,10 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved }: {
               <div className="legend-row"><span className="incident-pin small"><span>!</span></span> crash or hazard <span className="incident-pin small roadworks"><span>RW</span></span> roadworks</div>
               <div className="legend-row legend-modes">
                 {MAP_MODES.map((entry) => (
-                  <span key={entry.mode}><span className="vehicle-dot" style={{ background: entry.colour }} aria-hidden="true" /> {entry.label}</span>
+                  <span key={entry.mode}><span className="vehicle-dot" style={{ background: entry.colour, color: entry.mode === 'train' ? '#1a1200' : '#fff' }} aria-hidden="true"><Icon name={entry.mode} /></span> {entry.label}</span>
                 ))}
               </div>
-              <div className="legend-row"><span className="vehicle-dot" aria-hidden="true" /> live position <span className="vehicle-dot faded" aria-hidden="true" /> estimated or out of date</div>
+              <div className="legend-row"><span className="vehicle-dot" aria-hidden="true"><Icon name="train" /></span> live position <span className="vehicle-dot faded" aria-hidden="true"><Icon name="train" /></span> estimated or out of date</div>
               {legend && hasFlow
                 ? LEVELS.map((level) => (
                     <div className="legend-row" key={level}>

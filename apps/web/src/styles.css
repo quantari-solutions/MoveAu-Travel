@@ -333,6 +333,49 @@ select:focus {
   color: #fff;
   animation: ask-pulse 1.4s ease-out infinite;
 }
+/* While listening the button keeps its microphone and grows three sound bars under it, so it reads as "hearing you", not as a stop square. */
+.ask-mic,
+.fab.voice {
+  position: relative;
+}
+.mic-bars {
+  position: absolute;
+  left: 50%;
+  bottom: 4px;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 2px;
+  align-items: flex-end;
+  height: 7px;
+}
+.mic-bars i {
+  display: block;
+  width: 2.5px;
+  height: 3px;
+  border-radius: 2px;
+  background: currentColor;
+  animation: mic-bar 0.9s ease-in-out infinite;
+}
+.mic-bars i:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.mic-bars i:nth-child(3) {
+  animation-delay: 0.3s;
+}
+@keyframes mic-bar {
+  0%, 100% { height: 3px; }
+  50% { height: 7px; }
+}
+.ask-mic.listening svg,
+.fab.voice.listening svg {
+  transform: translateY(-3px);
+}
+@media (prefers-reduced-motion: reduce) {
+  .mic-bars i {
+    animation: none;
+    height: 5px;
+  }
+}
 @keyframes ask-pulse {
   0% {
     box-shadow: 0 0 0 0 color-mix(in srgb, var(--error) 55%, transparent);
@@ -946,6 +989,30 @@ label.field {
   width: 16px;
   height: 16px;
   flex: none;
+}
+/* A fold at the foot of a card: closed by default, the heading is the only thing shown. */
+.fold {
+  margin-top: 12px;
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
+}
+.fold-summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--accent-text);
+  list-style: none;
+}
+.fold-summary::-webkit-details-marker {
+  display: none;
+}
+.fold-summary::before {
+  content: '+ ';
+}
+.fold[open] .fold-summary::before {
+  content: '− ';
+}
+.fold[open] .fold-summary {
+  margin-bottom: 10px;
 }
 .bays-switch {
   margin-bottom: 10px;
@@ -2688,13 +2755,20 @@ button.row:active {
   padding: 1px 5px;
 }
 .vehicle-dot {
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex: none;
-  width: 10px;
-  height: 10px;
+  width: 18px;
+  height: 18px;
   border-radius: 50%;
   background: #f0c44c;
+  color: #1a1200;
   border: 1.5px solid #050508;
+}
+.vehicle-dot svg {
+  width: 11px;
+  height: 11px;
 }
 .vehicle-dot.faded {
   opacity: 0.45;
@@ -3241,7 +3315,7 @@ button.row:active {
 }
 
 /* ── Voice commands: the microphone and what was heard ───────────────────── */
-.fab.voice.listening { background: var(--primary); color: var(--on-primary); animation: voice-pulse 1.2s ease-in-out infinite; }
+.fab.voice.listening { background: var(--error); color: #fff; animation: voice-pulse 1.2s ease-in-out infinite; }
 .fab.voice.navigating { position: absolute; right: max(12px, env(safe-area-inset-right)); bottom: calc(176px + env(safe-area-inset-bottom)); z-index: 9; box-shadow: 0 4px 14px rgb(0 0 0 / 0.25); background: var(--card); }
 @keyframes voice-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgb(0 180 255 / 0.45); } 50% { box-shadow: 0 0 0 10px rgb(0 180 255 / 0); } }
 /* On the map the toast sits to the left of the button column; while navigating, above the bottom bar. */
@@ -3910,6 +3984,27 @@ button.row:active {
   justify-content: space-between;
   font-weight: 600;
   animation: welcome-in 0.4s ease;
+}
+/* On board a service: the kind's icon, its line and the phone's speed, until the ride ends. */
+.update-strip.onboard {
+  justify-content: space-between;
+  font-weight: 600;
+  background: rgba(23, 162, 162, 0.16);
+  animation: welcome-in 0.4s ease;
+}
+.onboard-what {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.onboard-what svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+.update-strip.onboard .clock {
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
 }
 .update-strip.welcome .clock {
   font-variant-numeric: tabular-nums;

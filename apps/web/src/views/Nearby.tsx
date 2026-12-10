@@ -11,6 +11,7 @@ import { foodProfileText, foodToSend, type Settings } from '../settings';
 import { useApi } from '../settings';
 import { FoodItem } from '../TripView';
 import { lineName, modeName } from '../transitLines';
+import { SavingsCalculator } from './Trips';
 
 /** About 15 km around the traveller, for disruptions near them. */
 const AROUND = 0.14;
@@ -157,6 +158,10 @@ export function Nearby({ settings, go }: { settings: Settings; go: (tab: string)
                 <p className="faint">From your profile: {settings.car.trim() ? `your ${settings.car.trim()}, ` : ''}a {settings.litres} L tank of {settings.fuelType} at {settings.consumption} L/100 km. Ranked by the cost of a full tank plus the fuel burnt on the detour.</p>
               </div>
             )}
+            <details className="fold">
+              <summary className="fold-summary">Is a cheaper servo worth the drive? Work it out</summary>
+              <SavingsCalculator settings={settings} />
+            </details>
           </Card>
         </div>
       ) : null}

@@ -83,7 +83,7 @@ function JourneyCard({ journey }: { journey: Journey }) {
   );
 }
 
-function SavingsCalculator({ settings }: { settings: Settings }) {
+export function SavingsCalculator({ settings }: { settings: Settings }) {
   const [form, setForm] = useState({ current: '189.9', alternative: '172.9', litres: String(settings.litres), detour: '8', consumption: String(settings.consumption), tolls: '0', tollsUnknown: false });
   const [result, setResult] = useState<SavingsResult | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -620,10 +620,10 @@ function Commute() {
   );
 }
 
+/** Fuel savings is not public transport: the calculator lives on Nearby, under the fuel prices. */
 const SECTIONS = [
   ['plan', 'Plan a trip'],
   ['commute', 'Commute costs'],
-  ['fuel', 'Fuel savings'],
 ] as const;
 
 export function Trips({ settings, live = false, theme = 'dark' }: { settings: Settings; live?: boolean; theme?: 'dark' | 'light' }) {
@@ -635,17 +635,16 @@ export function Trips({ settings, live = false, theme = 'dark' }: { settings: Se
   return (
     <div className="page">
       <ScreenTitle title="Public Transport">
-        <div className="segmented" role="tablist" aria-label="Trips">
+        {SECTIONS.filter(([id]) => !(live && id === 'commute')).length > 1 ? <div className="segmented" role="tablist" aria-label="Trips">
           {SECTIONS.filter(([id]) => !(live && id === 'commute')).map(([id, label]) => (
             <button key={id} type="button" role="tab" aria-selected={section === id} aria-pressed={section === id} onClick={() => setSection(id)}>
               {label}
             </button>
           ))}
-        </div>
+        </div> : null}
       </ScreenTitle>
       {section === 'plan' ? <PlanTrip settings={settings} theme={theme} /> : null}
       {section === 'commute' && !live ? <Commute /> : null}
-      {section === 'fuel' ? <SavingsCalculator settings={settings} /> : null}
     </div>
   );
 }

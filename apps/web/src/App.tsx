@@ -7,7 +7,9 @@ import { Intro } from './Intro';
 import { shouldPlay, type IntroGate } from './introTimeline';
 import { Icon } from './components';
 import { addCheck, setAutomaticReports, startDiagnostics } from './diagnostics';
-import { getLocation, pauseLocation, startLocation } from './location';
+import { getLocation, pauseLocation, startLocation, useLocation } from './location';
+import { useOnBoard } from './onboard';
+import { modeName } from './transitLines';
 import { startNative, tap } from './native';
 import { useApi, useSaved, useSettings } from './settings';
 import { onRefresh, refreshAll, useJustRefreshed, useRefresh } from './refresh';
@@ -160,6 +162,9 @@ export function App() {
   };
   const mode = meta.data?.data.dataMode ?? null;
   const live = mode === 'live';
+  // On board a train, metro, bus, ferry or light rail: the phone's speed and direction against the live positions.
+  const { fix } = useLocation();
+  const onBoard = useOnBoard(fix, !intro && live);
 
   return (
     <div className={`app on-${tab}`}>
@@ -195,6 +200,15 @@ export function App() {
           <span className="tag demo-pill" title="This server is showing sample data, not live data">SAMPLE</span>
         )}
       </header>
+      {onBoard ? (
+        <div className="update-strip onboard" role="status" aria-live="polite">
+          <span className="onboard-what">
+            <Icon name={onBoard.mode === 'replacement_bus' ? 'bus' : onBoard.mode} />
+            On board {modeName(onBoard.mode)}{onBoard.label ? ` ${onBoard.label}` : ''}
+          </span>
+          <span className="faint clock">{onBoard.speedKmh !== null ? `${onBoard.speedKmh} km/h` : ''}</span>
+        </div>
+      ) : null}
       {welcomeShown ? (
         <div className="update-strip welcome" role="status" aria-live="polite">
           <span>{welcome(now, settings.name)}</span>

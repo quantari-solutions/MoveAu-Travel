@@ -156,7 +156,8 @@ export function VoiceCommand({ settings, update, navigating }: { settings: Setti
           }
         }}
       >
-        <Icon name={voice.listening ? 'stop' : 'mic'} />
+        <Icon name="mic" />
+        {voice.listening ? <span className="mic-bars" aria-hidden="true"><i /><i /><i /></span> : null}
       </button>
       {voice.listening || toast || voice.error ? (
         <div className={`voice-toast glass${navigating ? ' navigating' : ''}`} role="status" aria-live="polite">

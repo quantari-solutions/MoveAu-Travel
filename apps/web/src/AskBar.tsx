@@ -335,7 +335,8 @@ export function AskBar({ settings, update, go }: { settings: Settings; update: (
               }
             }}
           >
-            <Icon name={voice.listening ? 'stop' : 'mic'} />
+            <Icon name="mic" />
+            {voice.listening ? <span className="mic-bars" aria-hidden="true"><i /><i /><i /></span> : null}
           </button>
           <button type="submit" className="ask-send" aria-label="Ask" disabled={!text.trim() && !voice.listening}>
             <Icon name="send" />
