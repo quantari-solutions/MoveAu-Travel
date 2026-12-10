@@ -218,6 +218,16 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved }: {
     const wide = matchMedia('(min-width: 900px)').matches;
     if (wide) map.addControl(new NavigationControl({ showCompass: false }), 'top-right');
     map.addControl(new AttributionControl({ compact: true, customAttribution: 'MoveAU by Quantari Solutions' }), 'bottom-left');
+    // The credits start folded to their (i) button: opened out, they covered the Key and the navigate button on a phone.
+    const foldCredits = () => {
+      const credits = map.getContainer().querySelector<HTMLDetailsElement>('details.maplibregl-ctrl-attrib');
+      if (credits) {
+        credits.open = false;
+        credits.classList.remove('maplibregl-compact-show');
+      }
+    };
+    map.once('load', foldCredits);
+    map.on('style.load', foldCredits);
     const switcher = new StyleSwitcher(map);
     styles.current = switcher;
     map.on('style.load', () => {
