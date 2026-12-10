@@ -180,6 +180,39 @@ export function placesFromStopFinder(body: unknown, limit = 10): Place[] {
   return places;
 }
 
+const stopIdCache = new Map<string, Promise<string | null>>();
+
+/**
+ * The Transport for NSW stop id of a station the traveller picked without one
+ * (from OpenStreetMap, or a remembered trip): the stop finder is asked for stops
+ * by that name, and the station within 600 m of the pick is taken. Null when
+ * none is, so the trip is planned by position instead. Answers are kept, so a
+ * station is looked up once.
+ */
+export function findStopId(tfnsw: TfnswClient, name: string, location: LngLat): Promise<string | null> {
+  const key = `${name.toLowerCase()}|${location.lng.toFixed(3)},${location.lat.toFixed(3)}`;
+  const hit = stopIdCache.get(key);
+  if (hit) return hit;
+  const pending = tfnsw
+    .get('/v1/tp/stop_finder', stopFinderParams(name, 'stop'))
+    .then((body) => {
+      const cosLat = Math.cos((location.lat * Math.PI) / 180);
+      const near = placesFromStopFinder(body, 10)
+        .filter((place) => place.kind === 'station' && place.stopId)
+        .map((place) => ({ place, metres: Math.hypot((place.location.lat - location.lat) * 111_000, (place.location.lng - location.lng) * 111_000 * cosLat) }))
+        .filter((item) => item.metres <= 600)
+        .sort((a, b) => a.metres - b.metres);
+      return near[0]?.place.stopId ?? null;
+    })
+    .catch(() => {
+      stopIdCache.delete(key);
+      return null;
+    });
+  if (stopIdCache.size >= 500) stopIdCache.delete(stopIdCache.keys().next().value!);
+  stopIdCache.set(key, pending);
+  return pending;
+}
+
 // ---------------------------------------------------------------------------
 // Trip planning
 // ---------------------------------------------------------------------------

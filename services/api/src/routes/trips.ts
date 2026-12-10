@@ -7,6 +7,7 @@ import type { FoodPlace } from '@moveau/shared-types';
 import { ApiError, envelope, latSchema, lngSchema, type AppContext } from '../http';
 import { FOOD_PLACES_GAP, OVERPASS_ATTRIBUTION, type FoodPlaces } from '../food-places';
 import { gatherLiveTrip, type LiveTripDeps } from '../live-trips';
+import { findStopId } from '../tfnsw';
 import { freshen } from './parking';
 
 export const NETWORK_GAP = 'Live public transport trips need the Transport for NSW Trip Planner, which is switched off or has no key on this server.';
@@ -218,14 +219,21 @@ export function tripRoutes(app: FastifyInstance, context: AppContext, deps: { li
       const fresh = <T extends { occupancy: Parameters<typeof freshen>[0] }>(records: T[]) => records.map((record) => ({ ...record, occupancy: freshen(record.occupancy, now) }));
       const timeKind = body.timeKind ?? 'depart';
       // Live public transport, Park&Ride and road routes, when the server has them. Sample-data mode keeps its own network.
+      // A station picked without its stop id (an OpenStreetMap result, or a remembered trip) gets it looked up, so station to station still means the stop itself.
+      const stopIdOf = async (end: { name?: string; stopId?: string }, location: LngLat): Promise<string | null> => {
+        if (end.stopId) return end.stopId;
+        if (demo || !deps.live?.tfnsw || !end.name || !/\b(station|wharf|interchange)\b/i.test(end.name)) return null;
+        return findStopId(deps.live.tfnsw, end.name, location);
+      };
+      const [fromStopId, toStopId] = deps.live && !demo ? await Promise.all([stopIdOf(body.from, from), stopIdOf(body.to, to)]) : [null, null];
       const gathered = deps.live && !demo
         ? await gatherLiveTrip(
             { ...deps.live, log: (event) => request.log.info(event) },
-            { from: { ...from, stopId: body.from.stopId ?? null }, to: { ...to, stopId: body.to.stopId ?? null }, fromName: body.from.name, toName: body.to.name, at, timeKind, parkAndRide: fresh(parkAndRide).filter((record) => !record.facility.source.synthetic) },
+            { from: { ...from, stopId: fromStopId }, to: { ...to, stopId: toStopId }, fromName: body.from.name, toName: body.to.name, at, timeKind, parkAndRide: fresh(parkAndRide).filter((record) => !record.facility.source.synthetic) },
           )
         : null;
       // Station to station: the traveller named both stops, so the answer is the services between them and nothing else.
-      const stationToStation = !!body.from.stopId && !!body.to.stopId && !demo;
+      const stationToStation = !!fromStopId && !!toStopId && !demo;
       const tripRequest: TripRequest = {
         from: { name: body.from.name ?? 'Your start', location: from },
         to: { name: body.to.name ?? 'Your destination', location: to },

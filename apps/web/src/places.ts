@@ -69,7 +69,7 @@ const sameName = (a: Place, b: Place) => a.name.trim().toLowerCase() === b.name.
  * are not the same suburb again, then the far-away suburbs: with a position
  * known, Wynyard Station (Sydney) comes before Wynyard, TAS.
  */
-export function mergePlaces(instant: Place[], fromServer: Place[], limit = 8, near: Near = null): Place[] {
+export function mergePlaces(instant: Place[], fromServer: Place[], limit = 12, near: Near = null): Place[] {
   const out = instant.filter((place) => !isFar(place, near));
   const far = instant.filter((place) => isFar(place, near));
   const have = [...instant];
@@ -95,7 +95,7 @@ export function searchPlaces(query: string, fix: Pick<Fix, 'lng' | 'lat'> | null
   if (hit) return hit;
   const instant = instantPlaces(q, near);
   const pending = api.places(q, near).then(
-    (answer) => mergePlaces(instant, answer.data, 8, near),
+    (answer) => mergePlaces(instant, answer.data, 12, near),
     (error: unknown) => {
       cache.delete(key);
       if (instant.length) return instant;

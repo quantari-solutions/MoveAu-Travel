@@ -9,7 +9,7 @@ import { parkAndRideCandidates, plannerGap, stopToStop } from '../src/live-trips
 import { checkProviders, summariseVehicles } from '../src/provider-check';
 import { mergePlaces } from '../src/routes/directions';
 import { sydneyDate, thinReadings } from '../src/routes/parking';
-import { createTfnswClient, journeysFromTrip, lngLatOf, placesFromStopFinder, shapeOf, sydneyDateTime, TfnswError, tripParams } from '../src/tfnsw';
+import { createTfnswClient, findStopId, journeysFromTrip, lngLatOf, placesFromStopFinder, shapeOf, sydneyDateTime, TfnswError, tripParams } from '../src/tfnsw';
 
 const NOW = Date.parse('2026-12-07T22:00:00.000Z'); // Tuesday 8 Dec, 9 am in Sydney
 const CASTLE_HILL = { name: 'Castle Hill', location: { lng: 151.004, lat: -33.7297 } };
@@ -107,6 +107,22 @@ describe('Transport for NSW readers', () => {
   it('asks by stop id when the traveller picked a station or stop, so the journey starts and ends at that stop', () => {
     const params = tripParams({ ...CASTLE_HILL.location, stopId: '2154392' }, { ...CHATSWOOD.location, stopId: '206710' }, NOW, 'depart');
     expect(params).toMatchObject({ depArrMacro: 'dep', type_origin: 'stop', name_origin: '2154392', type_destination: 'stop', name_destination: '206710', calcNumberOfTrips: '6' });
+  });
+
+  it('finds the stop id of a station picked without one, by name and position, and asks once', async () => {
+    const seen: string[] = [];
+    const fetchStub = (async (input: string) => {
+      seen.push(input);
+      return Response.json(STOP_FINDER);
+    }) as typeof fetch;
+    const client = createTfnswClient({ apiKey: 'test-key', now: () => NOW, dailyLimit: 100, fetch: fetchStub });
+    // Schofields Station from OpenStreetMap, 90 m from TfNSW's stop: the stop id is TfNSW's.
+    await expect(findStopId(client, 'Schofields Station', { lng: 150.8705, lat: -33.6966 })).resolves.toBe('276220');
+    await expect(findStopId(client, 'Schofields Station', { lng: 150.8705, lat: -33.6966 })).resolves.toBe('276220');
+    expect(seen).toHaveLength(1);
+    expect(new URL(seen[0]!).searchParams.get('type_sf')).toBe('stop');
+    // Too far from every stop by that name: planned by position instead.
+    await expect(findStopId(client, 'Schofields Station', { lng: 151.2, lat: -33.87 })).resolves.toBeNull();
   });
 
   it('station to station: keeps only journeys boarding at the first stop and alighting at the second, direct ones first, next three', () => {

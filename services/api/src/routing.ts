@@ -313,7 +313,9 @@ export function placesFromPhoton(response: PhotonResponse): Place[] {
     if (seen.has(key)) continue;
     seen.add(key);
     const kind = p.osm_value ?? null;
-    places.push({ name, address, location: { lng, lat }, kind: kind && SUBURB_VALUES.has(kind) ? 'suburb' : kind });
+    // OpenStreetMap names a railway station by the place alone ("Schofields"); the traveller reads "Schofields Station", as Transport for NSW writes it.
+    const station = (kind === 'station' || kind === 'halt') && p.osm_key === 'railway' && !/\b(station|wharf|interchange)\b/i.test(name);
+    places.push({ name: station ? `${name} Station` : name, address, location: { lng, lat }, kind: kind && SUBURB_VALUES.has(kind) ? 'suburb' : kind });
   }
   return places;
 }

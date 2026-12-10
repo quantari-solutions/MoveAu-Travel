@@ -155,11 +155,16 @@ describe('routing helpers', () => {
         { geometry: { type: 'Point', coordinates: [151.2153, -33.8568] }, properties: { name: 'Sydney Opera House', street: 'Bennelong Point', city: 'Sydney', state: 'New South Wales', postcode: '2000', countrycode: 'AU', osm_value: 'theatre' } },
         { geometry: { type: 'Point', coordinates: [174.7, -36.8] }, properties: { name: 'Sydney Street', countrycode: 'NZ' } },
         { geometry: { type: 'Point', coordinates: [151.0, -33.8] }, properties: { housenumber: '12', street: 'Smith Street', locality: 'Parramatta', state: 'New South Wales', countrycode: 'AU' } },
+        // OpenStreetMap names a railway station by the place alone.
+        { geometry: { type: 'Point', coordinates: [150.8737, -33.7043] }, properties: { name: 'Schofields', street: 'Railway Terrace', state: 'New South Wales', postcode: '2762', countrycode: 'AU', osm_key: 'railway', osm_value: 'station' } },
+        { geometry: { type: 'Point', coordinates: [151.2057, -33.8659] }, properties: { name: 'Wynyard Station', city: 'Sydney', state: 'New South Wales', postcode: '2000', countrycode: 'AU', osm_key: 'railway', osm_value: 'station' } },
       ],
     });
     expect(places).toEqual([
       { name: 'Sydney Opera House', address: 'Bennelong Point, Sydney NSW 2000', location: { lng: 151.2153, lat: -33.8568 }, kind: 'arts_centre' },
       { name: '12 Smith Street', address: 'Parramatta NSW', location: { lng: 151.0, lat: -33.8 }, kind: null },
+      { name: 'Schofields Station', address: 'Railway Terrace, NSW 2762', location: { lng: 150.8737, lat: -33.7043 }, kind: 'station' },
+      { name: 'Wynyard Station', address: 'Sydney NSW 2000', location: { lng: 151.2057, lat: -33.8659 }, kind: 'station' },
     ]);
   });
 });
