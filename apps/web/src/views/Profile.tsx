@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { CUISINES, CUISINE_LABELS, DIETS, DIET_LABELS, FUEL_TYPES, FUEL_TYPE_LABELS, OPAL_CARDS, OPAL_CARD_LABELS, type Cuisine, type Diet, type FuelType, type OpalCard, type PriceLevel } from '@moveau/shared-types';
 import { api, apiUrl } from '../api';
 import { Card, ErrorNote, Icon, Loading, ScreenTitle } from '../components';
@@ -359,8 +359,68 @@ function VoicePicker({ settings, update }: { settings: Settings; update: (patch:
   );
 }
 
+/** Who the traveller is and what they drive. Kept on this device; never sent anywhere. */
+function YouCard({ settings, update }: { settings: Settings; update: (patch: Partial<Settings>) => void }) {
+  return (
+    <Card title="You and your car">
+      <div className="form-grid">
+        <label className="field">
+          Your name
+          <input type="text" maxLength={40} autoComplete="given-name" placeholder="What should MoveAU call you?" value={settings.name} onChange={(event) => update({ name: event.target.value })} />
+        </label>
+        <label className="field">
+          Your car
+          <input type="text" maxLength={60} placeholder="e.g. Toyota Corolla" value={settings.car} onChange={(event) => update({ car: event.target.value })} />
+        </label>
+        <label className="field">
+          Fuel
+          <select value={settings.fuelType} onChange={(event) => update({ fuelType: event.target.value as FuelType })}>
+            {FUEL_TYPES.map((code) => (
+              <option key={code} value={code}>{FUEL_TYPE_LABELS[code]}</option>
+            ))}
+          </select>
+        </label>
+        <label className="field">
+          Tank size (litres)
+          <input type="number" inputMode="numeric" min={5} max={200} step={1} value={settings.litres} onChange={(event) => update({ litres: Math.min(200, Math.max(5, Number(event.target.value) || 50)) })} />
+        </label>
+        <label className="field">
+          Consumption (L/100 km)
+          <input type="number" inputMode="decimal" min={2} max={40} step={0.1} value={settings.consumption} onChange={(event) => update({ consumption: Math.min(40, Math.max(2, Number(event.target.value) || 8)) })} />
+        </label>
+      </div>
+      <p className="faint" style={{ marginTop: 10 }}>Nearby and the Drive tab use this: the cheapest fuel for your car, what a full tank costs, and the fuel a route burns. It stays on this phone.</p>
+    </Card>
+  );
+}
+
+const sameSettings = (a: Settings, b: Settings) => JSON.stringify(a) === JSON.stringify(b);
+
 export function Profile({ settings, update }: { settings: Settings; update: (patch: Partial<Settings>) => void }) {
   const [tab, setTab] = useState<'preferences' | 'operations'>('preferences');
+  // Edits go into a draft and take effect when the traveller saves the profile; Discard puts the saved one back.
+  const [draft, setDraft] = useState<Settings>(settings);
+  const [saved, setSaved] = useState(false);
+  const dirty = !sameSettings(draft, settings);
+  const patch = (change: Partial<Settings>) => {
+    setSaved(false);
+    setDraft((current) => ({ ...current, ...change }));
+  };
+  const save = () => {
+    tap();
+    update(draft);
+    setSaved(true);
+  };
+  const discard = () => {
+    tap();
+    setDraft(settings);
+    setSaved(false);
+  };
+  useEffect(() => {
+    if (!saved) return;
+    const timer = setTimeout(() => setSaved(false), 2_500);
+    return () => clearTimeout(timer);
+  }, [saved]);
   return (
     <div className="page">
       <ScreenTitle title="Profile">
@@ -371,12 +431,15 @@ export function Profile({ settings, update }: { settings: Settings; update: (pat
       </ScreenTitle>
       {tab === 'preferences' ? (
         <>
+          <YouCard settings={draft} update={patch} />
+          <FoodCard settings={draft} update={patch} />
+          <OpalCardCard settings={draft} update={patch} />
           <UpdatesCard />
-          <ReportCard settings={settings} update={update} />
+          <ReportCard settings={draft} update={patch} />
           <Card title="Display">
             <div className="segmented" role="group" aria-label="Theme">
               {(['dark', 'light', 'system'] as ThemeChoice[]).map((choice) => (
-                <button key={choice} type="button" aria-pressed={settings.theme === choice} onClick={() => update({ theme: choice })}>
+                <button key={choice} type="button" aria-pressed={draft.theme === choice} onClick={() => patch({ theme: choice })}>
                   {choice[0]!.toUpperCase() + choice.slice(1)}
                 </button>
               ))}
@@ -384,7 +447,7 @@ export function Profile({ settings, update }: { settings: Settings; update: (pat
             <p className="muted" style={{ margin: '12px 0 10px' }}>Map</p>
             <div className="segmented" role="group" aria-label="Map colours">
               {([['light', 'Light'], ['dark', 'Match theme']] as Array<['light' | 'dark', string]>).map(([choice, label]) => (
-                <button key={choice} type="button" aria-pressed={settings.mapStyle === choice} onClick={() => update({ mapStyle: choice })}>
+                <button key={choice} type="button" aria-pressed={draft.mapStyle === choice} onClick={() => patch({ mapStyle: choice })}>
                   {label}
                 </button>
               ))}
@@ -395,39 +458,17 @@ export function Profile({ settings, update }: { settings: Settings; update: (pat
             <p className="muted" style={{ marginBottom: 10 }}>Read answers aloud</p>
             <div className="segmented" role="group" aria-label="Read answers aloud">
               {([['voice', 'When I speak'], ['always', 'Always'], ['never', 'Never']] as Array<[SpeakChoice, string]>).map(([choice, label]) => (
-                <button key={choice} type="button" aria-pressed={settings.speakAnswers === choice} onClick={() => update({ speakAnswers: choice })}>
+                <button key={choice} type="button" aria-pressed={draft.speakAnswers === choice} onClick={() => patch({ speakAnswers: choice })}>
                   {label}
                 </button>
               ))}
             </div>
-            <VoicePicker settings={settings} update={update} />
+            <VoicePicker settings={draft} update={patch} />
             <p className="faint" style={{ marginTop: 10 }}>
               Speech uses your phone's or browser's own speech recognition. Apple, Google and some browsers, such as Chrome and Edge, may send what you say to their servers to turn it into text. Your location is used while the app is open, to show where you are and what is nearby; it is not stored.
             </p>
           </Card>
-          <NavigationCard settings={settings} update={update} />
-          <OpalCardCard settings={settings} update={update} />
-          <FoodCard settings={settings} update={update} />
-          <Card title="Your car">
-            <div className="form-grid">
-              <label className="field">
-                Fuel
-                <select value={settings.fuelType} onChange={(event) => update({ fuelType: event.target.value as FuelType })}>
-                  {FUEL_TYPES.map((code) => (
-                    <option key={code} value={code}>{FUEL_TYPE_LABELS[code]}</option>
-                  ))}
-                </select>
-              </label>
-              <label className="field">
-                Consumption (L/100 km)
-                <input type="number" min={2} max={40} step={0.1} value={settings.consumption} onChange={(event) => update({ consumption: Math.min(40, Math.max(2, Number(event.target.value) || 8)) })} />
-              </label>
-              <label className="field">
-                Usual fill (litres)
-                <input type="number" min={5} max={200} step={1} value={settings.litres} onChange={(event) => update({ litres: Math.min(200, Math.max(5, Number(event.target.value) || 50)) })} />
-              </label>
-            </div>
-          </Card>
+          <NavigationCard settings={draft} update={patch} />
           <Card title="Privacy">
             <p className="muted">Preferences, food choices and saved places stay on this device. MoveAU does not keep your location or a history of where you have been: it is sent to the MoveAU server only to find what is nearby and to plan routes. The street map comes from OpenFreeMap (OpenStreetMap data), which sees which map tiles are loaded, like any map.</p>
           </Card>
@@ -451,6 +492,19 @@ export function Profile({ settings, update }: { settings: Settings; update: (pat
           <Admin />
         </>
       )}
+      {tab === 'preferences' && (dirty || saved) ? (
+        <div className="save-bar" role="status">
+          {dirty ? (
+            <>
+              <span>Unsaved changes</span>
+              <button type="button" className="btn-outline small" onClick={discard}>Discard</button>
+              <button type="button" className="btn-primary" onClick={save}>Save profile</button>
+            </>
+          ) : (
+            <span className="accent"><Icon name="saved" /> Profile saved</span>
+          )}
+        </div>
+      ) : null}
     </div>
   );
 }

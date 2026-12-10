@@ -9,8 +9,13 @@ export type SpeakChoice = 'voice' | 'always' | 'never';
 
 export interface Settings {
   theme: ThemeChoice;
+  /** What the traveller likes to be called; shown in greetings. Kept on this device, never sent. */
+  name: string;
+  /** The traveller's car, as they describe it ("Toyota Corolla"); shown with fuel prices. Kept on this device, never sent. */
+  car: string;
   fuelType: FuelType;
   consumption: number;
+  /** The tank, in litres: what a fill costs is worked out for it. */
   litres: number;
   speakAnswers: SpeakChoice;
   /** The voice answers are read in, by its id; null picks the most natural one installed. */
@@ -34,7 +39,7 @@ export interface Settings {
 
 export const NO_FOOD_PREFERENCES: FoodPreferences = { diets: [], likes: [], avoid: [], maxPriceLevel: null };
 const DEFAULTS: Settings = {
-  theme: 'dark', fuelType: 'U91', consumption: 8, litres: 50, speakAnswers: 'voice', voice: null, food: NO_FOOD_PREFERENCES, favouriteCuisine: null, suggestFood: true, autoReports: true, navVoice: true, mapStyle: 'light',
+  theme: 'dark', name: '', car: '', fuelType: 'U91', consumption: 8, litres: 50, speakAnswers: 'voice', voice: null, food: NO_FOOD_PREFERENCES, favouriteCuisine: null, suggestFood: true, autoReports: true, navVoice: true, mapStyle: 'light',
   transitModes: ['train', 'metro', 'bus', 'ferry', 'light_rail', 'coach', 'replacement_bus'],
   opalCard: 'adult',
 };
@@ -48,6 +53,20 @@ export function opalCardToSend(settings: Pick<Settings, 'opalCard'>): { opalCard
  * The preferences to send with a trip, or null when none are set (the server then suggests without filtering).
  * Liked cuisines go in order of preference: the first choice, then the others in the order they were picked.
  */
+/** The food side of the profile in words: "Indian first, then Italian and Pizza · vegetarian · up to $$", or null when nothing is set. */
+export function foodProfileText(settings: Pick<Settings, 'food' | 'favouriteCuisine'>, labels: { cuisine: Record<string, string>; diet: Record<string, string> }): string | null {
+  const { food, favouriteCuisine } = settings;
+  const likes = food.likes.filter((item) => item !== favouriteCuisine).map((item) => labels.cuisine[item] ?? item);
+  const joined = likes.length <= 1 ? likes.join('') : `${likes.slice(0, -1).join(', ')} and ${likes[likes.length - 1]}`;
+  const parts = [
+    favouriteCuisine ? `${labels.cuisine[favouriteCuisine] ?? favouriteCuisine} first${likes.length ? `, then ${joined}` : ''}` : likes.length ? joined : null,
+    food.avoid.length ? `not ${food.avoid.map((item) => labels.cuisine[item] ?? item).join(', ')}` : null,
+    food.diets.length ? food.diets.map((item) => (labels.diet[item] ?? item).toLowerCase()).join(', ') : null,
+    food.maxPriceLevel ? `up to ${'$'.repeat(food.maxPriceLevel)}` : null,
+  ].filter(Boolean);
+  return parts.length ? parts.join(' · ') : null;
+}
+
 export function foodToSend(settings: Pick<Settings, 'food' | 'favouriteCuisine'>): FoodPreferences | null {
   const favourite = settings.favouriteCuisine && !settings.food.avoid.includes(settings.favouriteCuisine) ? settings.favouriteCuisine : null;
   const food = favourite ? { ...settings.food, likes: [favourite, ...settings.food.likes.filter((cuisine) => cuisine !== favourite)] } : settings.food;

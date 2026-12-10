@@ -48,6 +48,12 @@ If you leave the route, MoveAU waits for two readings in a row off it (allowing 
 
 Every place field (Map "Where to?", Trips From and To, the Ask bar and spoken commands) ranks by the phone's position. Suburbs the app carries show at once, nearest first; the server's stations, streets and places (within 60 km first) merge in behind them. A suburb more than 250 km away, such as Wynyard, TAS for a traveller in Sydney, drops below the server's nearer results and says "about 940 km away", so Wynyard Station comes first. While the server is still answering, the list says "Looking for stations, streets and places near you…". The search runs again the first time the phone says where it is.
 
+## Profile: saved on purpose, used by Nearby and Drive
+
+Profile opens with **You and your car**: your name, your car (as you describe it), its fuel, tank size in litres and consumption. Below are food on your trips (first choice, other cuisines, diet, budget), the Opal card, display, Ask MoveAU, navigation and reports. Edits go into a draft; a **Save profile** bar appears above the tab bar with Save and Discard, and says "Profile saved" once saved. Nothing changes until it is saved. Everything stays on the phone: the name and car are never sent anywhere; food preferences and the Opal card go only with a trip or a question.
+
+Nearby follows the saved profile and says so: the greeting uses your name, the fuel card prices a full tank of your fuel for your car ("From your profile: your Mazda CX-5, a 58 L tank of U91 at 8 L/100 km"), and the food card says "From your profile: Indian first, then Italian and Pizza · vegetarian · up to $$", or that no food preferences are saved yet. The Drive tab's fuel cost for a route uses the same car.
+
 ## Drive tab: driving only. Public Transport tab: everything else
 
 The tab bar reads **Drive**, Nearby, **Public Transport**, Saved, Profile. In the code and in these notes the first two are still the map tab (`#map`) and the Trips tab (`#trips`): only the words on the tabs changed, so saved links and the screens behind them are the same.

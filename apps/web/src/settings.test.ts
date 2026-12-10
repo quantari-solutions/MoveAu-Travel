@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { foodToSend, NO_FOOD_PREFERENCES, opalCardToSend } from './settings';
+import { foodProfileText, foodToSend, NO_FOOD_PREFERENCES, opalCardToSend } from './settings';
 
 describe('food preferences sent with a trip', () => {
   it('sends nothing when nothing is set', () => {
@@ -28,5 +28,16 @@ describe('the Opal card sent with a trip', () => {
     expect(opalCardToSend({ opalCard: 'adult' })).toEqual({});
     // A value saved by a later version that this one doesn't know.
     expect(opalCardToSend({ opalCard: 'senior' as never })).toEqual({});
+  });
+});
+
+describe('the food profile in words, for the Nearby card', () => {
+  const labels = { cuisine: { indian: 'Indian', italian: 'Italian', pizza: 'Pizza', thai: 'Thai' }, diet: { vegetarian: 'Vegetarian' } };
+  it('names the first choice, the other likes, avoids, diets and budget', () => {
+    expect(foodProfileText({ favouriteCuisine: 'indian', food: { diets: ['vegetarian'], likes: ['italian', 'pizza'], avoid: ['thai'], maxPriceLevel: 2 } }, labels)).toBe('Indian first, then Italian and Pizza · not Thai · vegetarian · up to $$');
+    expect(foodProfileText({ favouriteCuisine: null, food: { diets: [], likes: ['italian'], avoid: [], maxPriceLevel: null } }, labels)).toBe('Italian');
+  });
+  it('is null when nothing is set', () => {
+    expect(foodProfileText({ favouriteCuisine: null, food: NO_FOOD_PREFERENCES }, labels)).toBeNull();
   });
 });

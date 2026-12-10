@@ -1,12 +1,12 @@
 import { useState } from 'react';
-import type { ServiceAlert } from '@moveau/shared-types';
+import { CUISINE_LABELS, DIET_LABELS, type ServiceAlert } from '@moveau/shared-types';
 import { api } from '../api';
 import { Card, ErrorNote, Icon, Loading, Pin, ScreenTitle } from '../components';
 import { age, dayTime, distance, greeting, money } from '../format';
 import { retryLocation, useLocation } from '../location';
 import { requestDirections, showOnMap } from '../mapFocus';
 import { tap } from '../native';
-import { foodToSend, type Settings } from '../settings';
+import { foodProfileText, foodToSend, type Settings } from '../settings';
 import { useApi } from '../settings';
 import { FoodItem } from '../TripView';
 import { lineName, modeName } from '../transitLines';
@@ -38,13 +38,14 @@ export function Nearby({ settings, go }: { settings: Settings; go: (tab: string)
     600_000,
   );
   const now = Date.now();
+  const profileFood = foodProfileText(settings, { cuisine: CUISINE_LABELS, diet: DIET_LABELS });
 
   const nearbyIncidents = (incidents.data?.data ?? []).filter((incident) => !incident.ended);
   const severeAlerts = (alerts.data?.data ?? []).filter((alert) => alert.severity !== 'info').slice(0, 5);
 
   return (
     <div className="page">
-      <ScreenTitle title={greeting(now)} sub="Live parking, fuel, places to eat and disruptions around you." />
+      <ScreenTitle title={settings.name.trim() ? `${greeting(now)}, ${settings.name.trim()}` : greeting(now)} sub="Live parking, fuel, places to eat and disruptions around you." />
 
       <button type="button" className="where-to" onClick={() => { tap(); requestDirections(); }}>
         <span className="cell-icon accent"><Icon name="directions" /></span>
@@ -96,7 +97,7 @@ export function Nearby({ settings, go }: { settings: Settings; go: (tab: string)
             )}
           </Card>
 
-          <Card title={`Cheapest ${settings.fuelType} near you`}>
+          <Card title={`Cheapest ${settings.fuelType} near you`} action={<button type="button" className="group-action" onClick={() => go('profile')}>Your car</button>}>
             {fuel.error && !fuel.data ? <ErrorNote message={fuel.error} /> : null}
             {!fuel.data?.data ? (
               fuel.error ? null : <Loading what="fuel prices" />
@@ -110,13 +111,13 @@ export function Nearby({ settings, go }: { settings: Settings; go: (tab: string)
                     <div className="row-main">
                       <div className="row-title">{station.name}</div>
                       <div className="faint">
-                        {station.centsPerLitre.toFixed(1)} c/L · {station.detourKm} km detour · {settings.litres} L costs {money(station.effectiveCostCents)}
+                        {station.centsPerLitre.toFixed(1)} c/L · {station.detourKm} km detour · full {settings.litres} L tank {money(station.effectiveCostCents)}
                       </div>
                     </div>
                     <span className={`mono ${station.savingsVersusNearestCents > 0 ? 'accent' : 'faint'}`}>{station.savingsVersusNearestCents > 0 ? `save ${money(station.savingsVersusNearestCents)}` : ''}</span>
                   </button>
                 ))}
-                <p className="faint">Ranked by fill cost plus fuel burnt on the detour ({settings.consumption} L/100 km).</p>
+                <p className="faint">From your profile: {settings.car.trim() ? `your ${settings.car.trim()}, ` : ''}a {settings.litres} L tank of {settings.fuelType} at {settings.consumption} L/100 km. Ranked by the cost of a full tank plus the fuel burnt on the detour.</p>
               </div>
             )}
           </Card>
@@ -125,6 +126,7 @@ export function Nearby({ settings, go }: { settings: Settings; go: (tab: string)
 
       {fix && foodWanted ? (
         <Card title="Something to eat near you" action={<button type="button" className="group-action" onClick={() => go('profile')}>Preferences</button>}>
+          <p className="faint" style={{ marginBottom: 10 }}>{profileFood ? `From your profile: ${profileFood}.` : 'No food preferences saved yet: set a first choice, cuisines, diet and budget in Profile and this follows them.'}</p>
           {food.error && !food.data ? <ErrorNote message={food.error} /> : null}
           {!food.data?.data ? (
             food.error ? null : <Loading what="places to eat" />
