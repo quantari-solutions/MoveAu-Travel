@@ -1,12 +1,13 @@
-import { useEffect, useState } from 'react';
-import { CUISINES, CUISINE_LABELS, DIETS, DIET_LABELS, FUEL_TYPES, FUEL_TYPE_LABELS, OPAL_CARDS, OPAL_CARD_LABELS, type Cuisine, type Diet, type FuelType, type OpalCard, type PriceLevel } from '@moveau/shared-types';
+import { useEffect, useMemo, useState, type KeyboardEvent } from 'react';
+import { CUISINES, CUISINE_LABELS, DIETS, DIET_LABELS, FUEL_TYPES, FUEL_TYPE_LABELS, OPAL_CARDS, OPAL_CARD_LABELS, type Cuisine, type Diet, type FuelType, type OpalCard } from '@moveau/shared-types';
 import { api, apiUrl } from '../api';
 import { Card, ErrorNote, Icon, Loading, ScreenTitle } from '../components';
 import { age } from '../format';
 import { isNative, platform, tap } from '../native';
 import { useServerVoiceStatus, useSpeech } from '../voice';
 import { describeVoice, PHONE_VOICE_ID, SERVER_VOICE_ID } from '../voices';
-import { NO_FOOD_PREFERENCES, type Settings, type SpeakChoice, type ThemeChoice } from '../settings';
+import { NO_FOOD_PREFERENCES, priceLevelFor, type Settings, type SpeakChoice, type ThemeChoice } from '../settings';
+import { suggestCars } from '../cars';
 import { useApi } from '../settings';
 import { NavigationCard, ReportCard, UpdatesCard } from './Support';
 
@@ -225,7 +226,6 @@ function FoodCard({ settings, update }: { settings: Settings; update: (patch: Pa
     });
   };
   const byName = [...CUISINES].sort((a, b) => CUISINE_LABELS[a].localeCompare(CUISINE_LABELS[b]));
-  const budgets: Array<[PriceLevel | null, string]> = [[null, 'Any'], [1, '$'], [2, '$$'], [3, '$$$']];
   return (
     <Card title="Food on your trips">
       <div className="list">
@@ -283,21 +283,37 @@ function FoodCard({ settings, update }: { settings: Settings; update: (patch: Pa
           </div>
         </div>
         <div>
-          <p className="field-label">Budget</p>
-          <div className="segmented" role="group" aria-label="Budget">
-            {budgets.map(([level, label]) => (
-              <button key={label} type="button" aria-pressed={food.maxPriceLevel === level} onClick={() => setFood({ maxPriceLevel: level })}>
-                {label}
-              </button>
-            ))}
-          </div>
+          <label className="field money-field">
+            <span className="field-label">Budget a meal</span>
+            <span className="money-input">
+              <span className="money-sign" aria-hidden="true">$</span>
+              <input
+                type="number"
+                inputMode="decimal"
+                min={1}
+                max={999}
+                step={1}
+                placeholder="Any price"
+                aria-label="Most to spend on a meal, in dollars a person"
+                value={settings.mealBudget ?? ''}
+                onChange={(event) => {
+                  const value = Number(event.target.value);
+                  update({ mealBudget: event.target.value === '' || !Number.isFinite(value) || value <= 0 ? null : Math.min(999, Math.round(value)) });
+                }}
+              />
+            </span>
+          </label>
+          <p className="faint">
+            {settings.mealBudget ? `Places rated dearer than the ${'$'.repeat(priceLevelFor(settings.mealBudget) ?? 1)} band are left out. ` : 'Leave it empty for any price. '}
+            A place that doesn't say what it charges is still suggested.
+          </p>
         </div>
         <p className="faint">
           Kept on this device. It goes with a trip request only to pick suggestions, and MoveAU does not store it. You can also tell Ask MoveAU, for example “I'm vegetarian and I love Thai”.
         </p>
-        {favourite || food.diets.length || food.likes.length || food.avoid.length || food.maxPriceLevel !== null ? (
+        {favourite || food.diets.length || food.likes.length || food.avoid.length || food.maxPriceLevel !== null || settings.mealBudget !== null ? (
           <div>
-            <button type="button" className="btn-outline" onClick={() => update({ food: NO_FOOD_PREFERENCES, favouriteCuisine: null })}>
+            <button type="button" className="btn-outline" onClick={() => update({ food: NO_FOOD_PREFERENCES, favouriteCuisine: null, mealBudget: null })}>
               Clear food preferences
             </button>
           </div>
@@ -360,6 +376,80 @@ function VoicePicker({ settings, update }: { settings: Settings; update: (patch:
 }
 
 /** Who the traveller is and what they drive. Kept on this device; never sent anywhere. */
+/**
+ * The car, picked from the makes and models sold in Australia as the traveller types ("jae" offers every Jaecoo,
+ * "corolla" offers Toyota Corolla). Anything can still be typed in full. The list is bundled: nothing is sent.
+ */
+function CarField({ value, onChange }: { value: string; onChange: (car: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(-1);
+  const suggestions = useMemo(() => (open ? suggestCars(value, 8).filter((car) => car !== value) : []), [open, value]);
+  const pick = (car: string) => {
+    tap();
+    onChange(car);
+    setOpen(false);
+    setActive(-1);
+  };
+  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (!suggestions.length) return;
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      setActive((index) => (index + 1) % suggestions.length);
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      setActive((index) => (index <= 0 ? suggestions.length - 1 : index - 1));
+    } else if (event.key === 'Enter' && active >= 0) {
+      event.preventDefault();
+      pick(suggestions[active]!);
+    } else if (event.key === 'Escape') {
+      setOpen(false);
+    }
+  };
+  return (
+    <label className="field place-field">
+      Your car
+      <input
+        type="text"
+        maxLength={60}
+        placeholder="Type a make or model"
+        autoComplete="off"
+        autoCorrect="off"
+        spellCheck={false}
+        role="combobox"
+        aria-expanded={suggestions.length > 0}
+        aria-autocomplete="list"
+        aria-controls="car-suggestions"
+        value={value}
+        onChange={(event) => {
+          onChange(event.target.value);
+          setOpen(true);
+          setActive(-1);
+        }}
+        onFocus={() => setOpen(true)}
+        onBlur={() => setTimeout(() => setOpen(false), 150)}
+        onKeyDown={onKeyDown}
+      />
+      {suggestions.length ? (
+        <div className="place-suggest" id="car-suggestions" role="listbox" aria-label="Cars">
+          {suggestions.map((car, index) => (
+            <button
+              key={car}
+              type="button"
+              role="option"
+              aria-selected={index === active}
+              className={`dir-result${index === active ? ' active' : ''}`}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => pick(car)}
+            >
+              <div className="row-main"><div className="row-title">{car}</div></div>
+            </button>
+          ))}
+        </div>
+      ) : null}
+    </label>
+  );
+}
+
 function YouCard({ settings, update }: { settings: Settings; update: (patch: Partial<Settings>) => void }) {
   return (
     <Card title="You and your car">
@@ -368,10 +458,7 @@ function YouCard({ settings, update }: { settings: Settings; update: (patch: Par
           Your name
           <input type="text" maxLength={40} autoComplete="given-name" placeholder="What should MoveAU call you?" value={settings.name} onChange={(event) => update({ name: event.target.value })} />
         </label>
-        <label className="field">
-          Your car
-          <input type="text" maxLength={60} placeholder="e.g. Toyota Corolla" value={settings.car} onChange={(event) => update({ car: event.target.value })} />
-        </label>
+        <CarField value={settings.car} onChange={(car) => update({ car })} />
         <label className="field">
           Fuel
           <select value={settings.fuelType} onChange={(event) => update({ fuelType: event.target.value as FuelType })}>

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { OPAL_CARDS, type Cuisine, type FoodPreferences, type FuelType, type OpalCard, type TransportMode } from '@moveau/shared-types';
+import { OPAL_CARDS, type Cuisine, type FoodPreferences, type FuelType, type OpalCard, type PriceLevel, type TransportMode } from '@moveau/shared-types';
 import { setStatusBar } from './native';
 import { onRefresh, trackRefresh } from './refresh';
 
@@ -22,6 +22,8 @@ export interface Settings {
   voice: string | null;
   /** What the traveller eats and likes, for food suggestions on trips. Kept on this device. */
   food: FoodPreferences;
+  /** The most to spend on a meal, in dollars a person, or null for any price. Kept on this device; sent only as a price band. */
+  mealBudget: number | null;
   /** The cuisine picked as first choice in Profile, or null. Places serving it are suggested before the other liked cuisines. */
   favouriteCuisine: Cuisine | null;
   suggestFood: boolean;
@@ -39,7 +41,7 @@ export interface Settings {
 
 export const NO_FOOD_PREFERENCES: FoodPreferences = { diets: [], likes: [], avoid: [], maxPriceLevel: null };
 const DEFAULTS: Settings = {
-  theme: 'dark', name: '', car: '', fuelType: 'U91', consumption: 8, litres: 50, speakAnswers: 'voice', voice: null, food: NO_FOOD_PREFERENCES, favouriteCuisine: null, suggestFood: true, autoReports: true, navVoice: true, mapStyle: 'light',
+  theme: 'dark', name: '', car: '', fuelType: 'U91', consumption: 8, litres: 50, speakAnswers: 'voice', voice: null, food: NO_FOOD_PREFERENCES, mealBudget: null, favouriteCuisine: null, suggestFood: true, autoReports: true, navVoice: true, mapStyle: 'light',
   transitModes: ['train', 'metro', 'bus', 'ferry', 'light_rail', 'coach', 'replacement_bus'],
   opalCard: 'adult',
 };
@@ -54,22 +56,38 @@ export function opalCardToSend(settings: Pick<Settings, 'opalCard'>): { opalCard
  * Liked cuisines go in order of preference: the first choice, then the others in the order they were picked.
  */
 /** The food side of the profile in words: "Indian first, then Italian and Pizza · vegetarian · up to $$", or null when nothing is set. */
-export function foodProfileText(settings: Pick<Settings, 'food' | 'favouriteCuisine'>, labels: { cuisine: Record<string, string>; diet: Record<string, string> }): string | null {
+/**
+ * The price band a dollar budget falls in, as food places are rated (1 cheap to 4 very expensive): up to $20 a meal is
+ * 1, up to $40 is 2, up to $80 is 3, anything more is 4. A place that does not say its prices is not ruled out.
+ */
+export function priceLevelFor(mealBudget: number | null): PriceLevel | null {
+  if (mealBudget === null || !Number.isFinite(mealBudget) || mealBudget <= 0) return null;
+  return mealBudget <= 20 ? 1 : mealBudget <= 40 ? 2 : mealBudget <= 80 ? 3 : 4;
+}
+
+/** The dollar budget if one is set, else the band Ask MoveAU was told ("cheap eats"), as a price band. */
+function maxPriceLevelOf(settings: Pick<Settings, 'food' | 'mealBudget'>): PriceLevel | null {
+  return settings.mealBudget !== null ? priceLevelFor(settings.mealBudget) : settings.food.maxPriceLevel;
+}
+
+export function foodProfileText(settings: Pick<Settings, 'food' | 'favouriteCuisine' | 'mealBudget'>, labels: { cuisine: Record<string, string>; diet: Record<string, string> }): string | null {
   const { food, favouriteCuisine } = settings;
+  const budget = settings.mealBudget !== null && settings.mealBudget > 0 ? `up to $${Math.round(settings.mealBudget)} a meal` : food.maxPriceLevel ? `up to ${'$'.repeat(food.maxPriceLevel)}` : null;
   const likes = food.likes.filter((item) => item !== favouriteCuisine).map((item) => labels.cuisine[item] ?? item);
   const joined = likes.length <= 1 ? likes.join('') : `${likes.slice(0, -1).join(', ')} and ${likes[likes.length - 1]}`;
   const parts = [
     favouriteCuisine ? `${labels.cuisine[favouriteCuisine] ?? favouriteCuisine} first${likes.length ? `, then ${joined}` : ''}` : likes.length ? joined : null,
     food.avoid.length ? `not ${food.avoid.map((item) => labels.cuisine[item] ?? item).join(', ')}` : null,
     food.diets.length ? food.diets.map((item) => (labels.diet[item] ?? item).toLowerCase()).join(', ') : null,
-    food.maxPriceLevel ? `up to ${'$'.repeat(food.maxPriceLevel)}` : null,
+    budget,
   ].filter(Boolean);
   return parts.length ? parts.join(' · ') : null;
 }
 
-export function foodToSend(settings: Pick<Settings, 'food' | 'favouriteCuisine'>): FoodPreferences | null {
+export function foodToSend(settings: Pick<Settings, 'food' | 'favouriteCuisine' | 'mealBudget'>): FoodPreferences | null {
   const favourite = settings.favouriteCuisine && !settings.food.avoid.includes(settings.favouriteCuisine) ? settings.favouriteCuisine : null;
-  const food = favourite ? { ...settings.food, likes: [favourite, ...settings.food.likes.filter((cuisine) => cuisine !== favourite)] } : settings.food;
+  const base = { ...settings.food, maxPriceLevel: maxPriceLevelOf(settings) };
+  const food = favourite ? { ...base, likes: [favourite, ...base.likes.filter((cuisine) => cuisine !== favourite)] } : base;
   return food.diets.length || food.likes.length || food.avoid.length || food.maxPriceLevel !== null ? food : null;
 }
 const KEY = 'moveau.settings.v1';

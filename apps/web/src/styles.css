@@ -3846,3 +3846,25 @@ button.row:active {
   flex: 0 0 auto;
 }
 .ride-close svg { width: 18px; height: 18px; }
+
+/* ── Profile: a dollar amount ─────────────────────────────────────── */
+.money-field {
+  max-width: 220px;
+}
+.money-input {
+  position: relative;
+  display: block;
+}
+.money-input .money-sign {
+  position: absolute;
+  left: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-weight: 700;
+  color: var(--text-muted);
+  pointer-events: none;
+}
+.money-input input {
+  width: 100%;
+  padding-left: 30px;
+}
