@@ -242,6 +242,37 @@ describe('directions and place search endpoints', () => {
     expect(calls.length).toBe(before);
   });
 
+  it('uses Google Places for restaurants when switched on, keyed and paid for, and falls back to OpenStreetMap when Google fails', async () => {
+    const paid = await buildServer({
+      config: loadConfig({ DATA_MODE: 'live', ENABLE_GOOGLE_PLACES: 'true', ENABLE_PAID_APIS: 'true', MONTHLY_API_BUDGET_AUD: '10', GOOGLE_MAPS_API_KEY: 'test-key' }),
+      store, now: () => NOW, assistantUnderstander: null, fetch: fakeFetch, cameras: null, suburbs: null,
+    });
+    try {
+      calls.length = 0;
+      answer = (url) =>
+        url.startsWith('https://places.googleapis.com/')
+          ? Response.json({ places: [{ id: 'ChIJ9', displayName: { text: 'Honest' }, formattedAddress: 'Bella Vista NSW 2153, Australia', location: { latitude: -33.73, longitude: 150.95 }, primaryType: 'indian_restaurant', types: ['indian_restaurant', 'restaurant'] }] })
+          : new Response('{}', { status: 500 });
+      const response = await paid.inject({ method: 'GET', url: '/api/v1/food/search?q=honest&lng=150.92&lat=-33.69' });
+      expect(response.statusCode).toBe(200);
+      expect(response.json().data).toEqual([{ id: 'g:ChIJ9', name: 'Honest', address: 'Bella Vista NSW 2153', location: { lng: 150.95, lat: -33.73 }, kind: 'indian_restaurant' }]);
+      expect(response.json().meta.notices).toContain('Places to eat: Powered by Google. No ratings or prices are shown.');
+      expect(calls.some((url) => url.includes('photon') || url.includes('/api/?'))).toBe(false);
+      // Google down: OpenStreetMap answers, and the paid call is recorded as a failure.
+      calls.length = 0;
+      answer = (url) =>
+        url.startsWith('https://places.googleapis.com/')
+          ? new Response('{}', { status: 500 })
+          : Response.json({ features: [{ geometry: { type: 'Point', coordinates: [150.95, -33.73] }, properties: { name: 'Honest', locality: 'Bella Vista', state: 'New South Wales', countrycode: 'AU', osm_key: 'amenity', osm_value: 'restaurant', osm_type: 'N', osm_id: 5 } }] });
+      const fallback = await paid.inject({ method: 'GET', url: '/api/v1/food/search?q=honest%20bella&lng=150.92&lat=-33.69' });
+      expect(fallback.statusCode).toBe(200);
+      expect(fallback.json().data[0]).toMatchObject({ id: 'osm:N5', name: 'Honest' });
+      expect(fallback.json().meta.notices.join(' ')).toContain('OpenStreetMap');
+    } finally {
+      await paid.close();
+    }
+  });
+
   it('returns routes with live incidents on the way, and reuses the route for repeat requests', async () => {
     calls.length = 0;
     answer = () => Response.json({ trip: TRIP, alternates: [{ trip: TRIP }] });

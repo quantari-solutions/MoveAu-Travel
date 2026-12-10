@@ -78,6 +78,23 @@ export const SPOKEN_VOICE_DESCRIPTOR: ProviderDescriptor = {
   notes: 'Reads answers aloud in a human-sounding neural voice. Only the words of the answer are sent. Off by default; the phone\'s own voice reads instead.',
 };
 
+export const GOOGLE_PLACES_DESCRIPTOR: ProviderDescriptor = {
+  id: 'google-places', name: 'Google Places (restaurant search)', kind: 'commercial', jurisdictions: [...JURISDICTIONS], capabilities: ['places.food'],
+  credentialEnvVars: ['GOOGLE_MAPS_API_KEY'], enableFlag: 'ENABLE_GOOGLE_PLACES', paid: true,
+  docsUrl: 'https://developers.google.com/maps/documentation/places/web-service/text-search', pricingUrl: 'https://developers.google.com/maps/billing-and-pricing/pricing',
+  licence: null, attribution: 'Powered by Google', refreshSeconds: null, quota: null, verification: 'UNVERIFIED',
+  notes: 'Finds a restaurant by name anywhere in Australia (Text Search). Only the words typed and a rounded position are sent. Off by default; OpenStreetMap (Photon) answers instead.',
+};
+
+export function googlePlacesStatus(config: AppConfig): { status: ProviderStatus; reason: string } {
+  if (!config.ENABLE_GOOGLE_PLACES) return { status: 'DISABLED', reason: 'ENABLE_GOOGLE_PLACES is false. Restaurant search uses OpenStreetMap.' };
+  if (!config.GOOGLE_MAPS_API_KEY) return { status: 'MISSING_CREDENTIALS', reason: 'ENABLE_GOOGLE_PLACES is on but GOOGLE_MAPS_API_KEY is missing.' };
+  if (!config.ENABLE_PAID_APIS) return { status: 'DISABLED', reason: 'ENABLE_PAID_APIS is false.' };
+  if (config.MONTHLY_API_BUDGET_AUD <= 0) return { status: 'DISABLED', reason: 'MONTHLY_API_BUDGET_AUD is 0. A budget must be approved first.' };
+  if (config.GOOGLE_PLACES_MONTHLY_SEARCHES === 0) return { status: 'DISABLED', reason: 'GOOGLE_PLACES_MONTHLY_SEARCHES is 0.' };
+  return { status: 'CONNECTED', reason: 'Google Places is configured. Connection is confirmed on the first successful search.' };
+}
+
 export function spokenVoiceStatus(config: AppConfig): { status: ProviderStatus; reason: string } {
   if (!config.ENABLE_SPOKEN_VOICE) return { status: 'DISABLED', reason: 'ENABLE_SPOKEN_VOICE is false. The phone\'s own voice reads answers.' };
   const key = config.SPOKEN_VOICE_PROVIDER === 'google' ? config.GOOGLE_TTS_API_KEY : config.ELEVENLABS_API_KEY;
@@ -109,6 +126,7 @@ export function registryEntries(adapters: ProviderAdapter[], config: AppConfig):
     ...adapters.map((adapter) => ({ descriptor: adapter.descriptor, ...adapter.configuredStatus(config), implemented: true })),
     { descriptor: AI_ASSISTANT_DESCRIPTOR, ...aiAssistantStatus(config), implemented: true },
     { descriptor: SPOKEN_VOICE_DESCRIPTOR, ...spokenVoiceStatus(config), implemented: true },
+    { descriptor: GOOGLE_PLACES_DESCRIPTOR, ...googlePlacesStatus(config), implemented: true },
     ...PLANNED_PROVIDERS.map((descriptor) => ({ descriptor, status: 'NOT_IMPLEMENTED' as const, reason: descriptor.notes, implemented: false })),
   ];
 }

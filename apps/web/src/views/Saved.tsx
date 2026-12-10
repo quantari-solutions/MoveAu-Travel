@@ -9,6 +9,8 @@ import type { SavedItem } from '../settings';
 import { useApi } from '../settings';
 
 const EATERY_WORDS: Record<string, string> = { restaurant: 'Restaurant', cafe: 'Cafe', fast_food: 'Fast food', food_court: 'Food court', ice_cream: 'Ice cream', pub: 'Pub', bar: 'Bar' };
+/** "indian_restaurant" reads "Indian restaurant"; the OpenStreetMap kinds keep their short words. */
+const kindWords = (kind: string) => EATERY_WORDS[kind] ?? kind.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
 
 /** A favourite restaurant: directions to it from the map, or remove it. */
 function SavedRestaurant({ item, onRemove }: { item: SavedItem; onRemove: () => void }) {
@@ -99,7 +101,7 @@ function RestaurantFinder({ isSaved, toggle }: { isSaved: (id: string) => boolea
                 <span className="cell-icon"><Icon name="food" /></span>
                 <div className="cell-main">
                   <div className="cell-title">{eatery.name}</div>
-                  <div className="cell-sub">{[EATERY_WORDS[eatery.kind] ?? eatery.kind, eatery.address].filter(Boolean).join(' · ')}</div>
+                  <div className="cell-sub">{[kindWords(eatery.kind), eatery.address].filter(Boolean).join(' · ')}</div>
                 </div>
                 <button
                   type="button"
@@ -118,7 +120,10 @@ function RestaurantFinder({ isSaved, toggle }: { isSaved: (id: string) => boolea
           })}
         </ul>
       ) : null}
-      <p className="faint">Places to eat: © OpenStreetMap contributors. No ratings or prices. Only the name you type goes to the server; your favourites stay on this phone.</p>
+      <p className="faint">
+        {results?.some((eatery) => eatery.id.startsWith('g:')) ? 'Places to eat: Powered by Google. ' : 'Places to eat: © OpenStreetMap contributors. '}
+        No ratings or prices. Only the name you type goes to the server; your favourites stay on this phone.
+      </p>
     </div>
   );
 }

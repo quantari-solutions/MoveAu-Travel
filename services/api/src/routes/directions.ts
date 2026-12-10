@@ -1,13 +1,19 @@
 import type { FastifyInstance } from 'fastify';
+import { paidApiAllowed } from '@moveau/configuration';
+import { GOOGLE_PLACES_DESCRIPTOR } from '@moveau/provider-adapters';
+import { GooglePlacesError, type GooglePlaces } from '../google-places';
 import { ApiError, envelope, latSchema, lngSchema, type AppContext } from '../http';
 import { CAMERA_NOTICE, camerasAlong, mobileRoadsAlong, type Cameras } from '../cameras';
-import { boundsOf, cumulativeAlong, eateriesFromPhoton, EATERY_KINDS, incidentsAlong, placesFromPhoton, ROUTE_PREFERENCES, routeFromTrip, USER_AGENT, valhallaRequest, type Place, type PhotonResponse, type Route, type RoutePreference, type TravelMode, type ValhallaResponse } from '../routing';
+import { boundsOf, cumulativeAlong, eateriesFromPhoton, EATERY_KINDS, incidentsAlong, placesFromPhoton, type Eatery, ROUTE_PREFERENCES, routeFromTrip, USER_AGENT, valhallaRequest, type Place, type PhotonResponse, type Route, type RoutePreference, type TravelMode, type ValhallaResponse } from '../routing';
 import { networkCode, placesFromStopFinder, stopFinderParams, TfnswError, type TfnswClient } from '../tfnsw';
 import type { SuburbIndex } from '../suburbs';
 const ROUTE_NOTICE = 'Route and directions: © OpenStreetMap contributors, routed by Valhalla. Travel times do not include live traffic; incidents are live.';
 const AVOID_LIMIT = 20;
 const PLACES_NOTICE = 'Places: Transport for NSW, © OpenStreetMap contributors (Photon), and the Australian Postcodes table (matthewproctor.com).';
 const EATERIES_NOTICE = 'Places to eat: © OpenStreetMap contributors (Photon). No ratings or prices.';
+const GOOGLE_EATERIES_NOTICE = 'Places to eat: Powered by Google. No ratings or prices are shown.';
+const GOOGLE_PLACES_SKU = 'google-places-text-search-pro';
+const utcDate = (now: number) => new Date(now).toISOString().slice(0, 10);
 /** How long place search waits for the outside services before answering with what it has (suburbs answer at once). */
 const PLACES_BUDGET_MS = 2_500;
 const sleep = (ms: number) => new Promise<null>((resolve) => setTimeout(() => resolve(null), ms));
@@ -37,6 +43,8 @@ class TtlCache<T> {
 
 export interface DirectionsDeps {
   fetch: typeof fetch;
+  /** Google Places restaurant search; null when its key is not set. The gate on each request decides whether it is used. */
+  googlePlaces?: GooglePlaces | null;
   /** Transport for NSW place finder; null when no key is set. */
   tfnsw?: TfnswClient | null;
   /** Speed and red-light camera lists; null when not loaded on this server. */
@@ -111,6 +119,8 @@ export function directionsRoutes(app: FastifyInstance, context: AppContext, deps
   const routeCache = new TtlCache<Array<Omit<Route, 'incidents' | 'cameras' | 'cameraRoads'>>>(60_000, 200);
   const placeCache = new TtlCache<ReturnType<typeof placesFromPhoton>>(10 * 60_000, 500);
   const eateryCache = new TtlCache<ReturnType<typeof eateriesFromPhoton>>(10 * 60_000, 500);
+  // A day, because each Google answer costs: the same name typed again that day is free.
+  const googleCache = new TtlCache<Eatery[]>(24 * 60 * 60_000, 2000);
 
   app.get<{ Querystring: { q: string; lng?: number; lat?: number } }>(
     '/food/search',
@@ -132,6 +142,23 @@ export function directionsRoutes(app: FastifyInstance, context: AppContext, deps
       // Nearby ones rank first when the phone says where it is; the position is rounded to about 1 km before it leaves the server.
       const near = request.query.lng !== undefined && request.query.lat !== undefined ? { lng: Number(request.query.lng.toFixed(2)), lat: Number(request.query.lat.toFixed(2)) } : null;
       const key = `${q.toLowerCase()}|${near ? `${near.lng},${near.lat}` : ''}`;
+      // Google Places knows practically every restaurant; it runs only when switched on, keyed, paid for and within its monthly cap.
+      const google = deps.googlePlaces && paidApiAllowed(context.config, context.config.ENABLE_GOOGLE_PLACES).allowed ? deps.googlePlaces : null;
+      if (google) {
+        const hit = googleCache.get(key, context.now());
+        if (hit) return envelope(context, hit, [GOOGLE_EATERIES_NOTICE]);
+        try {
+          const found = await google.search(q, near);
+          await context.store.recordUsage(GOOGLE_PLACES_DESCRIPTOR.id, GOOGLE_PLACES_SKU, utcDate(context.now()), true);
+          googleCache.set(key, found, context.now());
+          return envelope(context, found, [GOOGLE_EATERIES_NOTICE]);
+        } catch (error) {
+          // Over the cap, or Google down: OpenStreetMap answers instead, and the log says why (never the words typed).
+          const failure = error instanceof GooglePlacesError ? error.code : 'Unknown';
+          if (failure !== 'MonthlyCapReached') await context.store.recordUsage(GOOGLE_PLACES_DESCRIPTOR.id, GOOGLE_PLACES_SKU, utcDate(context.now()), false);
+          request.log.warn({ event: 'restaurant-search-google-failed', failure });
+        }
+      }
       let eateries = eateryCache.get(key, context.now());
       if (!eateries) {
         // Only places to eat, over the whole of Australia: Photon takes each osm_tag as one more kind to allow.

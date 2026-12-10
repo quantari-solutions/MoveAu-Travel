@@ -169,6 +169,16 @@ export const envSchema = z.object({
    * public server is for light use: answers are cached for an hour.
    */
   ENABLE_FOOD_PLACES: bool(true),
+  /**
+   * Restaurant search by name over Google Places (Text Search), which knows
+   * practically every restaurant in Australia where OpenStreetMap knows only
+   * the mapped ones. Paid: it also needs ENABLE_PAID_APIS, a budget and
+   * GOOGLE_MAPS_API_KEY (with the Places API (New) enabled on the key).
+   * Without it, restaurant search uses OpenStreetMap.
+   */
+  ENABLE_GOOGLE_PLACES: bool(false),
+  /** Google Places searches per calendar month (UTC); 0 stops it. Google's free allowance is 5,000 Text Search Pro calls a month (read 10 December 2026). */
+  GOOGLE_PLACES_MONTHLY_SEARCHES: nonNegativeInt(4000),
   /** One or more Overpass servers, separated by commas; the next is tried when one fails. */
   OVERPASS_URL: z.string().trim().min(1).default('https://overpass-api.de/api/interpreter,https://overpass.kumi.systems/api/interpreter,https://overpass.private.coffee/api/interpreter'),
 

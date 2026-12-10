@@ -56,7 +56,7 @@ Nearby follows the saved profile and says so: the greeting uses your name, the f
 
 ### Saved: favourite restaurants
 
-The Saved tab has **Favourite restaurants** above the car parks and fuel stations. **Find a restaurant anywhere in Australia** searches OpenStreetMap by name (Photon, eateries only: restaurants, cafes, fast food, food courts, ice cream, pubs, bars) with the phone's rough position ranking nearby ones first; a star saves one. A saved restaurant shows its address, and tapping it opens Directions to it on the Drive map. Favourites stay on the phone; only the typed name goes to the server. OpenStreetMap has no offers, discounts, prices or ratings, and MoveAU shows none rather than invent them.
+The Saved tab has **Favourite restaurants** above the car parks and fuel stations. **Find a restaurant anywhere in Australia** searches by name with the phone's rough position ranking nearby ones first; a star saves one. The search runs over **Google Places** (practically every restaurant, cafe and takeaway in Australia) when the server has `ENABLE_GOOGLE_PLACES`, `GOOGLE_MAPS_API_KEY` and the paid-API guard set (see the Render notes), and over **OpenStreetMap** (Photon, eateries only) otherwise or whenever Google is off, over its monthly cap or down. OpenStreetMap only knows the restaurants volunteers have mapped, so a chain's newer branches can be missing there; Google is the complete list. A saved restaurant shows its address, and tapping it opens Directions to it on the Drive map. Favourites stay on the phone; only the typed name goes to the server. OpenStreetMap has no offers, discounts, prices or ratings, and MoveAU shows none rather than invent them.
 
 ## Drive tab: driving only. Public Transport tab: everything else
 

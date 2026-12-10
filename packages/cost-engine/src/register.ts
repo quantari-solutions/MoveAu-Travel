@@ -72,6 +72,12 @@ export const PRICING_REGISTER: PriceSchedule[] = [
     notes: 'Parking API is listed as "Automotive only, contact sales". Not available to consumer apps on self-serve.',
   },
   {
+    sku: 'google-places-text-search-pro', vendor: 'Google Maps Platform', billingUnit: 'Text Search (Pro) call', currency: 'USD', period: 'month', baseFee: '0', perUnits: 1000,
+    tiers: [{ upTo: 5_000, unitPrice: '0' }, { upTo: 100_000, unitPrice: '32' }, { upTo: null, unitPrice: '25.60' }],
+    quotationRequired: false, sourceUrl: 'https://developers.google.com/maps/billing-and-pricing/pricing', verifiedOn: '2026-12-10',
+    notes: 'Places API (New) Text Search, Pro field tier (id, name, address, location, types): 5,000 calls a month free, then US$32 per 1,000 up to 100,000, US$25.60 per 1,000 beyond. Restaurant search by name across Australia.',
+  },
+  {
     sku: 'supabase-pro', vendor: 'Supabase', billingUnit: 'project month', currency: 'USD', period: 'month', baseFee: '25', perUnits: 1,
     tiers: [{ upTo: 100_000, unitPrice: '0' }, { upTo: null, unitPrice: '0.00325' }],
     quotationRequired: false, sourceUrl: 'https://supabase.com/pricing', verifiedOn: '2026-12-07',

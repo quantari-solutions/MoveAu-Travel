@@ -14,6 +14,7 @@ import { adminRoutes } from './routes/admin';
 import { assistantRoutes } from './routes/assistant';
 import { voiceRoutes } from './routes/voice';
 import { SpokenVoice } from './spoken-voice';
+import { GooglePlaces } from './google-places';
 import { costRoutes } from './routes/costs';
 import { fuelRoutes } from './routes/fuel';
 import { journeyRoutes } from './routes/journeys';
@@ -61,6 +62,8 @@ export interface ServerOptions {
   foodPlaces?: FoodPlaces | null;
   /** The natural voice. Defaults to one built from the configuration (null without a key); tests pass their own. */
   spokenVoice?: SpokenVoice | null;
+  /** Google Places restaurant search; undefined builds one from the configuration, null leaves it out (tests). */
+  googlePlaces?: GooglePlaces | null;
 }
 
 export async function buildServer(options: ServerOptions): Promise<FastifyInstance> {
@@ -151,7 +154,13 @@ export async function buildServer(options: ServerOptions): Promise<FastifyInstan
         },
         food: options.foodPlaces ?? null,
       });
-      directionsRoutes(api, context, { fetch: upstreamFetch, tfnsw, cameras: options.cameras ?? null, suburbs: options.suburbs ?? null });
+      directionsRoutes(api, context, {
+        fetch: upstreamFetch,
+        tfnsw,
+        cameras: options.cameras ?? null,
+        suburbs: options.suburbs ?? null,
+        googlePlaces: options.googlePlaces === undefined ? createGooglePlaces(options.config, upstreamFetch, (event) => app.log.info(event)) : options.googlePlaces,
+      });
       reportRoutes(api, context, { fetch: upstreamFetch });
       appUpdateRoutes(api, context, { fetch: upstreamFetch });
       providerRoutes(api, context);
@@ -180,6 +189,12 @@ export async function buildServer(options: ServerOptions): Promise<FastifyInstan
     app.setNotFoundHandler((_request, reply) => reply.status(404).send({ error: { code: 'NOT_FOUND', message: 'Not found.' } }));
   }
   return app;
+}
+
+/** Google Places restaurant search from the configuration: null until its key is set. The gate on each request decides whether it is used. */
+export function createGooglePlaces(config: AppConfig, fetchImpl: typeof fetch, log: (event: Record<string, unknown>) => void): GooglePlaces | null {
+  if (!config.GOOGLE_MAPS_API_KEY) return null;
+  return new GooglePlaces({ apiKey: config.GOOGLE_MAPS_API_KEY, monthlySearches: config.GOOGLE_PLACES_MONTHLY_SEARCHES, fetch: fetchImpl, log });
 }
 
 /** The natural voice from the configuration: null until its key is set. The gate on each request decides whether it is used. */

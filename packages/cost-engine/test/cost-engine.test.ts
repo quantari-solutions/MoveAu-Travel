@@ -54,7 +54,7 @@ describe('pricing register', () => {
   it('records a source and verification date (or quote requirement) for every SKU', () => {
     for (const row of PRICING_REGISTER) {
       expect(row.sourceUrl.length).toBeGreaterThan(0);
-      if (!row.quotationRequired) expect(row.verifiedOn).toMatch(/^2026-12-0\d$/);
+      if (!row.quotationRequired) expect(row.verifiedOn).toMatch(/^2026-12-(0\d|1\d)$/);
     }
   });
   it('captures the FuelCheck free tier as 2,500 calls per month', () => {
