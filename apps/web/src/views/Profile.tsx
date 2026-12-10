@@ -450,6 +450,47 @@ function CarField({ value, onChange }: { value: string; onChange: (car: string) 
   );
 }
 
+/**
+ * A number the traveller can clear and retype: the box keeps whatever is typed, even nothing, and the saved value only
+ * changes once what is typed is a number. Leaving the box tidies it: empty goes back to the saved value, and anything
+ * outside the range is pulled to the nearest end.
+ */
+function NumberField({ label, value, min, max, step, fallback, onChange }: { label: string; value: number; min: number; max: number; step: number; fallback: number; onChange: (value: number) => void }) {
+  const [text, setText] = useState(String(value));
+  const [editing, setEditing] = useState(false);
+  // Discard, or a save from elsewhere, puts the stored value back while the box is not being typed in.
+  useEffect(() => {
+    if (!editing) setText(String(value));
+  }, [value, editing]);
+  const clamp = (number: number) => Math.min(max, Math.max(min, number));
+  return (
+    <label className="field">
+      {label}
+      <input
+        type="number"
+        inputMode={step < 1 ? 'decimal' : 'numeric'}
+        min={min}
+        max={max}
+        step={step}
+        value={text}
+        onFocus={() => setEditing(true)}
+        onChange={(event) => {
+          setText(event.target.value);
+          const number = Number(event.target.value);
+          if (event.target.value !== '' && Number.isFinite(number) && number >= min && number <= max) onChange(number);
+        }}
+        onBlur={() => {
+          setEditing(false);
+          const number = Number(text);
+          const settled = text === '' || !Number.isFinite(number) ? (Number.isFinite(value) ? value : fallback) : clamp(number);
+          setText(String(settled));
+          if (settled !== value) onChange(settled);
+        }}
+      />
+    </label>
+  );
+}
+
 function YouCard({ settings, update }: { settings: Settings; update: (patch: Partial<Settings>) => void }) {
   return (
     <Card title="You and your car">
@@ -467,14 +508,8 @@ function YouCard({ settings, update }: { settings: Settings; update: (patch: Par
             ))}
           </select>
         </label>
-        <label className="field">
-          Tank size (litres)
-          <input type="number" inputMode="numeric" min={5} max={200} step={1} value={settings.litres} onChange={(event) => update({ litres: Math.min(200, Math.max(5, Number(event.target.value) || 50)) })} />
-        </label>
-        <label className="field">
-          Consumption (L/100 km)
-          <input type="number" inputMode="decimal" min={2} max={40} step={0.1} value={settings.consumption} onChange={(event) => update({ consumption: Math.min(40, Math.max(2, Number(event.target.value) || 8)) })} />
-        </label>
+        <NumberField label="Tank size (litres)" value={settings.litres} min={5} max={200} step={1} fallback={50} onChange={(litres) => update({ litres })} />
+        <NumberField label="Consumption (L/100 km)" value={settings.consumption} min={2} max={40} step={0.1} fallback={8} onChange={(consumption) => update({ consumption })} />
       </div>
       <p className="faint" style={{ marginTop: 10 }}>Nearby and the Drive tab use this: the cheapest fuel for your car, what a full tank costs, and the fuel a route burns. It stays on this phone.</p>
     </Card>
