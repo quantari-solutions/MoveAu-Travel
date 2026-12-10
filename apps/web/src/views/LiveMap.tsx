@@ -20,6 +20,8 @@ import { addVehicleIcons, vehicleImage } from '../vehicleIcons';
 import { BODY, bodyRing, stepDrawn, type LngLat as Point } from '../liveVehicles';
 import { headFor, LEVEL_LABEL_LAYER, LEVEL_LABEL_SOURCE, LEVEL_STACK_LAYER, LEVEL_STACK_SOURCE, levelLabelLayer, levelLabels, levelStack, levelStackLayer, styleFont } from '../parkingLevels';
 import { vehicleKeyOf, type OnBoard } from '../onboard';
+import { applySatellite, SATELLITE_LAYER, satelliteNote } from '../satellite';
+import { CAR_LAYER, CAR_SOURCE, carColourHex, carLayer, carPieces, carScale, isDriving } from '../carBody';
 import { Directions } from './Directions';
 import { VoiceCommand } from '../VoiceCommand';
 import { AccessibleSheet, FacilitySheet, FuelSheet, IncidentSheet, Levels, MeSheet, SegmentSheet, VehicleSheet } from './Sheets';
@@ -291,7 +293,9 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
   }, [theme]);
 
   // ── The blue dot ────────────────────────────────────────────────────────
-  const dot = useRef<{ marker: Marker; element: HTMLDivElement; shown: [number, number] | null; frame: number } | null>(null);
+  const dot = useRef<{ marker: Marker; element: HTMLDivElement; shown: [number, number] | null; frame: number; heading?: number } | null>(null);
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
   /** True while the blue dot rides a live service (set by the vehicle animation). */
   const ridingRef = useRef(false);
   const placeAccuracy = useCallback((map: MapLibreMap, at: [number, number], accuracy: number) => {
@@ -339,11 +343,27 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
     cancelAnimationFrame(current.frame);
     const started = performance.now();
     const duration = metresBetween(from, to) > 500 ? 0 : 900;
+    // Driving: the dot gives way to the car, which turns to the heading and glides with the same motion.
+    const driving = isDriving(fix, ridingRef.current);
+    current.element.classList.toggle('driving', driving);
+    const carSource = map.getSource(CAR_SOURCE) as GeoJSONSource | undefined;
+    const colour = carColourHex(settingsRef.current.carColour);
+    const fromHeading = current.heading ?? fix.heading ?? 0;
+    const toHeading = fix.heading ?? fromHeading;
+    // Turn the short way round.
+    const turn = ((toHeading - fromHeading + 540) % 360) - 180;
     const step = (now: number) => {
       const t = duration === 0 ? 1 : Math.min(1, (now - started) / duration);
       const at: [number, number] = [from[0] + (to[0] - from[0]) * ease(t), from[1] + (to[1] - from[1]) * ease(t)];
       current.marker.setLngLat(at);
       current.shown = at;
+      const heading = (fromHeading + turn * ease(t) + 360) % 360;
+      current.heading = heading;
+      try {
+        carSource?.setData(driving ? carPieces({ lng: at[0], lat: at[1] }, heading, colour, carScale(map.getZoom())) : { type: 'FeatureCollection', features: [] });
+      } catch {
+        // style changing
+      }
       if (t < 1) current.frame = requestAnimationFrame(step);
       else placeAccuracy(map, to, fix.accuracy);
     };
@@ -417,6 +437,19 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
     map.easeTo({ center: [fix.lng, fix.lat], zoom: Math.max(map.getZoom(), next === 'compass' ? 16.5 : 15), bearing: next === 'compass' ? (fix.heading ?? map.getBearing()) : 0, pitch: next === 'compass' ? 50 : 0, duration: 700, essential: true });
   };
 
+  // ── Satellite: the photo under the names, when chosen and where there is one ──
+  const satellite = settings.mapStyle === 'satellite';
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || ready === 0) return;
+    try {
+      applySatellite(map, satellite);
+    } catch {
+      // the style is still changing; the next load applies it
+    }
+  }, [ready, satellite]);
+  const satelliteWords = satellite ? satelliteNote(fix ? { lng: fix.lng, lat: fix.lat } : null) : null;
+
   // ── 3D view of a car park: the map tilts and the buildings around it rise ──
   const [view3D, setView3D] = useState<ParkingItem | null>(null);
   const [flatBasemap, setFlatBasemap] = useState(false);
@@ -451,6 +484,7 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
     try {
       if (map.getLayer(CAR_PARK_3D)) map.removeLayer(CAR_PARK_3D);
       if (map.getLayer(AERIAL_LAYER)) map.removeLayer(AERIAL_LAYER);
+      void SATELLITE_LAYER; // the satellite photo is its own layer and stays
       if (map.getLayer(LEVEL_LABEL_LAYER)) map.removeLayer(LEVEL_LABEL_LAYER);
       if (map.getLayer(LEVEL_STACK_LAYER)) map.removeLayer(LEVEL_STACK_LAYER);
       if (!view3D) return;
@@ -518,6 +552,9 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
       map.addLayer({ id: 'me-accuracy', type: 'fill', source: 'me-accuracy', paint: { 'fill-color': '#2f7cf6', 'fill-opacity': 0.12, 'fill-outline-color': 'rgba(47,124,246,0.45)' } });
       if (fix) placeAccuracy(map, [fix.lng, fix.lat], fix.accuracy);
     }
+    // The traveller's car, drawn while driving (see the location effect).
+    if (!map.getSource(CAR_SOURCE)) map.addSource(CAR_SOURCE, { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+    if (!map.getLayer(CAR_LAYER)) map.addLayer(carLayer());
     const legend = flow.data?.data.legend;
     if (legend && !map.getLayer('flow-FREE_FLOW')) {
       for (const level of LEVELS) {
@@ -889,6 +926,7 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
             ))}
             {waiting ? <span className="chip glass calm" role="status">Updating live data…</span> : null}
           </div>
+          {satelliteWords ? <div className="map-note-inline glass" role="status">{satelliteWords}</div> : null}
           {onBoard ? (
             <div className="map-note-inline glass onboard-note" role="status">
               <Icon name={onBoard.mode === 'replacement_bus' ? 'bus' : onBoard.mode} />
@@ -929,6 +967,9 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
               <span className="compass-needle" style={{ transform: `rotate(${-bearing}deg)` }} aria-hidden="true">▲</span>
             </button>
           ) : null}
+          <button type="button" className={`fab glass satellite${satellite ? ' on' : ''}`} aria-label={satellite ? 'Street map' : 'Satellite'} title={satellite ? 'Street map' : 'Satellite'} aria-pressed={satellite} onClick={() => { tap(); onSettings({ mapStyle: satellite ? 'light' : 'satellite' }); }}>
+            <Icon name="layers" />
+          </button>
           <button type="button" className={`fab glass locate ${follow}`} aria-label={followLabel} title={followLabel} aria-pressed={follow !== 'off'} onClick={locate}>
             <Icon name={follow === 'compass' ? 'compass' : 'locate'} />
           </button>

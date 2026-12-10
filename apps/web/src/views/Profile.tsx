@@ -8,6 +8,7 @@ import { useServerVoiceStatus, useSpeech } from '../voice';
 import { describeVoice, PHONE_VOICE_ID, SERVER_VOICE_ID } from '../voices';
 import { NO_FOOD_PREFERENCES, priceLevelFor, type Settings, type SpeakChoice, type ThemeChoice } from '../settings';
 import { suggestCars } from '../cars';
+import { CAR_COLOURS } from '../carBody';
 import { useApi } from '../settings';
 import { NavigationCard, ReportCard, UpdatesCard } from './Support';
 
@@ -575,13 +576,20 @@ export function Profile({ settings, update }: { settings: Settings; update: (pat
             </div>
             <p className="muted" style={{ margin: '12px 0 10px' }}>Map</p>
             <div className="segmented" role="group" aria-label="Map colours">
-              {([['light', 'Light'], ['dark', 'Match theme']] as Array<['light' | 'dark', string]>).map(([choice, label]) => (
+              {([['light', 'Light'], ['dark', 'Match theme'], ['satellite', 'Satellite']] as Array<['light' | 'dark' | 'satellite', string]>).map(([choice, label]) => (
                 <button key={choice} type="button" aria-pressed={draft.mapStyle === choice} onClick={() => patch({ mapStyle: choice })}>
                   {label}
                 </button>
               ))}
             </div>
-            <p className="faint" style={{ marginTop: 10 }}>The street map stays light even in the dark theme, so streets and names are easy to read. Choose Match theme for a dark map at night.</p>
+            <p className="faint" style={{ marginTop: 10 }}>The street map stays light even in the dark theme, so streets and names are easy to read. Choose Match theme for a dark map at night. Satellite lays the aerial photo under the street and business names, as Google Maps does; the open photo covers New South Wales, and elsewhere the street map stays.</p>
+            <p className="muted" style={{ margin: '12px 0 10px' }}>Your car on the map</p>
+            <div className="swatches" role="radiogroup" aria-label="Car colour">
+              {CAR_COLOURS.map(([id, name, hex]) => (
+                <button key={id} type="button" role="radio" className="swatch" aria-checked={draft.carColour === id} aria-label={name} title={name} style={{ background: hex }} onClick={() => patch({ carColour: id })} />
+              ))}
+            </div>
+            <p className="faint" style={{ marginTop: 10 }}>While you drive, a small 3D car in this colour takes the blue dot's place and turns the way you are heading. Tilt the map to see it stand up.</p>
           </Card>
           <Card title="Ask MoveAU">
             <p className="muted" style={{ marginBottom: 10 }}>Read answers aloud</p>

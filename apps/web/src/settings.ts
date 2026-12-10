@@ -32,7 +32,9 @@ export interface Settings {
   /** Speak turn-by-turn directions while navigating. */
   navVoice: boolean;
   /** The street map's colours, separate from the app's theme: light by default, because the dark map is hard to read outdoors. */
-  mapStyle: 'light' | 'dark';
+  mapStyle: 'light' | 'dark' | 'satellite';
+  /** The colour of the car drawn on the map while driving. Kept on this device, never sent. */
+  carColour: string;
   /** Which kinds of transport the map's Transport layer shows. */
   transitModes: TransportMode[];
   /** The Opal card public transport fares are worked out for. Kept on this device; sent only with a trip. */
@@ -43,7 +45,7 @@ export interface Settings {
 
 export const NO_FOOD_PREFERENCES: FoodPreferences = { diets: [], likes: [], avoid: [], maxPriceLevel: null };
 const DEFAULTS: Settings = {
-  theme: 'dark', name: '', car: '', fuelType: 'U91', consumption: 8, litres: 50, speakAnswers: 'voice', voice: null, food: NO_FOOD_PREFERENCES, mealBudget: null, favouriteCuisine: null, suggestFood: true, autoReports: true, navVoice: true, mapStyle: 'light',
+  theme: 'dark', name: '', car: '', fuelType: 'U91', consumption: 8, litres: 50, speakAnswers: 'voice', voice: null, food: NO_FOOD_PREFERENCES, mealBudget: null, favouriteCuisine: null, suggestFood: true, autoReports: true, navVoice: true, mapStyle: 'light', carColour: 'red',
   transitModes: ['train', 'metro', 'bus', 'ferry', 'light_rail', 'coach', 'replacement_bus'],
   opalCard: 'adult',
   accessibleParking: false,
