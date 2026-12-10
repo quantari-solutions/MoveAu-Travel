@@ -93,8 +93,14 @@ export function fuelWatchWindow(date: string): { effectiveFrom: string; effectiv
   return { effectiveFrom: new Date(start).toISOString(), effectiveUntil: new Date(start + 24 * 3600_000).toISOString() };
 }
 
-/** A reported price older than this many hours is shown as STALE. */
-export function classifyFuelPrice(reportedAt: number | null, now: number, maxAgeHours = 72): DataState {
+/**
+ * A reported price older than this many hours is shown as STALE. A FuelCheck
+ * price stays in force until the station reports a change (NSW stations must
+ * report within 30 minutes), so a price a few days old is still the price at
+ * the pump; a week without any report is unusual enough to flag.
+ */
+export const FUEL_PRICE_MAX_AGE_HOURS = 7 * 24;
+export function classifyFuelPrice(reportedAt: number | null, now: number, maxAgeHours = FUEL_PRICE_MAX_AGE_HOURS): DataState {
   if (reportedAt === null) return 'UNKNOWN';
   if (reportedAt > now + 5 * 60_000) return 'UNKNOWN';
   return now - reportedAt > maxAgeHours * 3600_000 ? 'STALE' : 'REPORTED';

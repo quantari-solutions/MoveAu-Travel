@@ -81,7 +81,7 @@ export function fuelRoutes(app: FastifyInstance, context: AppContext): void {
       const ranked = rankStations(options, litres, consumption).map((station) => ({ ...station, synthetic: options.find((o) => o.stationId === station.stationId)!.synthetic }));
       return envelope(context, { fuelType, litres, consumptionLitresPer100Km: consumption, stations: ranked }, [
         'Detours are estimated as straight-line distance x 1.3, there and back. No routing engine is connected.',
-        'Stale prices (older than 72 hours) are left out.',
+        'Stale prices (no report from the station for over 7 days) are left out.',
       ]);
     },
   );

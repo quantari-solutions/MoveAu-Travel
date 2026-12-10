@@ -3776,3 +3776,9 @@ button.row:active {
 .ride-status.faint { color: var(--text-muted); font-weight: 500; }
 .ride-legs li button:disabled { opacity: 1; cursor: default; }
 .ride-me.off-route .ride-me-dot { background: var(--warning); }
+
+/* Fuel station card: every fuel, the traveller's own first */
+.fuel-table tr.mine td { font-weight: 700; }
+.fuel-table tr.mine td:first-child { color: var(--primary); }
+.fuel-table td small { font-weight: 500; font-size: 11px; }
+.fuel-table td:last-child { font-size: 12px; color: var(--text-muted); white-space: nowrap; }

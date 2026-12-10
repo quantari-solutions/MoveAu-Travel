@@ -5,6 +5,7 @@ import { age, centsPerLitre, clock, money, parkingStateText } from '../format';
 import { onRefresh, trackRefresh } from '../refresh';
 import { useApi } from '../settings';
 import { headingText, lineName, modeColour, modeName, occupancyText, speedKmh } from '../transitLines';
+import { FUEL_TYPES, type FuelType } from '@moveau/shared-types';
 import type { Fix } from '../location';
 
 function Close({ onClose }: { onClose: () => void }) {
@@ -222,8 +223,11 @@ export function FacilitySheet({ id, onClose, saved, onToggleSave, onDirections, 
   );
 }
 
-export function FuelSheet({ item, onClose, saved, onToggleSave, onDirections }: { item: FuelItem; onClose: () => void; saved: boolean; onToggleSave: () => void; onDirections?: () => void }) {
+export function FuelSheet({ item, fuelType, onClose, saved, onToggleSave, onDirections }: { item: FuelItem; fuelType?: FuelType; onClose: () => void; saved: boolean; onToggleSave: () => void; onDirections?: () => void }) {
   const now = Date.now();
+  // Every fuel the station sells, the traveller's own fuel first, then in the usual order (unleaded, premium, diesel, LPG).
+  const order = (type: FuelType) => (type === fuelType ? -1 : FUEL_TYPES.indexOf(type));
+  const prices = [...item.prices].sort((a, b) => order(a.fuelType) - order(b.fuelType));
   return (
     <div className="list">
       <div className="card-title" style={{ marginBottom: 0 }}>
@@ -235,22 +239,22 @@ export function FuelSheet({ item, onClose, saved, onToggleSave, onDirections }: 
         <Close onClose={onClose} />
       </div>
       {item.station.source.synthetic ? <div><DemoTag /></div> : null}
-      <table>
+      <table className="fuel-table">
         <thead>
-          <tr><th>Fuel</th><th>Now</th><th>Next</th><th>Status</th></tr>
+          <tr><th>Fuel</th><th>Now</th><th>Next</th><th>Reported</th></tr>
         </thead>
         <tbody>
-          {item.prices.map((price) => (
-            <tr key={price.fuelType}>
-              <td>{price.label}</td>
+          {prices.map((price) => (
+            <tr key={price.fuelType} className={price.fuelType === fuelType ? 'mine' : ''}>
+              <td>{price.label}{price.fuelType === fuelType ? <small className="faint"> your fuel</small> : null}</td>
               <td className="mono">{centsPerLitre(price.current?.centsPerLitre)}</td>
               <td className="mono">{price.upcoming ? `${centsPerLitre(price.upcoming.centsPerLitre)} from ${clock(price.upcoming.effectiveFrom)}` : '—'}</td>
-              <td>{price.current ? <StateTag state={price.current.state} /> : null}</td>
+              <td>{price.current ? <>{age(price.current.reportedAt ?? null, now)}{price.current.state !== 'REPORTED' ? <> <StateTag state={price.current.state} /></> : null}</> : null}</td>
             </tr>
           ))}
         </tbody>
       </table>
-      <p className="faint">Reported {age(item.prices[0]?.current?.reportedAt ?? null, now)} · Source: {item.station.source.providerName}</p>
+      <p className="faint">{prices.length ? `${prices.length} fuel${prices.length === 1 ? '' : 's'} as the station reported them` : 'No prices reported'} · Source: {item.station.source.providerName}</p>
       <div className="sheet-actions">
         {onDirections ? <DirectionsButton onClick={onDirections} /> : null}
         <SaveButton saved={saved} onToggle={onToggleSave} />

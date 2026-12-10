@@ -167,7 +167,8 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved }: {
 
   // Live data for the part of the map on screen. Layers that are off are not fetched.
   const parking = useApi(() => (layers.parking && area ? api.parkingNearby(area.lng, area.lat, area.radius) : Promise.resolve(null)), [layers.parking, area?.key], 30_000);
-  const fuelStations = useApi(() => (layers.fuel && area ? api.fuelStations(area.lng, area.lat, area.radius, settings.fuelType) : Promise.resolve(null)), [layers.fuel, area?.key, settings.fuelType], 300_000);
+  // Every fuel each station sells, so the station card lists them all; the pins show the fuel chosen in Profile.
+  const fuelStations = useApi(() => (layers.fuel && area ? api.fuelStations(area.lng, area.lat, area.radius) : Promise.resolve(null)), [layers.fuel, area?.key], 300_000);
   const fuel = useApi(
     () => (layers.fuel && area ? api.cheapest(area.lng, area.lat, settings.fuelType, settings.litres, settings.consumption, area.radius) : Promise.resolve(null)),
     [layers.fuel, area?.key, settings.fuelType, settings.litres, settings.consumption],
@@ -827,6 +828,7 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved }: {
           ) : selected.kind === 'fuel' ? (
             <FuelSheet
               item={selected.item}
+              fuelType={settings.fuelType}
               onClose={() => setSelected(null)}
               saved={isSaved(selected.item.station.id)}
               onToggleSave={() => savedToggle({ id: selected.item.station.id, kind: 'fuel_station', name: selected.item.station.name, location: selected.item.station.location })}

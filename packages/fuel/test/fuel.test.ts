@@ -48,7 +48,8 @@ describe('effective price windows', () => {
   it('classifies report age', () => {
     const now = Date.parse('2026-12-07T10:00:00Z');
     expect(classifyFuelPrice(now - 3600_000, now)).toBe('REPORTED');
-    expect(classifyFuelPrice(now - 100 * 3600_000, now)).toBe('STALE');
+    expect(classifyFuelPrice(now - 100 * 3600_000, now)).toBe('REPORTED'); // four days: still the price at the pump
+    expect(classifyFuelPrice(now - 200 * 3600_000, now)).toBe('STALE');
     expect(classifyFuelPrice(null, now)).toBe('UNKNOWN');
   });
 });
