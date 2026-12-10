@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AttributionControl, Map as MapLibreMap, Marker, NavigationControl, setWorkerUrl, type GeoJSONSource, type MapMouseEvent, type StyleSpecification } from 'maplibre-gl';
+import { Map as MapLibreMap, Marker, NavigationControl, setWorkerUrl, type GeoJSONSource, type MapMouseEvent, type StyleSpecification } from 'maplibre-gl';
 // MapLibre v6 finds its worker next to its own module; once bundled it must be told where Vite put it.
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import type { FeatureCollection } from 'geojson';
@@ -217,17 +217,7 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved }: {
     }
     const wide = matchMedia('(min-width: 900px)').matches;
     if (wide) map.addControl(new NavigationControl({ showCompass: false }), 'top-right');
-    map.addControl(new AttributionControl({ compact: true, customAttribution: 'MoveAU by Quantari Solutions' }), 'bottom-left');
-    // The credits start folded to their (i) button: opened out, they covered the Key and the navigate button on a phone.
-    const foldCredits = () => {
-      const credits = map.getContainer().querySelector<HTMLDetailsElement>('details.maplibregl-ctrl-attrib');
-      if (credits) {
-        credits.open = false;
-        credits.classList.remove('maplibregl-compact-show');
-      }
-    };
-    map.once('load', foldCredits);
-    map.on('style.load', foldCredits);
+    // No credits box on the map: the street map's credit (OpenFreeMap, OpenStreetMap data) is in Profile, About.
     const switcher = new StyleSwitcher(map);
     styles.current = switcher;
     map.on('style.load', () => {

@@ -600,6 +600,9 @@ export function Profile({ settings, update }: { settings: Settings; update: (pat
               <div>
                 <p><strong className="gradient-text">MoveAU</strong> by Quantari Solutions</p>
                 <p className="faint">Contact: 0413 799 594</p>
+                <p className="faint">
+                  Street map: <a href="https://openfreemap.org" target="_blank" rel="noreferrer">OpenFreeMap</a> © <a href="https://www.openmaptiles.org" target="_blank" rel="noreferrer">OpenMapTiles</a>, data from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> contributors.
+                </p>
               </div>
             </div>
             <button type="button" className="btn-outline" style={{ marginTop: 12 }} onClick={() => { tap(); dispatchEvent(new CustomEvent('moveau:intro')); }}>

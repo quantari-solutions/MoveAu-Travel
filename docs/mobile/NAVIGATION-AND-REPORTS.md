@@ -10,7 +10,7 @@ When MoveAU starts fresh it plays a 6.6-second opening in the Quantari Signature
 
 The app opens on a full-screen map.
 
-- **Basemap.** OpenFreeMap's vector tiles (OpenStreetMap data, free, no key), drawn by MapLibre. The street map is **light** even when the app uses the dark theme, because the dark map was too hard to read; Profile, Display, Map, **Match theme** gives a dark map instead. If the tiles can't be loaded within 12 seconds the map switches to MoveAU's own simple style, so it never stays blank.
+- **Basemap.** OpenFreeMap's vector tiles (OpenStreetMap data, free, no key), drawn by MapLibre. The map carries no credits box; the OpenFreeMap, OpenMapTiles and OpenStreetMap credit is in Profile, About, as the OpenStreetMap licence requires a credit the user can find. The street map is **light** even when the app uses the dark theme, because the dark map was too hard to read; Profile, Display, Map, **Match theme** gives a dark map instead. If the tiles can't be loaded within 12 seconds the map switches to MoveAU's own simple style, so it never stays blank.
 - **One search.** On the map, the top bar shows only the name, Refresh and the LIVE pill; the map's own **Where to?** search is the place to search. Ask MoveAU is in the top bar on the other screens.
 - **Your location.** MoveAU asks for precise location once, then follows the phone's GPS about once a second while the app is open. You show as a blue dot with an accuracy circle and, while moving, a cone in the direction of travel. It stops when the app goes to the background; MoveAU doesn't track you in the background.
 - **Locate button.** Tap once to centre on you and follow; again to turn the map with your heading (compass); again to stop following. Dragging the map stops following too.

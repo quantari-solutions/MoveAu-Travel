@@ -1742,19 +1742,7 @@ html.navigating .update-strip {
 .maplibregl-ctrl-attrib a {
   color: var(--accent-text) !important;
 }
-/* Opened out (a tap on the i), the credits are a small box on the left that stays clear of the navigate button. */
-.maplibregl-ctrl-bottom-left .maplibregl-ctrl-attrib.maplibregl-compact-show {
-  max-width: calc(100vw - 130px);
-  font-size: 11px;
-  line-height: 1.3;
-  z-index: 6;
-  border-radius: 10px;
-  background: var(--card) !important;
-  border: 1px solid var(--border-accent);
-}
-.maplibregl-ctrl-bottom-left {
-  z-index: 6;
-}
+
 
 /* ── Journeys ───────────────────────────────────────────────────── */
 .legs {
