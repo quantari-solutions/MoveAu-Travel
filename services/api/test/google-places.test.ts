@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { eateriesFromGoogle, GooglePlaces, GooglePlacesError, kindWords } from '../src/google-places';
+import { eateriesFromGoogle, GooglePlaces, GooglePlacesError, kindWords, placesFromGoogle } from '../src/google-places';
 
 const ANSWER = {
   places: [
@@ -42,5 +42,34 @@ describe('Google Places restaurant search', () => {
     expect(places.usage()).toEqual({ month: '2026-12', searches: 2, limit: 2 });
     await expect(places.search('again', null)).rejects.toMatchObject({ code: 'MonthlyCapReached' } satisfies Partial<GooglePlacesError>);
     expect(calls).toHaveLength(2);
+  });
+});
+
+describe('Google Places for every kind of place', () => {
+  it('keeps every Australian business, shop and landmark, the name not repeated in the address', () => {
+    const answer = {
+      places: [
+        { id: 'ChIJa', displayName: { text: 'Koala Living' }, formattedAddress: 'Koala Living, Camden Valley Way, Casula NSW 2170, Australia', location: { latitude: -33.95, longitude: 150.9 }, primaryType: 'furniture_store', types: ['furniture_store', 'store'] },
+        { id: 'ChIJb', displayName: { text: 'Koala Living Auburn' }, formattedAddress: '300 Parramatta Rd, Auburn NSW 2144, Australia', location: { latitude: -33.85, longitude: 151.03 }, primaryType: 'furniture_store', types: ['furniture_store'] },
+        { id: 'ChIJc', displayName: { text: 'Koala Living' }, formattedAddress: 'Auckland 1010, New Zealand', location: { latitude: -36.8, longitude: 174.7 }, primaryType: 'furniture_store' },
+      ],
+    };
+    expect(placesFromGoogle(answer)).toEqual([
+      { name: 'Koala Living', address: 'Camden Valley Way, Casula NSW 2170', location: { lng: 150.9, lat: -33.95 }, kind: 'furniture_store' },
+      { name: 'Koala Living Auburn', address: '300 Parramatta Rd, Auburn NSW 2144', location: { lng: 151.03, lat: -33.85 }, kind: 'furniture_store' },
+    ]);
+  });
+
+  it('asks the same Text Search question for places as for restaurants, counted against the same monthly cap', async () => {
+    const calls: string[] = [];
+    const fetchImpl = (async (url: string | URL | Request) => {
+      calls.push(String(url));
+      return Response.json(ANSWER);
+    }) as typeof fetch;
+    const google = new GooglePlaces({ apiKey: 'test-key', monthlySearches: 1, fetch: fetchImpl, now: () => Date.parse('2026-12-10T08:00:00Z') });
+    const found = await google.places('chatkazz', null);
+    expect(found.map((place) => place.name)).toEqual(['Chatkazz', 'Chatkazz Bella Vista', 'Chatkazz Grocer']);
+    await expect(google.places('chatkazz', null)).rejects.toBeInstanceOf(GooglePlacesError);
+    expect(calls).toHaveLength(1);
   });
 });

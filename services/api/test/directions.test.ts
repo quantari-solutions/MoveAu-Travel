@@ -6,7 +6,8 @@ import { MemoryStore } from '@moveau/database';
 import { buildServer } from '../src/index';
 import type { Cameras } from '../src/cameras';
 import { SuburbIndex } from '../src/suburbs';
-import { mergePlaces, nearFirst, withPostcode } from '../src/routes/directions';
+import { bestMatchFirst, matchScore, mergePlaces, nearFirst, withPostcode } from '../src/routes/directions';
+import { GooglePlaces } from '../src/google-places';
 import { decodePolyline, eateriesFromPhoton, incidentsAlong, metresBetween, nearestOnLine, placesFromPhoton, routeFromTrip, valhallaRequest, type PhotonResponse } from '../src/routing';
 
 const NOW = Date.parse('2026-12-07T22:00:00.000Z');
@@ -412,6 +413,48 @@ describe('directions and place search endpoints', () => {
     expect(anywhere.json().data.map((place: { name: string }) => place.name)).toEqual(['Wynyard', 'Wynyard Station']);
     await withKey.close();
   }, 10_000);
+
+  it('finds any business in Australia through Google Places when it is on, and puts the business named first', async () => {
+    // Transport for NSW fuzzily offers Kogarah for "koala living"; Google knows the shops; the one named for the words typed leads.
+    answer = (url) =>
+      url.includes('stop_finder')
+        ? Response.json({ locations: [{ id: '2217', name: 'Kogarah', type: 'suburb', coord: [-33.96, 151.13], matchQuality: 500 }] })
+        : url.includes('places.googleapis.com')
+          ? Response.json({ places: [
+              { id: 'g1', displayName: { text: 'Koala Living' }, formattedAddress: 'Camden Valley Way, Casula NSW 2170, Australia', location: { latitude: -33.95, longitude: 150.9 }, primaryType: 'furniture_store' },
+              { id: 'g2', displayName: { text: 'Koala Living Auburn' }, formattedAddress: '300 Parramatta Rd, Auburn NSW 2144, Australia', location: { latitude: -33.85, longitude: 151.03 }, primaryType: 'furniture_store' },
+            ] })
+          : Response.json({ features: [{ geometry: { type: 'Point', coordinates: [151.1, -33.9] }, properties: { name: 'SOL Living Cafe', locality: 'Vaucluse', state: 'New South Wales', countrycode: 'AU', osm_key: 'amenity', osm_value: 'cafe', osm_type: 'N', osm_id: 5 } }] });
+    const google = new GooglePlaces({ apiKey: 'test-key', monthlySearches: 100, fetch: fakeFetch, now: () => NOW });
+    const withGoogle = await buildServer({ config: loadConfig({ DATA_MODE: 'live', TFNSW_API_KEY: 'test-key', ENABLE_PAID_APIS: 'true', MONTHLY_API_BUDGET_AUD: '20', ENABLE_GOOGLE_PLACES: 'true', GOOGLE_MAPS_API_KEY: 'test-key' }), store, now: () => NOW, assistantUnderstander: null, fetch: fakeFetch, suburbs: new SuburbIndex([]), googlePlaces: google });
+    const response = await withGoogle.inject({ method: 'GET', url: '/api/v1/places/search?q=koala%20living&lng=151.0&lat=-33.815' });
+    expect(response.json().data.map((place: { name: string; kind: string }) => `${place.name} (${place.kind})`)).toEqual(['Koala Living Auburn (furniture_store)', 'Koala Living (furniture_store)', 'Kogarah (suburb)', 'SOL Living Cafe (cafe)']);
+    expect(response.json().meta.notices[0]).toContain('Powered by Google');
+    // Two letters never reach Google: the allowance is for names.
+    calls.length = 0;
+    await withGoogle.inject({ method: 'GET', url: '/api/v1/places/search?q=ko' });
+    expect(calls.some((url) => url.includes('places.googleapis.com'))).toBe(false);
+    await withGoogle.close();
+  });
+
+  it('scores a place by how well its name answers what was typed', () => {
+    const place = (name: string) => ({ name, address: '', location: { lng: 151, lat: -33.9 }, kind: null });
+    expect(matchScore(place('Koala Living'), 'koala living')).toBe(3);
+    expect(matchScore(place('Koala Living Auburn'), 'Koala living')).toBe(2);
+    expect(matchScore(place('SOL Living Cafe'), 'koala living')).toBe(0);
+    expect(matchScore(place('Living Koala Gallery'), 'koala liv')).toBe(1);
+    expect(matchScore({ name: 'Koala Living', address: 'Hollinsworth Rd, Marsden Park NSW 2765' }, 'koala living marsden park')).toBe(1);
+    expect(matchScore({ name: 'Koala Living', address: 'Camden Valley Way, Casula NSW 2170' }, 'koala living marsden park')).toBe(0);
+    expect(matchScore(place('Kogarah'), 'koala living')).toBe(0);
+    expect(bestMatchFirst([place('Kogarah'), place('Koala Living')], 'koala living').map((p) => p.name)).toEqual(['Koala Living', 'Kogarah']);
+    // Within the matched band the order stays: the nearer Wynyard Station before the exact-named Wynyard, TAS.
+    expect(bestMatchFirst([place('Wynyard Station'), place('Wynyard')], 'wynyard').map((p) => p.name)).toEqual(['Wynyard Station', 'Wynyard']);
+    // With a position, the matches come nearest first: from Parramatta the Auburn store before Casula, whatever order Google gave.
+    const casula = { ...place('Koala Living'), address: 'Casula NSW 2170', location: { lng: 150.9, lat: -33.95 } };
+    const auburn = { ...place('Koala Living Auburn'), address: 'Auburn NSW 2144', location: { lng: 151.03, lat: -33.85 } };
+    expect(bestMatchFirst([casula, auburn, place('Kogarah')], 'koala living', { lng: 151.0, lat: -33.815 }).map((p) => p.name)).toEqual(['Koala Living Auburn', 'Koala Living', 'Kogarah']);
+    expect(bestMatchFirst([place('Kogarah'), place('Hurstville')], 'ko').map((p) => p.name)).toEqual(['Kogarah', 'Hurstville']);
+  });
 
   it('puts places within reach of the traveller first', () => {
     const tas = { name: 'Wynyard', address: 'TAS 7325', location: { lng: 145.73, lat: -40.99 }, kind: 'suburb' };

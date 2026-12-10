@@ -10,6 +10,9 @@ import type { SuburbIndex } from '../suburbs';
 const ROUTE_NOTICE = 'Route and directions: © OpenStreetMap contributors, routed by Valhalla. Travel times do not include live traffic; incidents are live.';
 const AVOID_LIMIT = 20;
 const PLACES_NOTICE = 'Places: Transport for NSW, © OpenStreetMap contributors (Photon), and the Australian Postcodes table (matthewproctor.com).';
+const GOOGLE_PLACES_NOTICE = 'Places: Powered by Google, Transport for NSW, © OpenStreetMap contributors (Photon), and the Australian Postcodes table (matthewproctor.com).';
+/** Google is asked once the words are long enough to name a business; two letters would spend the allowance on nothing. */
+const GOOGLE_MIN_CHARS = 3;
 const EATERIES_NOTICE = 'Places to eat: © OpenStreetMap contributors (Photon). No ratings or prices.';
 const GOOGLE_EATERIES_NOTICE = 'Places to eat: Powered by Google. No ratings or prices are shown.';
 const GOOGLE_PLACES_SKU = 'google-places-text-search-pro';
@@ -89,6 +92,42 @@ export function mergePlaces(first: Place[], second: Place[], limit = 10): Place[
  * Wynyard Station before Wynyard in Tasmania), each group in its source order:
  * exact matches and better-known places keep their place within a group.
  */
+/** Letters and digits only, lower case, so "Koala Living" and "koala-living" match. */
+const plainText = (text: string) => text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+
+/**
+ * How well a place answers what was typed: 3 the whole name, 2 the name
+ * begins with it, 1 every typed word starts a word of the name or address
+ * ("koala living marsden park" finds the Marsden Park store), 0 otherwise. A
+ * business named for the words typed therefore outranks a suburb or street
+ * that only sounds like them (Kogarah), whichever source found it.
+ */
+export function matchScore(place: Pick<Place, 'name' | 'address'>, q: string): number {
+  const typed = plainText(q);
+  const name = plainText(place.name);
+  if (!typed || !name) return 0;
+  if (name === typed) return 3;
+  if (name.startsWith(typed)) return 2;
+  const words = typed.split(' ');
+  const own = `${name} ${plainText(place.address ?? '')}`.split(' ');
+  if (words.every((word) => own.some((part) => part.startsWith(word)))) return 1;
+  return 0;
+}
+
+/**
+ * The places that answer what was typed first, nearest the traveller first
+ * when a position is known (the Auburn store before the Casula one from
+ * Parramatta), otherwise in the order they came; then the rest in their order.
+ */
+export function bestMatchFirst(places: Place[], q: string, near: { lng: number; lat: number } | null = null): Place[] {
+  const cosLat = near ? Math.cos((near.lat * Math.PI) / 180) : 1;
+  const km = (place: Place) => (near ? Math.hypot((place.location.lat - near.lat) * 111, (place.location.lng - near.lng) * 111 * cosLat) : 0);
+  return places
+    .map((place, index) => ({ place, index, matched: matchScore(place, q) > 0, km: km(place) }))
+    .sort((a, b) => Number(b.matched) - Number(a.matched) || (a.matched && near ? a.km - b.km : 0) || a.index - b.index)
+    .map(({ place }) => place);
+}
+
 export function nearFirst(places: Place[], near: { lng: number; lat: number } | null, reachKm = 60): Place[] {
   if (!near) return places;
   const cosLat = Math.cos((near.lat * Math.PI) / 180);
@@ -285,17 +324,22 @@ export function directionsRoutes(app: FastifyInstance, context: AppContext, deps
         });
         const logFailure = (source: string, error: Error) => {
           // The search words are never logged.
-          request.log.warn({ event: 'place-search-source-failed', source, failure: error instanceof TfnswError ? error.failure : (error as ApiError).code, status: error instanceof TfnswError ? error.status : null, code: error instanceof TfnswError ? error.cause_code : ((error as { networkCode?: string | null }).networkCode ?? null) });
+          request.log.warn({ event: 'place-search-source-failed', source, failure: error instanceof TfnswError ? error.failure : error instanceof GooglePlacesError ? error.code : (error as ApiError).code, status: error instanceof TfnswError ? error.status : null, code: error instanceof TfnswError ? error.cause_code : ((error as { networkCode?: string | null }).networkCode ?? null) });
         };
+        // Google Places knows practically every business in Australia; it runs only when switched on, keyed, paid for and within its monthly cap.
+        const google = deps.googlePlaces && q.length >= GOOGLE_MIN_CHARS && paidApiAllowed(context.config, context.config.ENABLE_GOOGLE_PLACES).allowed ? deps.googlePlaces : null;
+        // Google is a source only when it is asked, so "every source failed" still means what it says without it.
         const sources = [
           { source: 'tfnsw-stop-finder', promise: fromTfnsw },
           { source: 'photon', promise: fromPhoton },
+          ...(google ? [{ source: 'google-places', promise: google.places(q, near) }] : []),
         ];
         const outcomes = sources.map(({ source, promise }) => promise.then((value) => ({ value, error: null as Error | null }), (error: Error) => (logFailure(source, error), { value: null, error })));
         const combine = (results: Array<{ value: Place[] | null; error: Error | null } | null>) => {
-          // At most 7 from TfNSW, which can be all stations and stops, so streets and places from OpenStreetMap still fit.
-          const [tfnswResult, photonResult] = results;
-          return mergePlaces((tfnswResult?.value ?? []).map((place) => withPostcode(place, deps.suburbs)), photonResult?.value ?? [], 12);
+          // At most 7 from TfNSW, which can be all stations and stops, so streets and places from OpenStreetMap still fit;
+          // Google's businesses come in behind them and the name ranking below brings the one typed to the top.
+          const [tfnswResult, photonResult, googleResult] = results;
+          return mergePlaces(mergePlaces((tfnswResult?.value ?? []).map((place) => withPostcode(place, deps.suburbs)), photonResult?.value ?? [], 12), googleResult?.value ?? [], 16);
         };
         // Both answers, however late, fill the cache for the next request.
         const settled = Promise.all(outcomes).then((results) => {
@@ -315,7 +359,9 @@ export function directionsRoutes(app: FastifyInstance, context: AppContext, deps
           places = final;
         } else places = combine(arrived);
       }
-      return envelope(context, nearFirst(mergePlaces(suburbs, places, 12), near), [PLACES_NOTICE]);
+      const googleOn = Boolean(deps.googlePlaces && paidApiAllowed(context.config, context.config.ENABLE_GOOGLE_PLACES).allowed);
+      // The suburbs' own order (nearest first) is kept; a business named for the words typed comes before a suburb that only sounds like them.
+      return envelope(context, bestMatchFirst(nearFirst(mergePlaces(suburbs, places, 16), near), q, near).slice(0, 12), [googleOn ? GOOGLE_PLACES_NOTICE : PLACES_NOTICE]);
     },
   );
 }

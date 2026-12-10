@@ -69,16 +69,39 @@ const sameName = (a: Place, b: Place) => a.name.trim().toLowerCase() === b.name.
  * are not the same suburb again, then the far-away suburbs: with a position
  * known, Wynyard Station (Sydney) comes before Wynyard, TAS.
  */
-export function mergePlaces(instant: Place[], fromServer: Place[], limit = 12, near: Near = null): Place[] {
+export function mergePlaces(instant: Place[], fromServer: Place[], limit = 12, near: Near = null, query = ''): Place[] {
   const out = instant.filter((place) => !isFar(place, near));
   const far = instant.filter((place) => isFar(place, near));
   const have = [...instant];
   for (const place of fromServer) {
-    if (have.some((known) => sameName(known, place) && (place.kind === 'suburb' || known.kind === place.kind || sameSpot(known, place)))) continue;
+    // The same suburb again is dropped; two branches of one business share a name but not a spot, and both stay.
+    if (have.some((known) => sameName(known, place) && (place.kind === 'suburb' || sameSpot(known, place)))) continue;
     out.push(place);
     have.push(place);
   }
-  return [...out, ...far].slice(0, limit);
+  return bestMatchFirst([...out, ...far], query, near).slice(0, limit);
+}
+
+const plainText = (text: string) => text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+
+/** 3 the whole name, 2 the name begins with what was typed, 1 every typed word starts a word of the name or address, 0 otherwise. */
+export function matchScore(place: Pick<Place, 'name' | 'address'>, query: string): number {
+  const typed = plainText(query);
+  const name = plainText(place.name);
+  if (!typed || !name) return 0;
+  if (name === typed) return 3;
+  if (name.startsWith(typed)) return 2;
+  const own = `${name} ${plainText(place.address ?? '')}`.split(' ');
+  return typed.split(' ').every((word) => own.some((part) => part.startsWith(word))) ? 1 : 0;
+}
+
+/** The places named for the words typed first, nearest first when the position is known; then the rest in their order. */
+export function bestMatchFirst(places: Place[], query: string, near: Near = null): Place[] {
+  if (!query.trim()) return places;
+  return places
+    .map((place, index) => ({ place, index, matched: matchScore(place, query) > 0, metres: metresTo(place, near) ?? 0 }))
+    .sort((a, b) => Number(b.matched) - Number(a.matched) || (a.matched && near ? a.metres - b.metres : 0) || a.index - b.index)
+    .map(({ place }) => place);
 }
 
 /**
@@ -95,7 +118,7 @@ export function searchPlaces(query: string, fix: Pick<Fix, 'lng' | 'lat'> | null
   if (hit) return hit;
   const instant = instantPlaces(q, near);
   const pending = api.places(q, near).then(
-    (answer) => mergePlaces(instant, answer.data, 12, near),
+    (answer) => mergePlaces(instant, answer.data, 12, near, q),
     (error: unknown) => {
       cache.delete(key);
       if (instant.length) return instant;

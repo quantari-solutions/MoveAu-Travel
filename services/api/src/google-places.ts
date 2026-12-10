@@ -1,7 +1,7 @@
 /**
- * Restaurant search over Google Places (the "New" Places API, Text Search):
- * it knows practically every restaurant in Australia, where OpenStreetMap
- * knows only the ones volunteers have mapped. It is a paid service, so it runs
+ * Place search over Google Places (the "New" Places API, Text Search): it
+ * knows practically every business, shop and landmark in Australia, where
+ * OpenStreetMap knows only the ones volunteers have mapped. It is a paid service, so it runs
  * only when its key, ENABLE_GOOGLE_PLACES, ENABLE_PAID_APIS and a budget are
  * set, and a monthly cap on searches bounds the spend. Only the words typed
  * and a rounded position go to Google, never who asked.
@@ -10,7 +10,7 @@
  * 5,000 calls a month free, then USD 32 per 1,000. The field mask below asks
  * only for what the Pro tier includes.
  */
-import type { Eatery } from './routing';
+import type { Eatery, Place } from './routing';
 
 /** Google place types a traveller calls a restaurant. */
 const EATERY_TYPES = new Set([
@@ -71,6 +71,21 @@ export function eateriesFromGoogle(response: GooglePlacesResponse): Eatery[] {
   return eateries;
 }
 
+/** Google's answer as the app's places: every kind of business or landmark, Australian ones only, Google's id kept so the app can tell it from an OpenStreetMap place. */
+export function placesFromGoogle(response: GooglePlacesResponse): Place[] {
+  const places: Place[] = [];
+  for (const place of response.places ?? []) {
+    const name = place.displayName?.text?.trim();
+    if (!name || !place.location) continue;
+    const full = place.formattedAddress ?? '';
+    if (full && !/Australia$/i.test(full) && !/\b(NSW|VIC|QLD|WA|SA|TAS|ACT|NT)\b/.test(full)) continue;
+    // "Koala Living, Camden Valley Way, Casula NSW 2170": the name is not repeated in the address.
+    const address = full.replace(/,?\s*Australia$/i, '').replace(new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')},\\s*`, 'i'), '').trim();
+    places.push({ name, address, location: { lng: place.location.longitude, lat: place.location.latitude }, kind: place.primaryType ?? (place.types?.[0] ?? null) });
+  }
+  return places;
+}
+
 export class GooglePlaces {
   private month = '';
   private searchesThisMonth = 0;
@@ -93,6 +108,15 @@ export class GooglePlaces {
 
   /** Places to eat matching the words typed, anywhere in Australia, nearest the rounded position first when one is given. */
   async search(q: string, near: { lng: number; lat: number } | null): Promise<Eatery[]> {
+    return eateriesFromGoogle(await this.textSearch(q, near));
+  }
+
+  /** Any business, shop or landmark matching the words typed: the same question, every kind of place kept. */
+  async places(q: string, near: { lng: number; lat: number } | null): Promise<Place[]> {
+    return placesFromGoogle(await this.textSearch(q, near));
+  }
+
+  private async textSearch(q: string, near: { lng: number; lat: number } | null): Promise<GooglePlacesResponse> {
     this.rollMonth();
     if (this.searchesThisMonth >= this.options.monthlySearches) {
       throw new GooglePlacesError(503, 'MonthlyCapReached', 'This month’s allowance for restaurant search is used up.');
@@ -123,9 +147,9 @@ export class GooglePlaces {
       this.options.log?.({ event: 'google-places', ok: false, code: 'HttpError', status: response.status, ms: (this.options.now ?? Date.now)() - started });
       throw new GooglePlacesError(502, 'HttpError', `Google Places could not answer (HTTP ${response.status}).`);
     }
-    const eateries = eateriesFromGoogle((await response.json()) as GooglePlacesResponse);
+    const answer = (await response.json()) as GooglePlacesResponse;
     // Counts only: the words typed are never logged.
-    this.options.log?.({ event: 'google-places', ok: true, results: eateries.length, ms: (this.options.now ?? Date.now)() - started });
-    return eateries;
+    this.options.log?.({ event: 'google-places', ok: true, results: answer.places?.length ?? 0, ms: (this.options.now ?? Date.now)() - started });
+    return answer;
   }
 }
