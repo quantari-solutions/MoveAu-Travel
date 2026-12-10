@@ -60,7 +60,7 @@ function OptionView({ option, onMap, onTrips }: { option: AssistantOption; onMap
         </button>
       ) : option.kind === 'journey' && option.best ? (
         <button type="button" className="btn-primary" onClick={onTrips}>
-          Compare in Trips
+          Compare in Public Transport
         </button>
       ) : null}
     </div>
@@ -443,7 +443,7 @@ export function AskBar({ settings, update, go }: { settings: Settings; update: (
                 <>
                   <TripView briefing={data.trip} compact />
                   <button type="button" className="btn-primary block" onClick={onTrips}>
-                    Open in Trips
+                    Open in Public Transport
                   </button>
                 </>
               ) : (

@@ -72,7 +72,7 @@ export function Nearby({ settings, go }: { settings: Settings; go: (tab: string)
 
       {fix ? (
         <div className="grid-2">
-          <Card title="Parking near you" action={<button type="button" className="group-action" onClick={() => go('map')}>Map</button>}>
+          <Card title="Parking near you" action={<button type="button" className="group-action" onClick={() => go('map')}>Drive</button>}>
             {parking.error && !parking.data ? <ErrorNote message={parking.error} /> : null}
             {!parking.data?.data ? (
               parking.error ? null : <Loading what="car parks" />

@@ -54,7 +54,7 @@ const PREFERENCES: Array<{ id: RoutePreference; label: string; hint: string }> =
 const CAMERA_CARD_MS = 8_000;
 const OFFER_MS = 30_000;
 /** What the traveller hears when a spoken command asks the map for another way to go. */
-const TRIPS_TAB = 'Public transport, Park&Ride, walking and cycling are on the Trips tab. Opening it.';
+const TRIPS_TAB = 'Public transport, Park&Ride, walking and cycling are on the Public Transport tab. Opening it.';
 /** How long a food card stays while driving, and how far ahead a place is announced. */
 const FOOD_CARD_MS = 12_000;
 const FOOD_AHEAD_M = 3_000;
@@ -559,7 +559,7 @@ export function Directions({
         switch (command.type) {
           case 'navigate': {
             if (command.travel && command.travel !== 'drive') {
-              if (navigating) return 'End this trip first, then ask again and I will open the Trips tab.';
+              if (navigating) return 'End this trip first, then ask again and I will open the Public Transport tab.';
               requestTrip(command.to);
               return TRIPS_TAB;
             }
@@ -577,7 +577,7 @@ export function Directions({
           case 'mode': {
             if (!to) return 'Tell me where to go first.';
             if (command.travel === 'drive') return 'This is the driving route.';
-            if (navigating) return 'End this trip first, then ask again and I will open the Trips tab.';
+            if (navigating) return 'End this trip first, then ask again and I will open the Public Transport tab.';
             requestTrip(to);
             return TRIPS_TAB;
           }

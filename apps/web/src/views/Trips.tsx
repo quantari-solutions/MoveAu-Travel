@@ -634,7 +634,7 @@ export function Trips({ settings, live = false, theme = 'dark' }: { settings: Se
   }, [focus]);
   return (
     <div className="page">
-      <ScreenTitle title="Trips">
+      <ScreenTitle title="Public Transport">
         <div className="segmented" role="tablist" aria-label="Trips">
           {SECTIONS.filter(([id]) => !(live && id === 'commute')).map(([id, label]) => (
             <button key={id} type="button" role="tab" aria-selected={section === id} aria-pressed={section === id} onClick={() => setSection(id)}>

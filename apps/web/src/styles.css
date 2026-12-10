@@ -1969,6 +1969,12 @@ img {
   font-weight: 600;
   color: var(--text-faint);
 }
+.tab span {
+  /* "Public Transport" wraps onto two lines in a phone-width column; the rest stay on one. */
+  text-align: center;
+  line-height: 1.1;
+  max-width: 100%;
+}
 .tab svg {
   width: 24px;
   height: 24px;
