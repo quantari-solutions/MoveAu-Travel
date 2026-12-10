@@ -23,6 +23,15 @@ import type { FoodPick, FuelPick, ParkingPick, TransitOption, TripBriefing, Trip
 export type { AssistantAnswer, AssistantOption };
 export type { FoodPick, FuelPick, ParkingPick, TransitOption, TripBriefing, TripDisruption, TripMode, TripModeKind };
 
+/** A place to eat found by name anywhere in Australia, with OpenStreetMap's id to save it by. */
+export interface Eatery {
+  id: string;
+  name: string;
+  address: string;
+  location: { lng: number; lat: number };
+  kind: string;
+}
+
 export interface FoodSuggestions {
   onTheWay: FoodPick[];
   nearDestination: FoodPick[];
@@ -378,6 +387,9 @@ export const api = {
   /** Three places to eat on the way (a driving route's shape) and three near the destination. Preferences are sent only with the request. */
   foodSuggest: (body: { along?: Array<{ lng: number; lat: number }>; near?: { lng: number; lat: number }; at?: string; minutes?: number; food?: import('@moveau/shared-types').FoodPreferences }) =>
     request<FoodSuggestions>('/trips/food', { method: 'POST', body: JSON.stringify(body) }),
+  /** Restaurants, cafes and other places to eat, by name, anywhere in Australia. `near` ranks nearby ones first; the server rounds it to about 1 km. */
+  foodSearch: (q: string, near?: { lng: number; lat: number } | null) =>
+    request<Eatery[]>(`/food/search?q=${encodeURIComponent(q)}${near ? `&lng=${near.lng.toFixed(3)}&lat=${near.lat.toFixed(3)}` : ''}`),
   /** Places and addresses in Australia. `near` ranks nearby results first; the server rounds it to about 1 km. */
   places: (q: string, near?: { lng: number; lat: number } | null) =>
     request<Place[]>(`/places/search?q=${encodeURIComponent(q)}${near ? `&lng=${near.lng.toFixed(3)}&lat=${near.lat.toFixed(3)}` : ''}`),

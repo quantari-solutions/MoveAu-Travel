@@ -1648,6 +1648,51 @@
         }
       }
     },
+    "/api/v1/food/search": {
+      "get": {
+        "summary": "Find a restaurant, cafe or other place to eat by name, anywhere in Australia (OpenStreetMap via Photon)",
+        "tags": [
+          "directions"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 2,
+              "maxLength": 120
+            },
+            "in": "query",
+            "name": "q",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "number",
+              "minimum": 112,
+              "maximum": 154.5
+            },
+            "in": "query",
+            "name": "lng",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "number",
+              "minimum": -44.5,
+              "maximum": -9
+            },
+            "in": "query",
+            "name": "lat",
+            "required": false
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
     "/api/v1/directions": {
       "post": {
         "summary": "Route and turn-by-turn directions, with live incidents on the way",

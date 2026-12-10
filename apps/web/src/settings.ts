@@ -176,8 +176,10 @@ export function useSettings(): [Settings, (patch: Partial<Settings>) => void] {
 
 export interface SavedItem {
   id: string;
-  kind: 'car_park' | 'fuel_station';
+  kind: 'car_park' | 'fuel_station' | 'restaurant';
   name: string;
+  /** Street and suburb, for a restaurant. */
+  address?: string;
   /** Where it is, so Saved can open it on the map. Items saved before this was kept have none. */
   location?: { lng: number; lat: number };
   savedAt: string;

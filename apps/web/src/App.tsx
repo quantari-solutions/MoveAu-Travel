@@ -225,7 +225,7 @@ export function App() {
         {tab === 'map' ? <LiveMap settings={settings} onSettings={update} theme={settings.mapStyle === 'dark' ? theme : 'light'} savedToggle={toggleSaved} isSaved={isSaved} /> : null}
         {tab === 'nearby' ? <Nearby settings={settings} go={go} /> : null}
         {tab === 'trips' ? <Trips settings={settings} live={mode !== 'demo'} theme={settings.mapStyle === 'dark' ? theme : 'light'} /> : null}
-        {tab === 'saved' ? <Saved saved={saved} toggle={toggleSaved} go={go} /> : null}
+        {tab === 'saved' ? <Saved saved={saved} toggle={toggleSaved} isSaved={isSaved} go={go} /> : null}
         {tab === 'profile' ? <Profile settings={settings} update={update} /> : null}
       </main>
 

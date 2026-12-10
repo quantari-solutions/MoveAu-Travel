@@ -1,12 +1,13 @@
 import type { FastifyInstance } from 'fastify';
 import { ApiError, envelope, latSchema, lngSchema, type AppContext } from '../http';
 import { CAMERA_NOTICE, camerasAlong, mobileRoadsAlong, type Cameras } from '../cameras';
-import { boundsOf, cumulativeAlong, incidentsAlong, placesFromPhoton, ROUTE_PREFERENCES, routeFromTrip, USER_AGENT, valhallaRequest, type Place, type PhotonResponse, type Route, type RoutePreference, type TravelMode, type ValhallaResponse } from '../routing';
+import { boundsOf, cumulativeAlong, eateriesFromPhoton, EATERY_KINDS, incidentsAlong, placesFromPhoton, ROUTE_PREFERENCES, routeFromTrip, USER_AGENT, valhallaRequest, type Place, type PhotonResponse, type Route, type RoutePreference, type TravelMode, type ValhallaResponse } from '../routing';
 import { networkCode, placesFromStopFinder, stopFinderParams, TfnswError, type TfnswClient } from '../tfnsw';
 import type { SuburbIndex } from '../suburbs';
 const ROUTE_NOTICE = 'Route and directions: © OpenStreetMap contributors, routed by Valhalla. Travel times do not include live traffic; incidents are live.';
 const AVOID_LIMIT = 20;
 const PLACES_NOTICE = 'Places: Transport for NSW, © OpenStreetMap contributors (Photon), and the Australian Postcodes table (matthewproctor.com).';
+const EATERIES_NOTICE = 'Places to eat: © OpenStreetMap contributors (Photon). No ratings or prices.';
 /** How long place search waits for the outside services before answering with what it has (suburbs answer at once). */
 const PLACES_BUDGET_MS = 2_500;
 const sleep = (ms: number) => new Promise<null>((resolve) => setTimeout(() => resolve(null), ms));
@@ -109,6 +110,45 @@ async function getJson<T>(deps: DirectionsDeps, url: string, what: string, timeo
 export function directionsRoutes(app: FastifyInstance, context: AppContext, deps: DirectionsDeps): void {
   const routeCache = new TtlCache<Array<Omit<Route, 'incidents' | 'cameras' | 'cameraRoads'>>>(60_000, 200);
   const placeCache = new TtlCache<ReturnType<typeof placesFromPhoton>>(10 * 60_000, 500);
+  const eateryCache = new TtlCache<ReturnType<typeof eateriesFromPhoton>>(10 * 60_000, 500);
+
+  app.get<{ Querystring: { q: string; lng?: number; lat?: number } }>(
+    '/food/search',
+    {
+      config: { rateLimit: { max: 120, timeWindow: '1 minute' } },
+      schema: {
+        tags: ['directions'],
+        summary: 'Find a restaurant, cafe or other place to eat by name, anywhere in Australia (OpenStreetMap via Photon)',
+        querystring: {
+          type: 'object',
+          required: ['q'],
+          properties: { q: { type: 'string', minLength: 2, maxLength: 120 }, lng: lngSchema, lat: latSchema },
+        },
+      },
+    },
+    async (request) => {
+      const q = request.query.q.trim();
+      if (q.length < 2) return envelope(context, [], [EATERIES_NOTICE]);
+      // Nearby ones rank first when the phone says where it is; the position is rounded to about 1 km before it leaves the server.
+      const near = request.query.lng !== undefined && request.query.lat !== undefined ? { lng: Number(request.query.lng.toFixed(2)), lat: Number(request.query.lat.toFixed(2)) } : null;
+      const key = `${q.toLowerCase()}|${near ? `${near.lng},${near.lat}` : ''}`;
+      let eateries = eateryCache.get(key, context.now());
+      if (!eateries) {
+        // Only places to eat, over the whole of Australia: Photon takes each osm_tag as one more kind to allow.
+        const params = new URLSearchParams({ q, limit: '12', lang: 'en', bbox: '112,-44.5,154.5,-9' });
+        for (const kind of Object.keys(EATERY_KINDS)) params.append('osm_tag', `amenity:${kind}`);
+        if (near) {
+          params.set('lon', String(near.lng));
+          params.set('lat', String(near.lat));
+        }
+        const { status, body } = await getJson<PhotonResponse>(deps, `${context.config.GEOCODER_URL.replace(/\/$/, '')}/api/?${params}`, 'restaurant search', 8_000);
+        if (status !== 200) throw new ApiError(502, 'UPSTREAM_ERROR', `The place search service could not answer (HTTP ${status}).`);
+        eateries = eateriesFromPhoton(body);
+        eateryCache.set(key, eateries, context.now());
+      }
+      return envelope(context, eateries, [EATERIES_NOTICE]);
+    },
+  );
 
   app.post<{ Body: { from: { lng: number; lat: number }; to: { lng: number; lat: number }; mode?: TravelMode; alternatives?: boolean; preference?: RoutePreference; avoid?: Array<{ lng: number; lat: number }> } }>(
     '/directions',

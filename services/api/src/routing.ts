@@ -273,6 +273,8 @@ interface PhotonFeature {
     countrycode?: string;
     osm_key?: string;
     osm_value?: string;
+    osm_type?: string;
+    osm_id?: number;
   };
 }
 
@@ -293,6 +295,34 @@ const STATE_SHORT: Record<string, string> = {
   'Australian Capital Territory': 'ACT',
   'Northern Territory': 'NT',
 };
+
+/** The kinds of place a traveller calls a restaurant, as OpenStreetMap tags them, and how the app names each. */
+export const EATERY_KINDS: Record<string, string> = { restaurant: 'Restaurant', cafe: 'Cafe', fast_food: 'Fast food', food_court: 'Food court', ice_cream: 'Ice cream', pub: 'Pub', bar: 'Bar' };
+
+/** A place to eat found by name anywhere in Australia. */
+export interface Eatery {
+  /** OpenStreetMap's id ("osm:N123"), stable across searches, so it can be saved on the phone and found again. */
+  id: string;
+  name: string;
+  address: string;
+  location: LngLat;
+  kind: string;
+}
+
+/** Restaurants, cafes and the like from a Photon answer, Australian ones only; a place with no name is nobody's favourite. */
+export function eateriesFromPhoton(response: PhotonResponse): Eatery[] {
+  const seen = new Set<string>();
+  const eateries: Eatery[] = [];
+  for (const place of placesFromPhoton(response)) {
+    if (!place.kind || !(place.kind in EATERY_KINDS)) continue;
+    const raw = (response.features ?? []).find((f) => f.properties.name === place.name && f.geometry.coordinates[0] === place.location.lng && f.geometry.coordinates[1] === place.location.lat);
+    const id = raw?.properties.osm_id !== undefined ? `osm:${raw.properties.osm_type ?? ''}${raw.properties.osm_id}` : `at:${place.location.lng.toFixed(5)},${place.location.lat.toFixed(5)}`;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    eateries.push({ id, name: place.name, address: place.address, location: place.location, kind: place.kind });
+  }
+  return eateries;
+}
 
 export function placesFromPhoton(response: PhotonResponse): Place[] {
   const seen = new Set<string>();

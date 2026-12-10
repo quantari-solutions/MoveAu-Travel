@@ -54,6 +54,10 @@ Profile opens with **You and your car**: your name, your car, its fuel, tank siz
 
 Nearby follows the saved profile and says so: the greeting uses your name, the fuel card prices a full tank of your fuel for your car ("From your profile: your Mazda CX-5, a 58 L tank of U91 at 8 L/100 km"), and the food card says "From your profile: Indian first, then Italian and Pizza · vegetarian · up to $$", or that no food preferences are saved yet. The Drive tab's fuel cost for a route uses the same car.
 
+### Saved: favourite restaurants
+
+The Saved tab has **Favourite restaurants** above the car parks and fuel stations. **Find a restaurant anywhere in Australia** searches OpenStreetMap by name (Photon, eateries only: restaurants, cafes, fast food, food courts, ice cream, pubs, bars) with the phone's rough position ranking nearby ones first; a star saves one. A saved restaurant shows its address, and tapping it opens Directions to it on the Drive map. Favourites stay on the phone; only the typed name goes to the server. OpenStreetMap has no offers, discounts, prices or ratings, and MoveAU shows none rather than invent them.
+
 ## Drive tab: driving only. Public Transport tab: everything else
 
 The tab bar reads **Drive**, Nearby, **Public Transport**, Saved, Profile. In the code and in these notes the first two are still the map tab (`#map`) and the Trips tab (`#trips`): only the words on the tabs changed, so saved links and the screens behind them are the same.

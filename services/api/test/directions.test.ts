@@ -7,7 +7,7 @@ import { buildServer } from '../src/index';
 import type { Cameras } from '../src/cameras';
 import { SuburbIndex } from '../src/suburbs';
 import { mergePlaces, nearFirst, withPostcode } from '../src/routes/directions';
-import { decodePolyline, incidentsAlong, metresBetween, nearestOnLine, placesFromPhoton, routeFromTrip, valhallaRequest } from '../src/routing';
+import { decodePolyline, eateriesFromPhoton, incidentsAlong, metresBetween, nearestOnLine, placesFromPhoton, routeFromTrip, valhallaRequest, type PhotonResponse } from '../src/routing';
 
 const NOW = Date.parse('2026-12-07T22:00:00.000Z');
 
@@ -169,6 +169,24 @@ describe('routing helpers', () => {
   });
 });
 
+describe('restaurant search', () => {
+  const answer: PhotonResponse = {
+    features: [
+      { geometry: { type: 'Point' as const, coordinates: [150.9205, -33.6915] as [number, number] }, properties: { name: 'Riverstone Thai', street: 'Garfield Road East', locality: 'Riverstone', state: 'New South Wales', postcode: '2765', countrycode: 'AU', osm_key: 'amenity', osm_value: 'restaurant', osm_type: 'N', osm_id: 123 } },
+      { geometry: { type: 'Point' as const, coordinates: [144.9631, -37.8136] as [number, number] }, properties: { name: 'Riverstone Cafe', city: 'Melbourne', state: 'Victoria', postcode: '3000', countrycode: 'AU', osm_key: 'amenity', osm_value: 'cafe', osm_type: 'W', osm_id: 456 } },
+      // A street, not a place to eat.
+      { geometry: { type: 'Point' as const, coordinates: [150.92, -33.69] as [number, number] }, properties: { name: 'Riverstone Parade', state: 'New South Wales', countrycode: 'AU', osm_key: 'highway', osm_value: 'residential', osm_type: 'W', osm_id: 789 } },
+      { geometry: { type: 'Point' as const, coordinates: [174.7, -36.8] as [number, number] }, properties: { name: 'Riverstone Grill', countrycode: 'NZ', osm_key: 'amenity', osm_value: 'restaurant', osm_type: 'N', osm_id: 1 } },
+    ],
+  };
+  it('keeps places to eat in Australia, with OpenStreetMap ids to save them by', () => {
+    expect(eateriesFromPhoton(answer)).toEqual([
+      { id: 'osm:N123', name: 'Riverstone Thai', address: 'Garfield Road East, Riverstone NSW 2765', location: { lng: 150.9205, lat: -33.6915 }, kind: 'restaurant' },
+      { id: 'osm:W456', name: 'Riverstone Cafe', address: 'Melbourne VIC 3000', location: { lng: 144.9631, lat: -37.8136 }, kind: 'cafe' },
+    ]);
+  });
+});
+
 describe('directions and place search endpoints', () => {
   let app: FastifyInstance;
   let store: MemoryStore;
@@ -203,6 +221,26 @@ describe('directions and place search endpoints', () => {
   afterAll(async () => app.close());
 
   const directions = (payload: object) => app.inject({ method: 'POST', url: '/api/v1/directions', payload });
+
+  it('finds restaurants by name across Australia, asking Photon for eateries only', async () => {
+    calls.length = 0;
+    answer = (url) =>
+      url.includes('osm_tag=amenity%3Arestaurant')
+        ? Response.json({ features: [{ geometry: { type: 'Point', coordinates: [150.9205, -33.6915] }, properties: { name: 'Riverstone Thai', locality: 'Riverstone', state: 'New South Wales', countrycode: 'AU', osm_key: 'amenity', osm_value: 'restaurant', osm_type: 'N', osm_id: 123 } }] })
+        : new Response('{}', { status: 500 });
+    const response = await app.inject({ method: 'GET', url: '/api/v1/food/search?q=riverstone%20thai&lng=150.92&lat=-33.69' });
+    expect(response.statusCode).toBe(200);
+    expect(response.json().data).toEqual([{ id: 'osm:N123', name: 'Riverstone Thai', address: 'Riverstone NSW', location: { lng: 150.9205, lat: -33.6915 }, kind: 'restaurant' }]);
+    const photon = calls.find((url) => url.includes('/api/?'))!;
+    expect(photon).toContain('bbox=112');
+    expect(photon).toContain('osm_tag=amenity%3Acafe');
+    // The phone's position is rounded to about 1 km before it goes out.
+    expect(photon).toContain('lon=150.92&lat=-33.69');
+    // The answer is cached: a repeat question costs no call.
+    const before = calls.length;
+    await app.inject({ method: 'GET', url: '/api/v1/food/search?q=riverstone%20thai&lng=150.92&lat=-33.69' });
+    expect(calls.length).toBe(before);
+  });
 
   it('returns routes with live incidents on the way, and reuses the route for repeat requests', async () => {
     calls.length = 0;
