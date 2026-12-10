@@ -1014,6 +1014,46 @@ label.field {
 .fold[open] .fold-summary {
   margin-bottom: 10px;
 }
+/* The level to head for, in the car park sheet and the 3D view. */
+.head-for {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 700;
+  color: #2ecf8a;
+  font-size: 14px;
+}
+.head-for svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+/* A single sensed street bay: a small pin that reads free or taken. */
+.pin.bay {
+  font-size: 11px;
+  padding: 2px 7px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+/* On board: the note under the search with the service and a Ride along button. */
+.onboard-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text);
+}
+.onboard-note svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.onboard-note .link-btn {
+  font-weight: 700;
+}
+/* The blue dot riding a service: a ring in the kind's teal so it reads as "on board". */
+.me-dot.riding .me-core {
+  box-shadow: 0 0 0 3px #17a2a2, 0 0 0 5px rgba(255, 255, 255, 0.9);
+}
 .bays-switch {
   margin-bottom: 10px;
 }

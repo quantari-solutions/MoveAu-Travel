@@ -15,8 +15,11 @@ import { onBack, tap } from '../native';
 import { onRefresh } from '../refresh';
 import type { Settings } from '../settings';
 import { useApi } from '../settings';
-import { MAP_MODES, modeColour, vehicleKey } from '../transitLines';
+import { MAP_MODES, modeColour, modeName, vehicleKey } from '../transitLines';
 import { addVehicleIcons, vehicleImage } from '../vehicleIcons';
+import { BODY, bodyRing, stepDrawn, type LngLat as Point } from '../liveVehicles';
+import { headFor, LEVEL_LABEL_LAYER, LEVEL_LABEL_SOURCE, LEVEL_STACK_LAYER, LEVEL_STACK_SOURCE, levelLabelLayer, levelLabels, levelStack, levelStackLayer, styleFont } from '../parkingLevels';
+import { vehicleKeyOf, type OnBoard } from '../onboard';
 import { Directions } from './Directions';
 import { VoiceCommand } from '../VoiceCommand';
 import { AccessibleSheet, FacilitySheet, FuelSheet, IncidentSheet, Levels, MeSheet, SegmentSheet, VehicleSheet } from './Sheets';
@@ -143,7 +146,7 @@ class StyleSwitcher {
   }
 }
 
-export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved }: { settings: Settings; onSettings: (patch: Partial<Settings>) => void; theme: 'dark' | 'light'; savedToggle: (item: { id: string; kind: 'car_park' | 'fuel_station'; name: string; location?: { lng: number; lat: number } }) => void; isSaved: (id: string) => boolean }) {
+export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onBoard = null }: { settings: Settings; onSettings: (patch: Partial<Settings>) => void; theme: 'dark' | 'light'; onBoard?: OnBoard | null; savedToggle: (item: { id: string; kind: 'car_park' | 'fuel_station'; name: string; location?: { lng: number; lat: number } }) => void; isSaved: (id: string) => boolean }) {
   const container = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const styles = useRef<StyleSwitcher | null>(null);
@@ -156,6 +159,10 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved }: {
   const [selected, setSelected] = useState<Selection>(null);
   const selectedVehicleKey = selected?.kind === 'vehicle' ? selected.key : null;
   const [followVehicle, setFollowVehicle] = useState(false);
+  /** Ride along: the camera stays on the service the traveller is on board, with no sheet in the way. */
+  const [riding, setRiding] = useState(false);
+  const ridingWantedRef = useRef(false);
+  ridingWantedRef.current = riding;
   const [mapUnavailable, setMapUnavailable] = useState(false);
   const [legendOpen, setLegendOpen] = useState(false);
   const [follow, setFollow] = useState<Follow>('follow');
@@ -242,6 +249,7 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved }: {
       if ((event as { originalEvent?: Event }).originalEvent && !navigatingRef.current) {
         setFollow('off');
         setFollowVehicle(false);
+        setRiding(false);
       }
     });
     map.on('rotate', () => setBearing(map.getBearing()));
@@ -262,6 +270,8 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved }: {
     map.once('load', onMove);
     addCheck('map style', () => `${switcher.describe()}${switcher.loaded ? '' : ' (not loaded)'}`);
     mapRef.current = map;
+    // In development only: lets a browser check read the map's layers.
+    if (import.meta.env.DEV) (window as unknown as { __moveauMap?: MapLibreMap }).__moveauMap = map;
     return () => {
       if (moveTimer) clearTimeout(moveTimer);
       switcher.clear();
@@ -282,6 +292,8 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved }: {
 
   // ── The blue dot ────────────────────────────────────────────────────────
   const dot = useRef<{ marker: Marker; element: HTMLDivElement; shown: [number, number] | null; frame: number } | null>(null);
+  /** True while the blue dot rides a live service (set by the vehicle animation). */
+  const ridingRef = useRef(false);
   const placeAccuracy = useCallback((map: MapLibreMap, at: [number, number], accuracy: number) => {
     const source = map.getSource('me-accuracy') as GeoJSONSource | undefined;
     source?.setData({ type: 'FeatureCollection', features: [{ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [circle(at, Math.max(accuracy, 5))] } }] });
@@ -316,6 +328,11 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved }: {
     const current = dot.current;
     current.element.classList.toggle('has-heading', fix.heading !== null);
     if (fix.heading !== null) current.marker.setRotation(fix.heading);
+    // On board: the dot is placed on the service by the vehicle animation, so the phone's own fix does not pull it off the train.
+    if (ridingRef.current) {
+      placeAccuracy(map, [fix.lng, fix.lat], fix.accuracy);
+      return;
+    }
     // Glides from the last position to the new one, so the dot moves smoothly rather than jumping.
     const from = current.shown ?? [fix.lng, fix.lat];
     const to: [number, number] = [fix.lng, fix.lat];
@@ -355,8 +372,10 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved }: {
     if (!followVehicle) return;
     const map = mapRef.current;
     if (!map || !selectedVehicle || navigatingRef.current) return;
-    map.easeTo({ center: [selectedVehicle.location.lng, selectedVehicle.location.lat], zoom: Math.max(map.getZoom(), 14), duration: 900, essential: true });
-  }, [followVehicle, selectedVehicle?.location.lng, selectedVehicle?.location.lat]);
+    const at = drawnRef.current.get(selectedVehicleKey ?? '') ?? selectedVehicle.location;
+    map.easeTo({ center: [at.lng, at.lat], zoom: Math.max(map.getZoom(), 14), duration: 600, essential: true });
+    // From here the animation keeps the camera on the moving body (see the live-motion effect).
+  }, [followVehicle]);
   useEffect(() => {
     if (selected?.kind !== 'vehicle') setFollowVehicle(false);
   }, [selected]);
@@ -393,6 +412,7 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved }: {
     if (!map || !fix) return;
     const next: Follow = follow === 'off' ? 'follow' : follow === 'follow' ? 'compass' : 'follow';
     setFollowVehicle(false);
+    setRiding(false);
     setFollow(next);
     map.easeTo({ center: [fix.lng, fix.lat], zoom: Math.max(map.getZoom(), next === 'compass' ? 16.5 : 15), bearing: next === 'compass' ? (fix.heading ?? map.getBearing()) : 0, pitch: next === 'compass' ? 50 : 0, duration: 700, essential: true });
   };
@@ -406,6 +426,7 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved }: {
     setSelected(null);
     setFollow('off');
     setFollowVehicle(false);
+    setRiding(false);
     setView3D(item);
     if (map) {
       // Closer than the map usually allows, so the bays in the photo can be read and pinched into.
@@ -430,7 +451,24 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved }: {
     try {
       if (map.getLayer(CAR_PARK_3D)) map.removeLayer(CAR_PARK_3D);
       if (map.getLayer(AERIAL_LAYER)) map.removeLayer(AERIAL_LAYER);
+      if (map.getLayer(LEVEL_LABEL_LAYER)) map.removeLayer(LEVEL_LABEL_LAYER);
+      if (map.getLayer(LEVEL_STACK_LAYER)) map.removeLayer(LEVEL_STACK_LAYER);
       if (!view3D) return;
+      // Where the car park reports its levels, a stack of slabs over the pin, each coloured and labelled by its free count: the level to head for.
+      const zones = view3D.occupancy?.zones ?? [];
+      if (zones.length >= 2) {
+        const stack = levelStack(view3D.facility.location, zones, view3D.occupancy?.approximate ?? false);
+        const labels = levelLabels(view3D.facility.location, zones, view3D.occupancy?.approximate ?? false);
+        const stackSource = map.getSource(LEVEL_STACK_SOURCE) as GeoJSONSource | undefined;
+        if (stackSource) stackSource.setData(stack);
+        else map.addSource(LEVEL_STACK_SOURCE, { type: 'geojson', data: stack });
+        const labelSource = map.getSource(LEVEL_LABEL_SOURCE) as GeoJSONSource | undefined;
+        if (labelSource) labelSource.setData(labels);
+        else map.addSource(LEVEL_LABEL_SOURCE, { type: 'geojson', data: labels });
+        map.addLayer(levelStackLayer());
+        const font = styleFont(map.getStyle().layers as Array<{ type: string; layout?: Record<string, unknown> }>);
+        if (font) map.addLayer(levelLabelLayer(font));
+      }
       // Under the street names, so the labels stay readable on top of the photo and the buildings.
       const beforeLabels = map.getStyle().layers.find((layer) => layer.type === 'symbol')?.id;
       if (aerialCovers(view3D.facility.location)) {
@@ -472,10 +510,9 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved }: {
       type: 'FeatureCollection',
       features: (flow.data?.data.segments ?? []).map((segment) => ({ type: 'Feature', properties: { id: segment.id, level: segment.level, road: segment.roadName }, geometry: { type: 'LineString', coordinates: segment.geometry.map((p) => [p.lng, p.lat]) } })),
     });
-    ensure('vehicles', {
-      type: 'FeatureCollection',
-      features: (layers.transport ? (vehicles.data?.data ?? []).filter((vehicle) => shownModes.includes(vehicle.mode)) : []).map((vehicle, index) => ({ type: 'Feature', properties: { key: vehicleKey(vehicle, index), colour: modeColour(vehicle.mode), mode: vehicle.mode, image: vehicleImage(vehicle.mode), estimated: vehicle.positionSource === 'ESTIMATED' || vehicle.state !== 'LIVE', label: vehicle.label }, geometry: { type: 'Point', coordinates: [vehicle.location.lng, vehicle.location.lat] } })),
-    });
+    // The sources exist from the first draw; the animation below keeps their positions moving between reports.
+    if (!map.getSource('vehicles')) ensure('vehicles', { type: 'FeatureCollection', features: [] });
+    if (!map.getSource('vehicle-bodies')) ensure('vehicle-bodies', { type: 'FeatureCollection', features: [] });
     if (!map.getSource('me-accuracy')) {
       map.addSource('me-accuracy', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
       map.addLayer({ id: 'me-accuracy', type: 'fill', source: 'me-accuracy', paint: { 'fill-color': '#2f7cf6', 'fill-opacity': 0.12, 'fill-outline-color': 'rgba(47,124,246,0.45)' } });
@@ -497,6 +534,13 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved }: {
     }
     // Each service is its kind's icon in its colour (train, metro, bus, ferry, light rail, coach); a faded one is estimated or out of date.
     addVehicleIcons(map);
+    // Close up, the service's body: a train 160 m long, a bus 12.5 m, lifted a few metres so it stands up when the map is tilted.
+    if (!map.getLayer('vehicle-bodies')) {
+      map.addLayer({
+        id: 'vehicle-bodies', type: 'fill-extrusion', source: 'vehicle-bodies', minzoom: 13.5,
+        paint: { 'fill-extrusion-color': ['get', 'colour'], 'fill-extrusion-height': ['get', 'height'], 'fill-extrusion-base': 0.3, 'fill-extrusion-opacity': ['case', ['get', 'estimated'], 0.4, 0.92] },
+      }, beforeLabels);
+    }
     if (!map.getLayer('vehicles')) {
       map.addLayer({
         id: 'vehicles', type: 'symbol', source: 'vehicles',
@@ -519,9 +563,106 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved }: {
     const visible = (on: boolean) => (on ? 'visible' : 'none');
     for (const level of LEVELS) if (map.getLayer(`flow-${level}`)) map.setLayoutProperty(`flow-${level}`, 'visibility', visible(layers.traffic));
     map.setLayoutProperty('vehicles', 'visibility', visible(layers.transport));
+    map.setLayoutProperty('vehicle-bodies', 'visibility', visible(layers.transport));
     map.setLayoutProperty('vehicle-selected', 'visibility', visible(layers.transport));
     }
   }, [ready, flow.data, vehicles.data, layers.traffic, layers.transport, fix, placeAccuracy, selectedVehicleKey, modesKey]);
+
+  // ── Live motion: between reports each service is moved on at its reported speed and heading, about 12 times a second ──
+  const drawnRef = useRef<Map<string, Point>>(new Map());
+  const onBoardKey = onBoard?.vehicleKey ?? null;
+  const followVehicleRef = useRef(followVehicle);
+  followVehicleRef.current = followVehicle;
+  const selectedVehicleKeyRef = useRef(selectedVehicleKey);
+  selectedVehicleKeyRef.current = selectedVehicleKey;
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || ready === 0) return;
+    const list = (layers.transport ? (vehicles.data?.data ?? []).filter((vehicle) => shownModes.includes(vehicle.mode)) : []).map((vehicle, index) => ({ key: vehicleKey(vehicle, index), vehicle }));
+    if (!list.length) {
+      drawnRef.current = new Map();
+      ridingRef.current = false;
+      dot.current?.element.classList.remove('riding');
+      try {
+        (map.getSource('vehicles') as GeoJSONSource | undefined)?.setData({ type: 'FeatureCollection', features: [] });
+        (map.getSource('vehicle-bodies') as GeoJSONSource | undefined)?.setData({ type: 'FeatureCollection', features: [] });
+      } catch {
+        // style changing
+      }
+      return;
+    }
+    let frame = 0;
+    let last = performance.now();
+    const draw = (at: number) => {
+      frame = requestAnimationFrame(draw);
+      // About 12 frames a second is smooth enough and easy on the battery.
+      if (at - last < 80 || document.visibilityState === 'hidden') return;
+      const elapsed = at - last;
+      last = at;
+      const now = Date.now();
+      const drawn = stepDrawn(drawnRef.current, list, now, elapsed);
+      drawnRef.current = drawn;
+      const points: FeatureCollection = { type: 'FeatureCollection', features: [] };
+      const bodies: FeatureCollection = { type: 'FeatureCollection', features: [] };
+      let riding: Point | null = null;
+      let ridingKey: string | null = null;
+      for (const { key, vehicle } of list) {
+        const here = drawn.get(key)!;
+        const estimated = vehicle.positionSource === 'ESTIMATED' || vehicle.state !== 'LIVE';
+        points.features.push({ type: 'Feature', properties: { key, colour: modeColour(vehicle.mode), mode: vehicle.mode, image: vehicleImage(vehicle.mode), estimated, label: vehicle.label }, geometry: { type: 'Point', coordinates: [here.lng, here.lat] } });
+        bodies.features.push({ type: 'Feature', properties: { key, colour: modeColour(vehicle.mode), height: BODY[vehicle.mode].height, estimated }, geometry: { type: 'Polygon', coordinates: [bodyRing(here, vehicle.bearing, vehicle.mode)] } });
+        if (onBoardKey && vehicleKeyOf(vehicle) === onBoardKey) {
+          riding = here;
+          ridingKey = key;
+        }
+      }
+      try {
+        (map.getSource('vehicles') as GeoJSONSource | undefined)?.setData(points);
+        (map.getSource('vehicle-bodies') as GeoJSONSource | undefined)?.setData(bodies);
+      } catch {
+        return; // the style is changing; the next frame tries again
+      }
+      // The traveller on board rides the service: the blue dot sits on its drawn body.
+      ridingRef.current = riding !== null;
+      if (riding && dot.current) {
+        dot.current.marker.setLngLat([riding.lng, riding.lat]);
+        dot.current.shown = [riding.lng, riding.lat];
+        dot.current.element.classList.add('riding');
+      } else dot.current?.element.classList.remove('riding');
+      // Following a service keeps the camera on its moving body, not on its last report.
+      const followed = followVehicleRef.current ? selectedVehicleKeyRef.current : ridingWantedRef.current ? ridingKey : null;
+      if (followed && drawn.has(followed) && !navigatingRef.current) {
+        const centre = drawn.get(followed)!;
+        map.jumpTo({ center: [centre.lng, centre.lat] });
+      }
+    };
+    frame = requestAnimationFrame(draw);
+    return () => cancelAnimationFrame(frame);
+  }, [ready, vehicles.data, layers.transport, modesKey, onBoardKey]);
+
+  /** Follow the service the traveller is on board, from behind and above, the way a ride feels; again to stop. */
+  const rideAlong = () => {
+    const map = mapRef.current;
+    if (!map || !onBoardKey) return;
+    tap();
+    if (riding) {
+      setRiding(false);
+      return;
+    }
+    const entry = (vehicles.data?.data ?? []).map((vehicle, index) => ({ key: vehicleKey(vehicle, index), vehicle })).find(({ vehicle }) => vehicleKeyOf(vehicle) === onBoardKey);
+    if (!entry) return;
+    if (!layers.transport) setLayers((current) => ({ ...current, transport: true }));
+    setFollow('off');
+    setFollowVehicle(false);
+    setSelected(null);
+    setRiding(true);
+    const at = drawnRef.current.get(entry.key) ?? entry.vehicle.location;
+    map.easeTo({ center: [at.lng, at.lat], zoom: 16.5, pitch: 58, bearing: entry.vehicle.bearing ?? map.getBearing(), duration: 900, essential: true });
+  };
+  // The ride ends with the trip, or when the Transport layer goes off.
+  useEffect(() => {
+    if (!onBoardKey || !layers.transport) setRiding(false);
+  }, [onBoardKey, layers.transport]);
 
   // ── Taps on what MoveAU draws in the map itself: vehicles and traffic speeds ──
   // Markers (parking, fuel, incidents, you) are buttons with their own taps. A tap on empty map closes the details.
@@ -580,8 +721,9 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved }: {
     markers.current.parking = [];
     if (!layers.parking || bays !== 'standard' || navigating) return;
     for (const item of parking.data?.data ?? []) {
-      const element = button(`pin ${item.indicator.tone} ${item.indicator.pattern}`, `${item.facility.name}: ${item.indicator.description}`, () => setSelected({ kind: 'parking', id: item.facility.id }));
-      element.textContent = item.indicator.label;
+      const element = button(`pin ${item.indicator.tone} ${item.indicator.pattern}${item.facility.totalSpaces === 1 ? ' bay' : ''}`, `${item.facility.name}: ${item.indicator.description}`, () => setSelected({ kind: 'parking', id: item.facility.id }));
+      // A single sensed bay (Melbourne's street sensors) reads as a bay, free or taken, not as a car park with one space.
+      element.textContent = item.facility.totalSpaces === 1 ? (item.indicator.tone === 'available' ? 'free' : item.indicator.tone === 'full' ? 'taken' : '?') : item.indicator.label;
       markers.current.parking.push(new Marker({ element, anchor: 'bottom' }).setLngLat([item.facility.location.lng, item.facility.location.lat]).addTo(map));
     }
   }, [parking.data, layers.parking, bays, navigating, ready]);
@@ -747,6 +889,13 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved }: {
             ))}
             {waiting ? <span className="chip glass calm" role="status">Updating live data…</span> : null}
           </div>
+          {onBoard ? (
+            <div className="map-note-inline glass onboard-note" role="status">
+              <Icon name={onBoard.mode === 'replacement_bus' ? 'bus' : onBoard.mode} />
+              <span>You're on board {onBoard.label ?? modeName(onBoard.mode)}{onBoard.speedKmh !== null ? ` · ${onBoard.speedKmh} km/h` : ''}</span>
+              <button type="button" className="link-btn" onClick={rideAlong} aria-pressed={riding}>{riding ? 'Riding along · stop' : 'Ride along'}</button>
+            </div>
+          ) : null}
           {layers.parking ? (
             <div className="map-chips mode-chips" role="radiogroup" aria-label="Which parking bays to show">
               <button type="button" className="chip glass small" role="radio" aria-checked={bays === 'standard'} aria-pressed={bays === 'standard'} onClick={() => { tap(); setBays('standard'); setSelected((current) => (current?.kind === 'accessible' ? null : current)); }}>
@@ -805,6 +954,9 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved }: {
               Flat view
             </button>
           </div>
+          {view3D.occupancy?.zones?.length && headFor(view3D.occupancy.zones, view3D.occupancy.approximate) ? (
+            <p className="head-for"><Icon name="parking" /> {headFor(view3D.occupancy.zones, view3D.occupancy.approximate)}</p>
+          ) : null}
           {view3D.occupancy?.zones?.length ? (
             <Levels zones={view3D.occupancy.zones} compact />
           ) : view3D.occupancy && view3D.occupancy.available !== null ? (
@@ -812,7 +964,7 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved }: {
           ) : null}
           <p className="faint">
             {aerial
-              ? 'Pinch to zoom in on the bays. The photo is NSW Spatial Services aerial imagery (not live): it shows the layout and the bays, not which bay is free right now, because no source counts single bays here.'
+              ? 'Pinch to zoom in on the bays. The stack over the pin is each level with its free count (the greenest is the one to head for). The photo is NSW Spatial Services aerial imagery (not live): it shows the layout and the bays, not which bay is free right now, because no source counts single bays here.'
               : flatBasemap
                 ? 'No aerial photo is available for this area yet, and this map style has no building shapes to lift.'
                 : 'No aerial photo is available for this area yet; the buildings around the pin are lifted from the map data instead.'}
@@ -843,6 +995,7 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved }: {
               <div className="legend-row"><span className="pin full solid">P FULL</span> reported full</div>
               <div className="legend-row"><span className="pin unknown outline">P ?</span> unknown <span className="pin unknown dotted">P ?</span> out of date</div>
               <div className="legend-row"><span className="pin accessible solid"><Icon name="accessible" /> 6</span> accessible bays mapped (no live count)</div>
+              <div className="legend-row"><span className="pin available solid bay">free</span> <span className="pin full solid bay">taken</span> one sensed street bay (Melbourne)</div>
               <div className="legend-row"><span className="fuel-pin legend-sample"><small>fuel</small>¢/L</span> price, cents a litre <span className="fuel-pin legend-sample cheap"><small>★</small>¢/L</span> cheapest after the detour</div>
               <div className="legend-row"><span className="incident-pin small"><span>!</span></span> crash or hazard <span className="incident-pin small roadworks"><span>RW</span></span> roadworks</div>
               <div className="legend-row legend-modes">

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api, type AccessibleSpot, type CongestionLevel, type FuelItem, type ParkingItem, type ParkingZone, type Prediction, type PredictionLive, type TrafficIncident, type TrafficSegment, type VehiclePosition } from '../api';
 import { DemoTag, ErrorNote, Icon, Loading, Pin, StateTag } from '../components';
 import { accessibleBaysText, age, centsPerLitre, clock, distance, money, parkingStateText } from '../format';
+import { headFor } from '../parkingLevels';
 import { onRefresh, trackRefresh } from '../refresh';
 import { useApi } from '../settings';
 import { headingText, lineName, modeColour, modeName, occupancyText, speedKmh } from '../transitLines';
@@ -156,6 +157,7 @@ export function FacilitySheet({ id, onClose, saved, onToggleSave, onDirections, 
       {o?.zones?.length ? (
         <>
           <p className="section-label">Where the spaces are</p>
+          {headFor(o.zones, o.approximate) ? <p className="head-for"><Icon name="parking" /> {headFor(o.zones, o.approximate)}</p> : null}
           <Levels zones={o.zones} />
         </>
       ) : null}
