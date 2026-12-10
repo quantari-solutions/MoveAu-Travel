@@ -237,9 +237,66 @@
         }
       }
     },
+    "/api/v1/parking/accessible": {
+      "get": {
+        "summary": "Accessible (disabled) parking bays near a point, nearest first, from OpenStreetMap. Where the bays are, never whether they are free.",
+        "tags": [
+          "parking"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "number",
+              "minimum": 112,
+              "maximum": 154.5
+            },
+            "in": "query",
+            "name": "lng",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "number",
+              "minimum": -44.5,
+              "maximum": -9
+            },
+            "in": "query",
+            "name": "lat",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 50,
+              "maximum": 20000,
+              "default": 2000
+            },
+            "in": "query",
+            "name": "radius",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 60
+            },
+            "in": "query",
+            "name": "limit",
+            "required": false
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
     "/api/v1/parking/facilities/{id}": {
       "get": {
-        "summary": "One facility with its latest availability",
+        "summary": "One facility with its latest availability, and the accessible bays OpenStreetMap maps there",
         "tags": [
           "parking"
         ],

@@ -24,7 +24,10 @@ export function Nearby({ settings, go }: { settings: Settings; go: (tab: string)
   // Rounded to about 1 km, so walking around does not reload everything.
   const here = fix ? { lng: Number(fix.lng.toFixed(2)), lat: Number(fix.lat.toFixed(2)) } : null;
   const key = here ? `${here.lng},${here.lat}` : null;
-  const parking = useApi(() => (here ? api.parkingNearby(here.lng, here.lat, 4_000) : Promise.resolve(null)), [key], 30_000);
+  // Standard bays (live counts) or accessible bays (where they are, from OpenStreetMap): opens on the kind chosen in Profile.
+  const [bays, setBays] = useState<'standard' | 'accessible'>(settings.accessibleParking ? 'accessible' : 'standard');
+  const parking = useApi(() => (here && bays === 'standard' ? api.parkingNearby(here.lng, here.lat, 4_000) : Promise.resolve(null)), [key, bays], 30_000);
+  const accessible = useApi(() => (here && bays === 'accessible' ? api.accessibleParking(here.lng, here.lat, 4_000) : Promise.resolve(null)), [key, bays], 600_000);
   const fuel = useApi(() => (here ? api.cheapest(here.lng, here.lat, settings.fuelType, settings.litres, settings.consumption, 10_000) : Promise.resolve(null)), [key, settings.fuelType, settings.litres, settings.consumption], 300_000);
   const bbox = here ? [here.lng - AROUND, here.lat - AROUND, here.lng + AROUND, here.lat + AROUND].map((value) => value.toFixed(3)).join(',') : null;
   const incidents = useApi(() => (bbox ? api.incidents(bbox) : Promise.resolve(null)), [bbox], 60_000);
@@ -76,26 +79,58 @@ export function Nearby({ settings, go }: { settings: Settings; go: (tab: string)
       {fix ? (
         <div className="grid-2">
           <Card title="Parking near you" action={<button type="button" className="group-action" onClick={() => go('map')}>Drive</button>}>
-            {parking.error && !parking.data ? <ErrorNote message={parking.error} /> : null}
-            {!parking.data?.data ? (
-              parking.error ? null : <Loading what="car parks" />
-            ) : parking.data.data.length === 0 ? (
-              <div className="empty">No car parks with live information within 4 km.</div>
+            <div className="segmented bays-switch" role="radiogroup" aria-label="Which parking bays">
+              <button type="button" role="radio" aria-checked={bays === 'standard'} aria-pressed={bays === 'standard'} onClick={() => { tap(); setBays('standard'); }}>Standard</button>
+              <button type="button" role="radio" aria-checked={bays === 'accessible'} aria-pressed={bays === 'accessible'} onClick={() => { tap(); setBays('accessible'); }}><Icon name="accessible" /> Accessible</button>
+            </div>
+            {bays === 'standard' ? (
+              <>
+                {parking.error && !parking.data ? <ErrorNote message={parking.error} /> : null}
+                {!parking.data?.data ? (
+                  parking.error ? null : <Loading what="car parks" />
+                ) : parking.data.data.length === 0 ? (
+                  <div className="empty">No car parks with live information within 4 km.</div>
+                ) : (
+                  <div className="list">
+                    {parking.data.data.slice(0, 6).map((item) => (
+                      <button key={item.facility.id} type="button" className="row" onClick={() => showOnMap({ kind: 'parking', id: item.facility.id, location: item.facility.location })}>
+                        <Pin indicator={item.indicator} compact />
+                        <div className="row-main">
+                          <div className="row-title">{item.facility.name}</div>
+                          <div className="faint">
+                            {distance(item.distanceMetres)} away · updated {age(item.occupancy?.source.observedAt, now)}
+                          </div>
+                        </div>
+                      </button>
+                    ))}
+                    <p className="faint">"~" marks counts the source estimates. Unknown is shown as "P ?", never as empty. Live counts cover standard bays only.</p>
+                  </div>
+                )}
+              </>
             ) : (
-              <div className="list">
-                {parking.data.data.slice(0, 6).map((item) => (
-                  <button key={item.facility.id} type="button" className="row" onClick={() => showOnMap({ kind: 'parking', id: item.facility.id, location: item.facility.location })}>
-                    <Pin indicator={item.indicator} compact />
-                    <div className="row-main">
-                      <div className="row-title">{item.facility.name}</div>
-                      <div className="faint">
-                        {distance(item.distanceMetres)} away · updated {age(item.occupancy?.source.observedAt, now)}
-                      </div>
-                    </div>
-                  </button>
-                ))}
-                <p className="faint">"~" marks counts the source estimates. Unknown is shown as "P ?", never as empty.</p>
-              </div>
+              <>
+                {accessible.error && !accessible.data ? <ErrorNote message={accessible.error} /> : null}
+                {!accessible.data?.data ? (
+                  accessible.error ? null : <Loading what="accessible bays" />
+                ) : accessible.data.data.length === 0 ? (
+                  <div className="empty">No accessible bays are mapped on OpenStreetMap within 4 km.</div>
+                ) : (
+                  <div className="list" aria-label="Accessible bays near you">
+                    {accessible.data.data.slice(0, 8).map((spot) => (
+                      <button key={spot.id} type="button" className="row" onClick={() => requestDirections({ name: spot.name, address: '', location: spot.location, kind: 'parking' })}>
+                        <span className="pin accessible solid" role="img" aria-label={spot.bays === null ? 'accessible bays, number not mapped' : `${spot.bays} accessible bays`}><Icon name="accessible" /> {spot.bays === null ? '?' : spot.bays}</span>
+                        <div className="row-main">
+                          <div className="row-title">{spot.name}</div>
+                          <div className="faint">
+                            {distance(spot.distanceMetres)} away · {spot.bays === null ? 'accessible bays, number not mapped' : `${spot.bays} accessible ${spot.bays === 1 ? 'bay' : 'bays'}`}{spot.kind === 'car_park' && spot.totalSpaces !== null ? ` of ${spot.totalSpaces}` : ''}{spot.fee === false ? ' · free' : spot.fee === true ? ' · fee' : ''} · tap for directions
+                          </div>
+                        </div>
+                      </button>
+                    ))}
+                    <p className="faint">Where the bays are, from OpenStreetMap (© OpenStreetMap contributors). Nobody counts whether accessible bays are free, so no live count is shown.</p>
+                  </div>
+                )}
+              </>
             )}
           </Card>
 

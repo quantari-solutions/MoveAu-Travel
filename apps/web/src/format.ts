@@ -18,6 +18,19 @@ export function centsPerLitre(value: number | null | undefined): string {
   return value === null || value === undefined ? 'Unknown' : `${value.toFixed(1)} c/L`;
 }
 
+/**
+ * What is known about a car park's accessible (disabled) bays, in a short line.
+ * A provider's own count comes first; otherwise what OpenStreetMap maps there;
+ * otherwise an honest "not counted". Never a live free count.
+ */
+export function accessibleBaysText(accessible: { bays: number | null; source: string | null } | null, providerCount: number | null): string {
+  if (providerCount !== null) return `${providerCount} accessible bay${providerCount === 1 ? '' : 's'} · no live count`;
+  if (!accessible) return 'Accessible bays: not counted by this source';
+  if (accessible.source === null) return 'Accessible bays: none mapped here on OpenStreetMap';
+  if (accessible.bays === null) return 'Accessible bays: some mapped on OpenStreetMap, number unknown · no live count';
+  return `${accessible.bays} accessible bay${accessible.bays === 1 ? '' : 's'} mapped on OpenStreetMap · no live count`;
+}
+
 export function distance(metres: number | null | undefined): string {
   if (metres === null || metres === undefined) return '';
   return metres < 1000 ? `${Math.round(metres / 10) * 10} m` : `${(metres / 1000).toFixed(1)} km`;

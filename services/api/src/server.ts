@@ -30,6 +30,7 @@ import type { OpalDistances } from './opal-distances';
 import type { Cameras } from './cameras';
 import type { SuburbIndex } from './suburbs';
 import type { FoodPlaces } from './food-places';
+import type { AccessibleParking } from './accessible-parking';
 import { createTfnswClient } from './tfnsw';
 
 export const API_VERSION = '0.2.0';
@@ -60,6 +61,8 @@ export interface ServerOptions {
   suburbs?: SuburbIndex | null;
   /** Places to eat from OpenStreetMap; null or absent when switched off. */
   foodPlaces?: FoodPlaces | null;
+  /** Accessible (disabled) parking bays from OpenStreetMap; null or absent when switched off. */
+  accessibleParking?: AccessibleParking | null;
   /** The natural voice. Defaults to one built from the configuration (null without a key); tests pass their own. */
   spokenVoice?: SpokenVoice | null;
   /** Google Places restaurant search; undefined builds one from the configuration, null leaves it out (tests). */
@@ -140,7 +143,7 @@ export async function buildServer(options: ServerOptions): Promise<FastifyInstan
       );
       api.get('/openapi.json', { schema: { hide: true } }, async () => app.swagger());
       transportRoutes(api, context);
-      parkingRoutes(api, context, { tfnsw: tfnsw.configured ? tfnsw : null });
+      parkingRoutes(api, context, { tfnsw: tfnsw.configured ? tfnsw : null, accessible: options.accessibleParking ?? null });
       trafficRoutes(api, context);
       fuelRoutes(api, context);
       journeyRoutes(api, context);

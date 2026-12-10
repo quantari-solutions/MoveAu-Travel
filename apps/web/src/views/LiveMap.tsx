@@ -3,7 +3,7 @@ import { Map as MapLibreMap, Marker, NavigationControl, setWorkerUrl, type GeoJS
 // MapLibre v6 finds its worker next to its own module; once bundled it must be told where Vite put it.
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import type { FeatureCollection } from 'geojson';
-import { api, type CongestionLevel, type FuelItem, type ParkingItem, type Place, type TrafficIncident } from '../api';
+import { api, type AccessibleSpot, type CongestionLevel, type FuelItem, type ParkingItem, type Place, type TrafficIncident } from '../api';
 import { Icon } from '../components';
 import { addCheck, recordProblem } from '../diagnostics';
 import { retryLocation, useLocation } from '../location';
@@ -18,11 +18,14 @@ import { useApi } from '../settings';
 import { MAP_MODES, modeColour, vehicleKey } from '../transitLines';
 import { Directions } from './Directions';
 import { VoiceCommand } from '../VoiceCommand';
-import { FacilitySheet, FuelSheet, IncidentSheet, Levels, MeSheet, SegmentSheet, VehicleSheet } from './Sheets';
+import { AccessibleSheet, FacilitySheet, FuelSheet, IncidentSheet, Levels, MeSheet, SegmentSheet, VehicleSheet } from './Sheets';
 
 type LayerKey = 'parking' | 'fuel' | 'traffic' | 'transport';
+/** Which bays the Parking layer shows: the live-counted standard bays, or the accessible (disabled) bays OpenStreetMap maps. */
+type BayKind = 'standard' | 'accessible';
 type Selection =
   | { kind: 'parking'; id: string }
+  | { kind: 'accessible'; spot: AccessibleSpot }
   | { kind: 'fuel'; item: FuelItem }
   | { kind: 'incident'; item: TrafficIncident }
   | { kind: 'vehicle'; key: string }
@@ -143,10 +146,12 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved }: {
   const container = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const styles = useRef<StyleSwitcher | null>(null);
-  const markers = useRef<Record<'parking' | 'fuel' | 'incidents', Marker[]>>({ parking: [], fuel: [], incidents: [] });
+  const markers = useRef<Record<'parking' | 'accessible' | 'fuel' | 'incidents', Marker[]>>({ parking: [], accessible: [], fuel: [], incidents: [] });
   const [ready, setReady] = useState(0);
   const [area, setArea] = useState<Area | null>(null);
   const [layers, setLayers] = useState<Record<LayerKey, boolean>>({ parking: true, fuel: false, traffic: true, transport: false });
+  // Opens on the kind of bay chosen in Profile; the chips under Parking switch it for this visit.
+  const [bays, setBays] = useState<BayKind>(settings.accessibleParking ? 'accessible' : 'standard');
   const [selected, setSelected] = useState<Selection>(null);
   const selectedVehicleKey = selected?.kind === 'vehicle' ? selected.key : null;
   const [followVehicle, setFollowVehicle] = useState(false);
@@ -166,7 +171,9 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved }: {
   const { status: locationStatus, fix } = useLocation();
 
   // Live data for the part of the map on screen. Layers that are off are not fetched.
-  const parking = useApi(() => (layers.parking && area ? api.parkingNearby(area.lng, area.lat, area.radius) : Promise.resolve(null)), [layers.parking, area?.key], 30_000);
+  const parking = useApi(() => (layers.parking && bays === 'standard' && area ? api.parkingNearby(area.lng, area.lat, area.radius) : Promise.resolve(null)), [layers.parking, bays, area?.key], 30_000);
+  // Accessible bays change slowly and have no live count, so they are asked for far less often.
+  const accessible = useApi(() => (layers.parking && bays === 'accessible' && area ? api.accessibleParking(area.lng, area.lat, area.radius) : Promise.resolve(null)), [layers.parking, bays, area?.key], 600_000);
   // Every fuel each station sells, so the station card lists them all; the pins show the fuel chosen in Profile.
   const fuelStations = useApi(() => (layers.fuel && area ? api.fuelStations(area.lng, area.lat, area.radius) : Promise.resolve(null)), [layers.fuel, area?.key], 300_000);
   const fuel = useApi(
@@ -563,13 +570,29 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved }: {
     if (!map) return;
     for (const marker of markers.current.parking) marker.remove();
     markers.current.parking = [];
-    if (!layers.parking || navigating) return;
+    if (!layers.parking || bays !== 'standard' || navigating) return;
     for (const item of parking.data?.data ?? []) {
       const element = button(`pin ${item.indicator.tone} ${item.indicator.pattern}`, `${item.facility.name}: ${item.indicator.description}`, () => setSelected({ kind: 'parking', id: item.facility.id }));
       element.textContent = item.indicator.label;
       markers.current.parking.push(new Marker({ element, anchor: 'bottom' }).setLngLat([item.facility.location.lng, item.facility.location.lat]).addTo(map));
     }
-  }, [parking.data, layers.parking, navigating, ready]);
+  }, [parking.data, layers.parking, bays, navigating, ready]);
+
+  // Accessible bays: a blue pin with the wheelchair symbol and the number of bays mapped ("?" when not mapped). Never a free count.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    for (const marker of markers.current.accessible) marker.remove();
+    markers.current.accessible = [];
+    if (!layers.parking || bays !== 'accessible' || navigating) return;
+    for (const spot of accessible.data?.data ?? []) {
+      const count = spot.bays === null ? 'some' : String(spot.bays);
+      const element = button('pin accessible solid', `${spot.name}: ${count} accessible ${spot.bays === 1 ? 'bay' : 'bays'} mapped, no live count`, () => setSelected({ kind: 'accessible', spot }));
+      element.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM10.5 8v6h6l3 5M10.5 10.5h5M9 11.5a5 5 0 1 0 6.5 6.5"/></svg>`;
+      element.append(spot.bays === null ? '?' : String(spot.bays));
+      markers.current.accessible.push(new Marker({ element, anchor: 'bottom' }).setLngLat([spot.location.lng, spot.location.lat]).addTo(map));
+    }
+  }, [accessible.data, layers.parking, bays, navigating, ready]);
 
   const cheapestIds = useMemo(() => new Set((fuel.data?.data.stations ?? []).slice(0, 3).map((station) => station.stationId)), [fuel.data]);
   useEffect(() => {
@@ -667,7 +690,16 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved }: {
   }, []);
 
   // Data that has not arrived yet is said calmly; it is retried by itself and recorded for "Send report".
-  const waiting = [parking, fuelStations, incidents, vehicles].some((query) => query.error && !query.data);
+  const waiting = [parking, accessible, fuelStations, incidents, vehicles].some((query) => query.error && !query.data);
+  const accessibleNote = layers.parking && bays === 'accessible' && !navigating
+    ? accessible.error && !accessible.data
+      ? accessible.error
+      : accessible.data && accessible.data.data.length === 0
+        ? 'No accessible bays are mapped in this part of the map. Zoom out or move the map.'
+        : accessible.data
+          ? 'Accessible bays from OpenStreetMap: where they are, not whether one is free.'
+          : null
+    : null;
   const legend = flow.data?.data.legend;
   const hasFlow = (flow.data?.data.segments.length ?? 0) > 0;
   const selectedSegment = selected?.kind === 'segment' ? ((flow.data?.data.segments ?? []).find((segment) => segment.id === selected.id) ?? null) : null;
@@ -707,6 +739,17 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved }: {
             ))}
             {waiting ? <span className="chip glass calm" role="status">Updating live data…</span> : null}
           </div>
+          {layers.parking ? (
+            <div className="map-chips mode-chips" role="radiogroup" aria-label="Which parking bays to show">
+              <button type="button" className="chip glass small" role="radio" aria-checked={bays === 'standard'} aria-pressed={bays === 'standard'} onClick={() => { tap(); setBays('standard'); setSelected((current) => (current?.kind === 'accessible' ? null : current)); }}>
+                <Icon name="parking" /> Standard bays
+              </button>
+              <button type="button" className="chip glass small" role="radio" aria-checked={bays === 'accessible'} aria-pressed={bays === 'accessible'} onClick={() => { tap(); setBays('accessible'); setSelected((current) => (current?.kind === 'parking' ? null : current)); }}>
+                <Icon name="accessible" /> Accessible bays
+              </button>
+            </div>
+          ) : null}
+          {accessibleNote ? <div className="map-note-inline glass" role="status">{accessibleNote}</div> : null}
           {layers.transport ? (
             <div className="map-chips mode-chips" role="toolbar" aria-label="Kinds of transport to show">
               {MAP_MODES.map((entry) => (
@@ -791,6 +834,7 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved }: {
               <div className="legend-row"><span className="pin limited solid">P ~20</span> almost full (under 10%)</div>
               <div className="legend-row"><span className="pin full solid">P FULL</span> reported full</div>
               <div className="legend-row"><span className="pin unknown outline">P ?</span> unknown <span className="pin unknown dotted">P ?</span> out of date</div>
+              <div className="legend-row"><span className="pin accessible solid"><Icon name="accessible" /> 6</span> accessible bays mapped (no live count)</div>
               <div className="legend-row"><span className="fuel-pin legend-sample"><small>fuel</small>¢/L</span> price, cents a litre <span className="fuel-pin legend-sample cheap"><small>★</small>¢/L</span> cheapest after the detour</div>
               <div className="legend-row"><span className="incident-pin small"><span>!</span></span> crash or hazard <span className="incident-pin small roadworks"><span>RW</span></span> roadworks</div>
               <div className="legend-row legend-modes">
@@ -824,6 +868,12 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved }: {
               onToggleSave={(item: ParkingItem) => savedToggle({ id: item.facility.id, kind: 'car_park', name: item.facility.name, location: item.facility.location })}
               onDirections={(item: ParkingItem) => directionsTo({ name: item.facility.name, address: item.facility.address ?? '', location: item.facility.location, kind: 'parking' })}
               on3D={show3D}
+            />
+          ) : selected.kind === 'accessible' ? (
+            <AccessibleSheet
+              spot={selected.spot}
+              onClose={() => setSelected(null)}
+              onDirections={() => directionsTo({ name: selected.spot.name, address: '', location: selected.spot.location, kind: 'parking' })}
             />
           ) : selected.kind === 'fuel' ? (
             <FuelSheet

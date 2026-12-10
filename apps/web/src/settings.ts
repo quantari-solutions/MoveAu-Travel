@@ -37,6 +37,8 @@ export interface Settings {
   transitModes: TransportMode[];
   /** The Opal card public transport fares are worked out for. Kept on this device; sent only with a trip. */
   opalCard: OpalCard;
+  /** Show accessible (disabled) bays first in parking lists and on the map, for a Mobility Parking Scheme permit holder. Kept on this device, never sent. */
+  accessibleParking: boolean;
 }
 
 export const NO_FOOD_PREFERENCES: FoodPreferences = { diets: [], likes: [], avoid: [], maxPriceLevel: null };
@@ -44,6 +46,7 @@ const DEFAULTS: Settings = {
   theme: 'dark', name: '', car: '', fuelType: 'U91', consumption: 8, litres: 50, speakAnswers: 'voice', voice: null, food: NO_FOOD_PREFERENCES, mealBudget: null, favouriteCuisine: null, suggestFood: true, autoReports: true, navVoice: true, mapStyle: 'light',
   transitModes: ['train', 'metro', 'bus', 'ferry', 'light_rail', 'coach', 'replacement_bus'],
   opalCard: 'adult',
+  accessibleParking: false,
 };
 
 /** The Opal card to send with a trip or a question: nothing for Adult, which the server assumes. */

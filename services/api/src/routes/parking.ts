@@ -3,6 +3,7 @@ import type { ParkingRecord } from '@moveau/database';
 import { classifyAvailability, parkingIndicator, predictAvailability, walkingMinutes } from '@moveau/parking';
 import { CARPARK_HISTORY_PATH, parseCarparkHistory } from '@moveau/provider-adapters';
 import { PARKING_CATEGORIES, type ParkingCategory, type ParkingOccupancy } from '@moveau/shared-types';
+import { ACCESSIBLE_ATTRIBUTION, ACCESSIBLE_GAP, ACCESSIBLE_NO_LIVE_COUNT, accessibleBaysAt, type AccessibleParking } from '../accessible-parking';
 import { ApiError, envelope, latSchema, lngSchema, type AppContext } from '../http';
 import { shapeOf, TfnswError, type TfnswClient } from '../tfnsw';
 
@@ -45,7 +46,13 @@ export function thinReadings<T extends { observedAt: number }>(readings: T[], st
   return kept;
 }
 
-export function parkingRoutes(app: FastifyInstance, context: AppContext, deps: { tfnsw?: TfnswClient | null } = {}): void {
+export interface ParkingDeps {
+  tfnsw?: TfnswClient | null;
+  /** Accessible bays from OpenStreetMap; null or absent when switched off. */
+  accessible?: AccessibleParking | null;
+}
+
+export function parkingRoutes(app: FastifyInstance, context: AppContext, deps: ParkingDeps = {}): void {
   /** facility|date pairs already loaded from Transport for NSW's history, so each day is asked for once per process. */
   const loaded = new Set<string>();
 
@@ -118,13 +125,48 @@ export function parkingRoutes(app: FastifyInstance, context: AppContext, deps: {
     },
   );
 
+  app.get<{ Querystring: { lng: number; lat: number; radius: number; limit: number } }>(
+    '/parking/accessible',
+    {
+      schema: {
+        tags: ['parking'],
+        summary: 'Accessible (disabled) parking bays near a point, nearest first, from OpenStreetMap. Where the bays are, never whether they are free.',
+        querystring: {
+          type: 'object',
+          required: ['lng', 'lat'],
+          properties: {
+            lng: lngSchema, lat: latSchema,
+            radius: { type: 'integer', minimum: 50, maximum: 20_000, default: 2000 },
+            limit: { type: 'integer', minimum: 1, maximum: 200, default: 60 },
+          },
+        },
+      },
+    },
+    async (request) => {
+      const { lng, lat, radius, limit } = request.query;
+      if (!deps.accessible) throw new ApiError(503, 'NOT_AVAILABLE', 'Accessible parking from OpenStreetMap is switched off on this server.');
+      const spots = await deps.accessible.near({ lng, lat }, radius);
+      if (spots === null) throw new ApiError(502, 'UPSTREAM_UNREACHABLE', ACCESSIBLE_GAP);
+      const notices = [ACCESSIBLE_ATTRIBUTION, ACCESSIBLE_NO_LIVE_COUNT, ...(spots.length ? [] : ['No accessible bays are mapped within this distance. OpenStreetMap only knows the bays mappers have recorded.'])];
+      return envelope(context, spots.slice(0, limit), notices);
+    },
+  );
+
   app.get<{ Params: { id: string } }>(
     '/parking/facilities/:id',
-    { schema: { tags: ['parking'], summary: 'One facility with its latest availability', params: { type: 'object', properties: { id: { type: 'string', maxLength: 120 } } } } },
+    { schema: { tags: ['parking'], summary: 'One facility with its latest availability, and the accessible bays OpenStreetMap maps there', params: { type: 'object', properties: { id: { type: 'string', maxLength: 120 } } } } },
     async (request) => {
       const record = await context.store.parkingFacility(request.params.id);
       if (!record) throw new ApiError(404, 'NOT_FOUND', 'Parking facility not found.');
-      return envelope(context, present(record, context.now()));
+      // The provider's own accessible count when it has one; otherwise what mappers have recorded at this spot.
+      const mapped = record.facility.accessibleSpaces === null && !record.facility.source.synthetic ? await accessibleBaysAt(deps.accessible ?? null, record.facility.location) : { asked: false, bays: null, spotId: null };
+      const accessible =
+        record.facility.accessibleSpaces !== null
+          ? { bays: record.facility.accessibleSpaces, source: record.facility.source.providerName, liveCount: false }
+          : mapped.asked
+            ? { bays: mapped.bays, source: mapped.spotId ? 'OpenStreetMap' : null, liveCount: false }
+            : null;
+      return envelope(context, { ...present(record, context.now()), accessible }, accessible?.source === 'OpenStreetMap' ? [ACCESSIBLE_ATTRIBUTION] : []);
     },
   );
 

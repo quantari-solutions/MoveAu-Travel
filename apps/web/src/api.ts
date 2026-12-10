@@ -73,6 +73,27 @@ export interface ParkingItem {
   indicator: Indicator;
   distanceMetres: number | null;
   walkingMinutes: number | null;
+  /**
+   * Accessible (disabled) bays at this car park: the provider's own count, or
+   * what OpenStreetMap maps there. Never a live count: no feed counts them.
+   * Null when nothing is known either way.
+   */
+  accessible?: { bays: number | null; source: string | null; liveCount: false } | null;
+}
+
+/** An accessible (disabled) parking spot from OpenStreetMap: where the bays are, never whether one is free. */
+export interface AccessibleSpot {
+  id: string;
+  name: string;
+  location: { lng: number; lat: number };
+  /** 'car_park': a car park with accessible bays among its others. 'bays': a marked accessible bay or group of them by itself. */
+  kind: 'car_park' | 'bays';
+  /** Accessible bays mapped, or null when OpenStreetMap says there are some but not how many. */
+  bays: number | null;
+  totalSpaces: number | null;
+  fee: boolean | null;
+  operator: string | null;
+  distanceMetres: number;
 }
 
 export interface PriceView {
@@ -352,6 +373,7 @@ export const api = {
   parkingNearby: (lng: number, lat: number, radius = 2500, categories?: string) =>
     request<ParkingItem[]>(`/parking/nearby?lng=${lng}&lat=${lat}&radius=${radius}${categories ? `&categories=${categories}` : ''}`),
   facility: (id: string) => request<ParkingItem>(`/parking/facilities/${encodeURIComponent(id)}`),
+  accessibleParking: (lng: number, lat: number, radius = 2500) => request<AccessibleSpot[]>(`/parking/accessible?lng=${lng}&lat=${lat}&radius=${Math.min(20_000, Math.round(radius))}`),
   prediction: (id: string, arriveAt: string) =>
     request<{ facilityId: string; arriveAt: string; prediction: Prediction; live?: PredictionLive | null; note?: string | null }>(`/parking/facilities/${encodeURIComponent(id)}/prediction?arriveAt=${encodeURIComponent(arriveAt)}`),
   history: (id: string, hours = 24) => request<{ readings: Array<{ observedAt: string; available: number }> }>(`/parking/facilities/${encodeURIComponent(id)}/history?hours=${hours}`),

@@ -170,6 +170,13 @@ export const envSchema = z.object({
    */
   ENABLE_FOOD_PLACES: bool(true),
   /**
+   * Accessible (disabled) parking bays from OpenStreetMap through Overpass
+   * (free, ODbL). No live feed counts accessible bays: Transport for NSW
+   * counts standard bays only. This shows where the bays are, never whether
+   * one is free, and the app says so. Not called in demo mode.
+   */
+  ENABLE_ACCESSIBLE_PARKING: bool(true),
+  /**
    * Restaurant search by name over Google Places (Text Search), which knows
    * practically every restaurant in Australia where OpenStreetMap knows only
    * the mapped ones. Paid: it also needs ENABLE_PAID_APIS, a budget and

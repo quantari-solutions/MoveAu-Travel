@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { api, type CongestionLevel, type FuelItem, type ParkingItem, type ParkingZone, type Prediction, type PredictionLive, type TrafficIncident, type TrafficSegment, type VehiclePosition } from '../api';
+import { api, type AccessibleSpot, type CongestionLevel, type FuelItem, type ParkingItem, type ParkingZone, type Prediction, type PredictionLive, type TrafficIncident, type TrafficSegment, type VehiclePosition } from '../api';
 import { DemoTag, ErrorNote, Icon, Loading, Pin, StateTag } from '../components';
-import { age, centsPerLitre, clock, money, parkingStateText } from '../format';
+import { accessibleBaysText, age, centsPerLitre, clock, distance, money, parkingStateText } from '../format';
 import { onRefresh, trackRefresh } from '../refresh';
 import { useApi } from '../settings';
 import { headingText, lineName, modeColour, modeName, occupancyText, speedKmh } from '../transitLines';
@@ -163,6 +163,9 @@ export function FacilitySheet({ id, onClose, saved, onToggleSave, onDirections, 
         Updated {age(o?.source.observedAt ?? null, Date.now())} · Source: {f.source.providerName}
         {o?.approximate ? ' · counts are estimates' : ''}
       </p>
+      <p className="access-line">
+        <Icon name="accessible" /> {accessibleBaysText(item.accessible ?? null, f.accessibleSpaces)}
+      </p>
       {history.data ? <Sparkline readings={history.data.data.readings} capacity={o?.capacity ?? f.totalSpaces} /> : null}
       <div className="notice" style={{ fontSize: 13 }}>
         <strong>Price:</strong> {priceText}
@@ -219,6 +222,37 @@ export function FacilitySheet({ id, onClose, saved, onToggleSave, onDirections, 
         ) : null}
         <SaveButton saved={saved} onToggle={() => onToggleSave(item)} />
       </div>
+    </div>
+  );
+}
+
+/** An accessible (disabled) parking spot from OpenStreetMap: where it is and how many bays, never whether one is free. */
+export function AccessibleSheet({ spot, onClose, onDirections }: { spot: AccessibleSpot; onClose: () => void; onDirections: () => void }) {
+  const bays = spot.bays === null ? 'Accessible bays: some, number not mapped' : spot.bays === 1 ? '1 accessible bay' : `${spot.bays} accessible bays`;
+  return (
+    <div className="list">
+      <div className="card-title" style={{ marginBottom: 0 }}>
+        <div>
+          <p className="section-label">{spot.kind === 'car_park' ? 'Car park with accessible bays' : 'Accessible parking'}</p>
+          <h2 style={{ fontSize: 19 }}>{spot.name}</h2>
+          <p className="faint">{distance(spot.distanceMetres)} from the middle of the map{spot.operator ? ` · ${spot.operator}` : ''}</p>
+        </div>
+        <Close onClose={onClose} />
+      </div>
+      <div className="legs">
+        <span className="pin accessible solid"><Icon name="accessible" /> {spot.bays === null ? '?' : spot.bays}</span>
+        <span className="tag neutral">no live count</span>
+      </div>
+      <p className="muted">
+        {bays}
+        {spot.kind === 'car_park' && spot.totalSpaces !== null ? ` of ${spot.totalSpaces} in the car park` : ''}.
+        {spot.fee === true ? ' A fee applies.' : spot.fee === false ? ' Free parking.' : ''}
+      </p>
+      <p className="faint">Where the bays are, from OpenStreetMap. Nobody counts whether accessible bays are free, so none is shown. A Mobility Parking Scheme permit must be displayed.</p>
+      <div className="sheet-actions">
+        <DirectionsButton onClick={onDirections} />
+      </div>
+      <p className="faint">© OpenStreetMap contributors (ODbL).</p>
     </div>
   );
 }

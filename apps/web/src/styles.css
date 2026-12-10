@@ -925,6 +925,41 @@ label.field {
   background: repeating-linear-gradient(135deg, #f0c44c 0 6px, #d4a017 6px 12px);
   color: #1a1200;
 }
+/* Accessible (disabled) bays: blue with the wheelchair symbol, a count of bays mapped, never of free bays. */
+.pin.accessible {
+  background: #2f6fe0;
+  color: #fff;
+}
+.pin.accessible svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+.access-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.access-line svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.bays-switch {
+  margin-bottom: 10px;
+}
+.bays-switch button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+.bays-switch button svg {
+  width: 14px;
+  height: 14px;
+}
 .pin.unknown {
   background: var(--card);
   color: var(--text-muted);

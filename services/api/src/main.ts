@@ -4,6 +4,7 @@ import { loadConfig } from '@moveau/configuration';
 import { IngestionWorker, openStore } from '@moveau/ingestion-worker';
 import { CAMERA_FILES, CAMERA_URLS, createCameras } from './cameras';
 import { createFoodPlaces } from './food-places';
+import { createAccessibleParking } from './accessible-parking';
 import { createOpalDistances, OPAL_DISTANCES_FILE } from './opal-distances';
 import { checkProviders, summariseVehicles } from './provider-check';
 import { USER_AGENT } from './routing';
@@ -28,8 +29,12 @@ const suburbs = config.ENABLE_ROUTING ? await loadSuburbs().catch(() => null) : 
 // Places to eat from OpenStreetMap (Overpass), asked for per trip and cached for an hour.
 let logFood: (event: Record<string, unknown>) => void = () => undefined;
 const foodPlaces = config.ENABLE_FOOD_PLACES ? createFoodPlaces({ fetch, url: config.OVERPASS_URL, now: Date.now, userAgent: USER_AGENT, log: (event) => logFood(event) }) : null;
-const app = await buildServer({ config, store, storeNotices: notices, logger: true, webRoot, opalDistances, cameras, suburbs, foodPlaces });
+// Accessible (disabled) bays from OpenStreetMap, the same servers, cached for six hours: no live feed counts them.
+let logAccessible: (event: Record<string, unknown>) => void = () => undefined;
+const accessibleParking = config.ENABLE_ACCESSIBLE_PARKING && config.DATA_MODE !== 'demo' ? createAccessibleParking({ fetch, url: config.OVERPASS_URL, now: Date.now, userAgent: USER_AGENT, log: (event) => logAccessible(event) }) : null;
+const app = await buildServer({ config, store, storeNotices: notices, logger: true, webRoot, opalDistances, cameras, suburbs, foodPlaces, accessibleParking });
 logFood = (event) => app.log.info(event);
+logAccessible = (event) => app.log.info(event);
 if (config.ENABLE_ROUTING) app.log.info({ event: 'suburbs', loaded: suburbs?.size ?? 0 });
 logDistances = (event) => app.log.info(event);
 logCameras = (event) => app.log.info(event);

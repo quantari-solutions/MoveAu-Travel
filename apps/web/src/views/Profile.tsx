@@ -512,6 +512,13 @@ function YouCard({ settings, update }: { settings: Settings; update: (patch: Par
         <NumberField label="Consumption (L/100 km)" value={settings.consumption} min={2} max={40} step={0.1} fallback={8} onChange={(consumption) => update({ consumption })} />
       </div>
       <p className="faint" style={{ marginTop: 10 }}>Nearby and the Drive tab use this: the cheapest fuel for your car, what a full tank costs, and the fuel a route burns. It stays on this phone.</p>
+      <label className="switch-row" style={{ marginTop: 14 }}>
+        <span>
+          <strong>Accessible parking first</strong>
+          <span className="faint">For a Mobility Parking Scheme permit. Parking lists and the map open on accessible (disabled) bays; you can switch to standard bays any time. Where the bays are comes from OpenStreetMap; no live feed counts them.</span>
+        </span>
+        <input type="checkbox" role="switch" className="switch" checked={settings.accessibleParking} onChange={(event) => update({ accessibleParking: event.target.checked })} />
+      </label>
     </Card>
   );
 }
