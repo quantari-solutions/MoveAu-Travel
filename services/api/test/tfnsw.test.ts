@@ -305,7 +305,16 @@ describe('live trips and place search on the server', () => {
       const url = new URL(input);
       calls.push(url);
       if (url.hostname === 'api.transport.nsw.gov.au') {
-        if (url.pathname === '/v1/tp/stop_finder') return stopFinderUp ? Response.json(STOP_FINDER) : new Response('busy', { status: 503 });
+        if (url.pathname === '/v1/tp/stop_finder') {
+          if (!stopFinderUp) return new Response('busy', { status: 503 });
+          // "scho": the general answer is streets and places named School; only the stops-only answer carries the station.
+          if (url.searchParams.get('name_sf') === 'scho') {
+            return Response.json(url.searchParams.get('type_sf') === 'stop'
+              ? { locations: [{ id: '2155382', name: 'School Rd at Galston Rd, Galston', disassembledName: 'School Rd at Galston Rd', type: 'stop', productClasses: [5], coord: [-33.65, 151.04], matchQuality: 900, parent: { name: 'Galston' } }, { id: '276220', name: 'Schofields Station, Schofields', disassembledName: 'Schofields Station', type: 'stop', productClasses: [1], coord: [-33.6966, 150.8697], matchQuality: 800, parent: { name: 'Schofields' } }] }
+              : { locations: [{ id: 'street:2', name: 'School Rd, Galston', disassembledName: 'School Rd', type: 'street', coord: [-33.65, 151.04], matchQuality: 950, isBest: true, parent: { name: 'Galston' } }, { id: 'poi:1', name: 'Big School, Darlinghurst', disassembledName: 'Big School', type: 'poi', coord: [-33.88, 151.22], matchQuality: 900, parent: { name: 'Darlinghurst' } }] });
+          }
+          return Response.json(STOP_FINDER);
+        }
         if (url.pathname === '/v1/tp/trip') return tripStatus === 200 ? Response.json(TRIP) : new Response('no', { status: tripStatus });
         if (url.pathname === '/v1/carpark/history') {
           // Each past day: 100 of 300 spaces free from 9 to 10 am, every 5 minutes.
@@ -391,6 +400,20 @@ describe('live trips and place search on the server', () => {
     photonUp = true;
     expect(response.statusCode).toBe(200);
     expect(response.json().data.map((place: { name: string }) => place.name)).toEqual(['Schofields', 'Schofields Station', 'Schofields Rd', 'Schofields Rd at Junction Rd']);
+  });
+
+  it('always carries the station: a stops-only question is asked as well, and stations go ahead of bus stops', async () => {
+    const response = await app.inject({ method: 'GET', url: '/api/v1/places/search?q=scho' });
+    expect(response.statusCode).toBe(200);
+    expect(response.json().data.map((place: { name: string; kind: string }) => [place.name, place.kind])).toEqual([
+      ['School Rd', 'street'],
+      ['Big School', 'place'],
+      ['Schofields Station', 'station'],
+      ['School Rd at Galston Rd', 'stop'],
+      ['Schofields Park', 'park'],
+    ]);
+    const asked = calls.filter((url) => url.pathname === '/v1/tp/stop_finder' && url.searchParams.get('name_sf') === 'scho').map((url) => url.searchParams.get('type_sf'));
+    expect(asked.sort()).toEqual(['any', 'stop']);
   });
 
   it('adds OpenStreetMap places after Transport for NSW ones', async () => {

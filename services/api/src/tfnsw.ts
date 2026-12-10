@@ -122,8 +122,9 @@ export function lngLatOf(value: unknown): LngLat | null {
 // Stop finder: places as you type
 // ---------------------------------------------------------------------------
 
-export function stopFinderParams(query: string): Record<string, string> {
-  return { outputFormat: 'rapidJSON', type_sf: 'any', name_sf: query, coordOutputFormat: 'EPSG:4326', TfNSWSF: 'true', version: TP_VERSION };
+/** Stop finder query: 'any' for suburbs, streets, places and stops together; 'stop' for stations and stops only. */
+export function stopFinderParams(query: string, type: 'any' | 'stop' = 'any'): Record<string, string> {
+  return { outputFormat: 'rapidJSON', type_sf: type, name_sf: query, coordOutputFormat: 'EPSG:4326', TfNSWSF: 'true', version: TP_VERSION };
 }
 
 const KIND_OF_TYPE: Record<string, { kind: string; label: string }> = {
@@ -170,6 +171,12 @@ export function placesFromStopFinder(body: unknown, limit = 10): Place[] {
     places.push(stopId ? { name, address, location, kind, stopId } : { name, address, location, kind });
     if (places.length >= limit) break;
   }
+  // Among the stops, stations (train, Metro, light rail) ahead of bus stops, so "Scho" offers Schofields Station before School Rd stops; suburbs, streets and places keep their slots.
+  const slots = places.map((place, index) => (place.kind === 'station' || place.kind === 'stop' ? index : -1)).filter((index) => index >= 0);
+  const stops = slots.map((index) => places[index]!);
+  [...stops.filter((place) => place.kind === 'station'), ...stops.filter((place) => place.kind !== 'station')].forEach((place, at) => {
+    places[slots[at]!] = place;
+  });
   return places;
 }
 

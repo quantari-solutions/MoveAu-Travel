@@ -199,7 +199,14 @@ export function directionsRoutes(app: FastifyInstance, context: AppContext, deps
         // Transport for NSW's place finder (suburbs, stations, streets, landmarks in NSW) and
         // Photon (OpenStreetMap, all of Australia) are asked together; either one is enough.
         const tfnsw = deps.tfnsw?.configured && context.config.ENABLE_TFNSW_TRIP_PLANNER ? deps.tfnsw : null;
-        const fromTfnsw = tfnsw ? tfnsw.get('/v1/tp/stop_finder', stopFinderParams(q)).then((body) => placesFromStopFinder(body, 7)) : Promise.resolve<Place[]>([]);
+        // Two stop finder questions: everything (suburbs, streets, places, stops) in its own order, then stations and stops only, so
+        // "Scho" always carries Schofields Station even when streets and places named School outrank it. Each tab ranks the kinds itself.
+        const fromTfnsw = tfnsw
+          ? Promise.all([
+              tfnsw.get('/v1/tp/stop_finder', stopFinderParams(q)).then((body) => placesFromStopFinder(body, 7)),
+              tfnsw.get('/v1/tp/stop_finder', stopFinderParams(q, 'stop')).then((body) => placesFromStopFinder(body, 5), () => [] as Place[]),
+            ]).then(([everything, stops]) => mergePlaces(everything, stops, 9))
+          : Promise.resolve<Place[]>([]);
         const params = new URLSearchParams({ q, limit: '8', lang: 'en', bbox: '112,-44.5,154.5,-9' });
         if (near) {
           params.set('lon', String(near.lng));
