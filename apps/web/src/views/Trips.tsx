@@ -195,7 +195,7 @@ interface Suggestion {
  * and OpenStreetMap on the MoveAU server, nearest first. What is typed is
  * not stored or logged.
  */
-function PlaceField({ label, value, onPick, onHere }: { label: string; value: Spot | null; onPick: (spot: Spot) => void; onHere: () => void }) {
+function PlaceField({ label, value, onPick, onHere, here = true }: { label: string; value: Spot | null; onPick: (spot: Spot) => void; onHere: () => void; /** Whether "My location" is offered: only where a trip starts, never where it ends. */ here?: boolean }) {
   const [text, setText] = useState(value?.name ?? '');
   const [open, setOpen] = useState(false);
   const [found, setFound] = useState<FoundPlace[] | null>(null);
@@ -258,7 +258,7 @@ function PlaceField({ label, value, onPick, onHere }: { label: string; value: Sp
   const local: Suggestion[] = [];
   // This tab plans everything but driving, so stations and wharves come first, then bus and light rail stops, then other places, and a suburb last.
   const remote: Suggestion[] = (typing ? stationsFirst(found ?? []) : []).map((place) => ({ key: `found:${place.name}|${place.location.lng},${place.location.lat}`, name: place.name, address: place.address, detail: [kindLabel(place.kind), farWords(place, fix)].filter(Boolean).join(' · '), location: place.location, stopId: place.stopId ?? null }));
-  const hereItem: Suggestion[] = !typing || 'my location'.startsWith(lower) ? [{ key: 'here', name: HERE, detail: fix ? 'Where you are now' : 'Uses your phone’s location', location: null, here: true }] : [];
+  const hereItem: Suggestion[] = here && (!typing || 'my location'.startsWith(lower)) ? [{ key: 'here', name: HERE, detail: fix ? 'Where you are now' : 'Uses your phone’s location', location: null, here: true }] : [];
   const suggestions = [...hereItem, ...local, ...remote].slice(0, 12);
 
   // Blur closes the list a moment later, by which time a pick may have changed the value: read the latest one.
@@ -324,7 +324,7 @@ function PlaceField({ label, value, onPick, onHere }: { label: string; value: Sp
           }
         }}
       />
-      {open ? (
+      {open && (suggestions.length > 0 || typing) ? (
         <div className="place-suggest" id={listId} role="listbox" aria-label={`${label} suggestions`} onMouseDown={(event) => event.preventDefault()}>
           {suggestions.map((item, index) => (
             <button
@@ -539,7 +539,7 @@ function PlanTrip({ settings, theme }: { settings: Settings; theme: 'dark' | 'li
           >
             <Icon name="swap" />
           </button>
-          <PlaceField label="To" value={to} onPick={(spot) => { setNote(null); setTo(spot); }} onHere={() => void pickHere('to')()} />
+          <PlaceField label="To" value={to} here={false} onPick={(spot) => { setNote(null); setTo(spot); }} onHere={() => void pickHere('to')()} />
         </div>
         <div className="segmented" role="group" aria-label="When">
           {([['now', 'Leave now'], ['depart', 'Leave at'], ['arrive', 'Arrive by']] as Array<[When, string]>).map(([choice, label]) => (

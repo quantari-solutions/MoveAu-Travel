@@ -54,7 +54,7 @@ Directions on the map are for **driving**: the fastest and shortest routes, the 
 
 The Trips tab has its own layout, not a timetable. Under From, To and Leave now / Leave at / Arrive by (places search as you type, suburbs instantly), a pill says how many **alerts** touch the trip and unfolds them on tap. Then:
 
-**From and To start blank** every time the tab opens, and go blank again as soon as a trip is on the board, so the traveller picks the suburb, station or stop they mean for the next trip. Nothing is planned until both are picked (a destination asked for on the map or spoken still plans from My location at once). Refresh re-plans the trip on the board.
+**From and To start blank** every time the tab opens, and go blank again as soon as a trip is on the board, so the traveller picks the suburb, station or stop they mean for the next trip. To offers nothing until the traveller types (My location is a start, never an end, so only From offers it). Nothing is planned until both are picked (a destination asked for on the map or spoken still plans from My location at once). Refresh re-plans the trip on the board.
 
 **Station to station is literal.** When both ends are a station or stop picked from the search (Victoria Cross Station → Tallawong Station), the planner is asked by Transport for NSW stop id, and only journeys that board at the first stop and alight at the second are shown: direct services first, the next three by departure. A metro plus bus plus walk that ends at a nearby street stop is not offered, and neither are Park&Ride, Walk or Cycle. When no such service runs, the board says so instead of showing journeys through other stops. A suburb or address at either end keeps the full answer: every way to go, with changes and walks.
 
