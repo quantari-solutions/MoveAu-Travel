@@ -5,7 +5,7 @@ import { MemoryStore } from '@moveau/database';
 import { normaliseCarpark, parseCarparkHistory } from '@moveau/provider-adapters';
 import { bestLiveJourney, liveDisruptions, liveLegs, type ParkingRecordLike } from '@moveau/trips';
 import { buildServer } from '../src/index';
-import { parkAndRideCandidates, plannerGap } from '../src/live-trips';
+import { parkAndRideCandidates, plannerGap, stopToStop } from '../src/live-trips';
 import { checkProviders, summariseVehicles } from '../src/provider-check';
 import { mergePlaces } from '../src/routes/directions';
 import { sydneyDate, thinReadings } from '../src/routes/parking';
@@ -90,9 +90,9 @@ describe('Transport for NSW readers', () => {
   it('turns stop finder results into suburbs, stations, stops and streets, best match first', () => {
     expect(placesFromStopFinder(STOP_FINDER)).toEqual([
       { name: 'Schofields', address: 'NSW', location: { lng: 150.873, lat: -33.697 }, kind: 'suburb' },
-      { name: 'Schofields Station', address: 'Schofields, NSW', location: { lng: 150.8697, lat: -33.6966 }, kind: 'station' },
+      { name: 'Schofields Station', address: 'Schofields, NSW', location: { lng: 150.8697, lat: -33.6966 }, kind: 'station', stopId: '276220' },
       { name: 'Schofields Rd', address: 'Rouse Hill, NSW', location: { lng: 150.9, lat: -33.68 }, kind: 'street' },
-      { name: 'Schofields Rd at Junction Rd', address: 'Rouse Hill, NSW', location: { lng: 150.913, lat: -33.681 }, kind: 'stop' },
+      { name: 'Schofields Rd at Junction Rd', address: 'Rouse Hill, NSW', location: { lng: 150.913, lat: -33.681 }, kind: 'stop', stopId: '2155123' },
     ]);
     expect(placesFromStopFinder({ locations: 'nope' })).toEqual([]);
     expect(placesFromStopFinder(null)).toEqual([]);
@@ -102,6 +102,26 @@ describe('Transport for NSW readers', () => {
     expect(sydneyDateTime(NOW)).toEqual({ date: '20261208', time: '0900' });
     const params = tripParams(CASTLE_HILL.location, CHATSWOOD.location, NOW, 'arrive');
     expect(params).toMatchObject({ depArrMacro: 'arr', itdDate: '20261208', itdTime: '0900', type_origin: 'coord', name_origin: '151.004000:-33.729700:EPSG:4326', name_destination: '151.180600:-33.796900:EPSG:4326', outputFormat: 'rapidJSON' });
+  });
+
+  it('asks by stop id when the traveller picked a station or stop, so the journey starts and ends at that stop', () => {
+    const params = tripParams({ ...CASTLE_HILL.location, stopId: '2154392' }, { ...CHATSWOOD.location, stopId: '206710' }, NOW, 'depart');
+    expect(params).toMatchObject({ depArrMacro: 'dep', type_origin: 'stop', name_origin: '2154392', type_destination: 'stop', name_destination: '206710', calcNumberOfTrips: '6' });
+  });
+
+  it('station to station: keeps only journeys boarding at the first stop and alighting at the second, direct ones first, next three', () => {
+    const leg = (mode: 'metro' | 'bus' | 'walk', from: string, to: string, startAt: number, endAt: number) => ({ mode, label: `${mode} ${from} to ${to}`, startAt, endAt, distanceKm: null, line: mode === 'metro' ? 'M1' : mode === 'bus' ? '732' : null, live: true, from, to });
+    const journey = (departAt: number, legs: ReturnType<typeof leg>[]) => ({ departAt, arriveAt: legs[legs.length - 1]!.endAt, legs, lines: [], fareCents: null, alerts: [], delays: [] });
+    const metro = (at: number) => journey(at, [leg('metro', 'Victoria Cross Station, Platform 1', 'Tallawong Station, Platform 2', at, at + 40)]);
+    // Bus to a street stop and a walk to the station: not stop to stop, so never shown for a station-to-station ask.
+    const viaBus = journey(5, [leg('metro', 'Victoria Cross Station', 'Castle Hill Station', 5, 25), leg('bus', 'Castle Hill Station', 'Schofields Rd after Ridgeline Dr', 30, 60), leg('walk', 'Schofields Rd after Ridgeline Dr', 'Tallawong Station', 60, 78)]);
+    const withChange = journey(6, [leg('metro', 'Victoria Cross Station', 'Chatswood Station', 6, 20), leg('metro', 'Chatswood Station, Platform 1', 'Tallawong Station', 24, 55)]);
+    const fromElsewhere = journey(1, [leg('walk', 'North Sydney Station', 'Victoria Cross Station', 1, 8), leg('metro', 'North Sydney Station', 'Tallawong Station', 10, 50)]);
+    const found = [viaBus, metro(40), metro(10), fromElsewhere, withChange, metro(20), metro(30)];
+    expect(stopToStop(found, 'Victoria Cross Station', 'Tallawong Station').map((item) => item.departAt)).toEqual([10, 20, 30]);
+    // Nothing direct: a journey that still boards and alights at the two stops is kept; the others are not.
+    expect(stopToStop([viaBus, withChange, fromElsewhere], 'Victoria Cross Station', 'Tallawong Station')).toEqual([withChange]);
+    expect(stopToStop([viaBus, fromElsewhere], 'Victoria Cross Station', 'Tallawong Station')).toEqual([]);
   });
 
   it('reads journeys with real-time times, delays, alerts and the adult fare, and skips cancelled ones', () => {

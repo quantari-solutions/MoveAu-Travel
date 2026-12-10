@@ -93,6 +93,13 @@ const ICONS: Record<string, ReactNode> = {
   pin: <path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11zm0-8.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z" />,
   drive: <path d="M5 17h2m10 0h2M4 13l2-6h12l2 6v5H4zM4 13h16M8 21v-3M16 21v-3" />,
   public_transport: <path d="M7 3h10a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3zM4 11h16M8 15h.01M16 15h.01M7 21l2-3m8 3-2-3" />,
+  // One sign per kind of service, so a traveller can tell a train from a metro, bus, ferry, light rail or coach at a glance.
+  train: <path d="M6 4h12a2 2 0 0 1 2 2v9a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V6a2 2 0 0 1 2-2zM4 11h16M8 14.5h.01M16 14.5h.01M8 21l1.5-3M16 21l-1.5-3M9 4V2h6v2" />,
+  metro: <path d="M4 20V8l4 7 4-7 4 7 4-7v12M4 11h16" />,
+  bus: <path d="M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM3 10h18M7 14.5h.01M17 14.5h.01M6 18v3M18 18v3" />,
+  coach: <path d="M3 7h16a2 2 0 0 1 2 2v7H3zM3 12h18M7 16v3M17 16v3M6 7V5h10v2" />,
+  ferry: <path d="M4 17c2 2 4 2 6 0s4-2 6 0 4 2 4 0M6 15l-1-5h14l-1 5M9 10V6h6v4M12 3v3" />,
+  light_rail: <path d="M7 5h10a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM5 11h14M9 14h.01M15 14h.01M8 20l1-3M16 20l-1-3M10 5l2-3 2 3" />,
   park_and_ride: <path d="M4 4h16v16H4zM9 17V7h4a3 3 0 0 1 0 6H9" />,
   walk: <path d="M13 4a1.5 1.5 0 1 0 0-.01M10 21l2-6 3 3v3m-5-9 1-4 4 3 3 1M11 8l-3 2-1 4" />,
   cycle: <path d="M6 18a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zm12 0a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM6 14.5 9 8h5l4 6.5M9 8 12 14.5h-6M14 5h2" />,

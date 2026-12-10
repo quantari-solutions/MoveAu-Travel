@@ -29,12 +29,21 @@ function useNow(): number {
   return now;
 }
 
+/** One sign per ride, in order: the kind of service (icon and word) and its line, so "Metro M1" and "Bus 732" are never mistaken for each other. */
 function Lines({ option }: { option: TransitOption }) {
-  const items = option.lines.length ? option.lines.map((line, index) => ({ text: line, mode: option.modes[Math.min(index, option.modes.length - 1)] ?? 'train' })) : option.modes.map((mode) => ({ text: RIDE_LABELS[mode], mode }));
+  const rides = option.legs.filter(isRide);
+  const items = rides.length
+    ? rides.map((leg) => ({ mode: leg.mode, line: leg.line ?? leg.label.match(/^(\S+)\s+(?:from|to|metro|train)\b/i)?.[1]?.replace(/^(bus|service)$/i, '') ?? null }))
+    : option.modes.map((mode, index) => ({ mode, line: option.lines[index] ?? null }));
+  const label = items.map((item) => [RIDE_LABELS[item.mode], item.line].filter(Boolean).join(' ')).join(', ');
   return (
-    <span className="jl-lines" aria-label={option.lines.length ? `Lines ${option.lines.join(', ')}` : undefined}>
+    <span className="jl-lines" aria-label={label || undefined}>
       {items.slice(0, 4).map((item, index) => (
-        <span key={`${item.text}:${index}`} className={`jl-line ${item.mode}`}>{item.text}</span>
+        <span key={`${item.mode}:${item.line}:${index}`} className={`jl-line ${item.mode}`}>
+          <Icon name={item.mode} />
+          <span className="jl-line-mode">{RIDE_LABELS[item.mode]}</span>
+          {item.line ? <span className="jl-line-no">{item.line}</span> : null}
+        </span>
       ))}
       {items.length > 4 ? <span className="jl-line more">+{items.length - 4}</span> : null}
     </span>

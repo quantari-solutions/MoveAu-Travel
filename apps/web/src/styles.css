@@ -3276,6 +3276,11 @@ button.row:active {
 .jl-line.ferry { background: var(--line-ferry); }
 .jl-line.light_rail { background: var(--line-light_rail); }
 .jl-line.more { background: var(--bg-alt); color: var(--text-muted); }
+/* A mode sign: the service's icon, its kind in words and its line, so metro, train, bus and ferry are told apart at a glance. */
+.jl-line { display: inline-flex; align-items: center; gap: 4px; }
+.jl-line svg { width: 13px; height: 13px; flex: none; }
+.jl-line-mode { font-weight: 700; letter-spacing: 0.01em; }
+.jl-line-no { padding-left: 4px; border-left: 1px solid rgba(255, 255, 255, 0.45); }
 .jl-strip {
   display: flex;
   gap: 2px;

@@ -67,6 +67,8 @@ export interface Place {
   address: string;
   location: LngLat;
   kind: string | null;
+  /** Transport for NSW's id for a station or stop, so a trip can be planned to the stop itself, not to a point near it. */
+  stopId?: string;
 }
 
 // ---------------------------------------------------------------------------

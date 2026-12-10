@@ -3,7 +3,7 @@ import type { LngLat } from '@moveau/shared-types';
 import { bestLiveJourney, type LiveParkAndRide, type LiveTransitJourney, type ParkingRecordLike, type RoadTime, type TripData } from '@moveau/trips';
 import { routeFromTrip, USER_AGENT, valhallaRequest, type TravelMode, type ValhallaResponse } from './routing';
 import type { RailDistances } from './opal-fares';
-import { journeysFromTrip, shapeOf, TfnswError, tripParams, type TfnswClient } from './tfnsw';
+import { journeysFromTrip, shapeOf, TfnswError, tripParams, type TfnswClient, type TripEnd } from './tfnsw';
 
 /**
  * Gathers the live parts of a trip briefing: public transport and Park&Ride
@@ -24,8 +24,11 @@ export interface LiveTripDeps {
 }
 
 export interface LiveTripInput {
-  from: LngLat;
-  to: LngLat;
+  from: TripEnd;
+  to: TripEnd;
+  /** The names the traveller gave the ends, for keeping station-to-station journeys to those stations. */
+  fromName?: string;
+  toName?: string;
   at: number;
   timeKind: 'depart' | 'arrive';
   /** Park&Ride car parks near the start. */
@@ -60,7 +63,32 @@ export async function roadTime(deps: LiveTripDeps, from: LngLat, to: LngLat, mod
   }
 }
 
-async function planTransit(deps: LiveTripDeps, from: LngLat, to: LngLat, at: number, timeKind: 'depart' | 'arrive', purpose: string): Promise<LiveTransitJourney[]> {
+/** The stop's name as the planner's legs name it: "Tallawong Station, Platform 1" and "Tallawong Station" are the same stop. */
+const sameStop = (legName: string | null | undefined, wanted: string): boolean => {
+  const clean = (text: string) => text.toLowerCase().replace(/,.*$/, '').replace(/\s+(platform|stand|wharf)\s+\S+$/i, '').trim();
+  return !!legName && clean(legName) === clean(wanted);
+};
+
+/**
+ * Station to station means exactly that: journeys that board at the stop
+ * asked for and alight at the stop asked for, with no detour through another
+ * stop. When a direct service runs, only direct services are kept; the next
+ * three by departure are shown.
+ */
+export function stopToStop(journeys: LiveTransitJourney[], fromName: string, toName: string, keep = 3): LiveTransitJourney[] {
+  const rides = (journey: LiveTransitJourney) => journey.legs.filter((leg) => leg.mode !== 'walk' && leg.mode !== 'wait' && leg.mode !== 'cycle');
+  const exact = journeys.filter((journey) => {
+    const legs = rides(journey);
+    const first = legs[0];
+    const last = legs[legs.length - 1];
+    return !!first && !!last && sameStop(first.from, fromName) && sameStop(last.to, toName);
+  });
+  const direct = exact.filter((journey) => rides(journey).length === 1);
+  const chosen = (direct.length ? direct : exact).sort((a, b) => a.departAt - b.departAt);
+  return chosen.slice(0, keep);
+}
+
+async function planTransit(deps: LiveTripDeps, from: TripEnd, to: TripEnd, at: number, timeKind: 'depart' | 'arrive', purpose: string): Promise<LiveTransitJourney[]> {
   const started = Date.now();
   try {
     const body = await deps.tfnsw!.get('/v1/tp/trip', tripParams(from, to, at, timeKind));
@@ -109,8 +137,12 @@ export async function gatherLiveTrip(deps: LiveTripDeps, input: LiveTripInput): 
   }
 
   // Public transport for the whole trip.
+  const stopsOnly = !!from.stopId && !!to.stopId && !!input.fromName && !!input.toName;
   const transitPromise = planTransit(deps, from, to, at, timeKind, 'public_transport').then(
-    (journeys) => ({ journeys, gap: journeys.length ? null : 'Transport for NSW found no public transport for this trip at this time.' }),
+    (found) => {
+      const journeys = stopsOnly ? stopToStop(found, input.fromName!, input.toName!) : found;
+      return { journeys, gap: journeys.length ? null : found.length ? `Transport for NSW found no service from ${input.fromName} to ${input.toName} at this time, only journeys through other stops.` : 'Transport for NSW found no public transport for this trip at this time.' };
+    },
     (error: unknown) => ({ journeys: [] as LiveTransitJourney[], gap: plannerGap(error) }),
   );
 

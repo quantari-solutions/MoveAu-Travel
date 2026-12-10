@@ -46,6 +46,7 @@ const placeSchema = {
   properties: {
     name: { type: 'string', minLength: 1, maxLength: 80 },
     location: { type: 'object', additionalProperties: false, required: ['lng', 'lat'], properties: { lng: lngSchema, lat: latSchema } },
+    stopId: { type: 'string', minLength: 1, maxLength: 40, pattern: '^[A-Za-z0-9:_-]+$', description: "Transport for NSW's stop id when the place is a station or stop: the trip is then planned from or to that stop itself." },
   },
 } as const;
 
@@ -80,8 +81,8 @@ export const tripBodySchema = {
 } as const;
 
 export interface TripBody {
-  from: { name?: string; location: LngLat };
-  to: { name?: string; location: LngLat };
+  from: { name?: string; location: LngLat; stopId?: string };
+  to: { name?: string; location: LngLat; stopId?: string };
   at?: string;
   timeKind?: 'depart' | 'arrive';
   vehicle?: { fuelType?: FuelType; litres?: number; consumption?: number };
@@ -218,8 +219,13 @@ export function tripRoutes(app: FastifyInstance, context: AppContext, deps: { li
       const timeKind = body.timeKind ?? 'depart';
       // Live public transport, Park&Ride and road routes, when the server has them. Sample-data mode keeps its own network.
       const gathered = deps.live && !demo
-        ? await gatherLiveTrip({ ...deps.live, log: (event) => request.log.info(event) }, { from, to, at, timeKind, parkAndRide: fresh(parkAndRide).filter((record) => !record.facility.source.synthetic) })
+        ? await gatherLiveTrip(
+            { ...deps.live, log: (event) => request.log.info(event) },
+            { from: { ...from, stopId: body.from.stopId ?? null }, to: { ...to, stopId: body.to.stopId ?? null }, fromName: body.from.name, toName: body.to.name, at, timeKind, parkAndRide: fresh(parkAndRide).filter((record) => !record.facility.source.synthetic) },
+          )
         : null;
+      // Station to station: the traveller named both stops, so the answer is the services between them and nothing else.
+      const stationToStation = !!body.from.stopId && !!body.to.stopId && !demo;
       const tripRequest: TripRequest = {
         from: { name: body.from.name ?? 'Your start', location: from },
         to: { name: body.to.name ?? 'Your destination', location: to },
@@ -247,7 +253,9 @@ export function tripRoutes(app: FastifyInstance, context: AppContext, deps: { li
         curated,
         ...(body.via ? { path: body.via } : {}),
       });
-      return envelope(context, places ? { ...briefing, notices: [...briefing.notices, OVERPASS_ATTRIBUTION] } : briefing);
+      // Station to station: only the services between the two stops; no Park&Ride, walk or cycle around them.
+      const answer = stationToStation ? { ...briefing, modes: briefing.modes.filter((mode) => mode.kind === 'public_transport') } : briefing;
+      return envelope(context, places ? { ...answer, notices: [...answer.notices, OVERPASS_ATTRIBUTION] } : answer);
     },
   );
 }

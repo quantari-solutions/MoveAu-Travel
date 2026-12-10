@@ -166,7 +166,8 @@ export function placesFromStopFinder(body: unknown, limit = 10): Place[] {
     const key = `${name.toLowerCase()}|${kind}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    places.push({ name, address, location, kind });
+    const stopId = type === 'stop' ? str(item.id, 40) : null;
+    places.push(stopId ? { name, address, location, kind, stopId } : { name, address, location, kind });
     if (places.length >= limit) break;
   }
   return places;
@@ -188,7 +189,11 @@ export function sydneyDateTime(epochMs: number): { date: string; time: string } 
 
 const coordParam = (point: LngLat) => `${point.lng.toFixed(6)}:${point.lat.toFixed(6)}:EPSG:4326`;
 
-export function tripParams(from: LngLat, to: LngLat, at: number, timeKind: 'depart' | 'arrive'): Record<string, string> {
+/** An end of a trip: a point, or a Transport for NSW stop when the traveller named a station or stop. */
+export type TripEnd = LngLat & { stopId?: string | null };
+
+/** By stop id when the traveller named a station or stop, so the planner starts or ends at that stop itself; otherwise by coordinate. */
+export function tripParams(from: TripEnd, to: TripEnd, at: number, timeKind: 'depart' | 'arrive'): Record<string, string> {
   const { date, time: clock } = sydneyDateTime(at);
   return {
     outputFormat: 'rapidJSON',
@@ -196,11 +201,11 @@ export function tripParams(from: LngLat, to: LngLat, at: number, timeKind: 'depa
     depArrMacro: timeKind === 'arrive' ? 'arr' : 'dep',
     itdDate: date,
     itdTime: clock,
-    type_origin: 'coord',
-    name_origin: coordParam(from),
-    type_destination: 'coord',
-    name_destination: coordParam(to),
-    calcNumberOfTrips: '5',
+    type_origin: from.stopId ? 'stop' : 'coord',
+    name_origin: from.stopId ? from.stopId : coordParam(from),
+    type_destination: to.stopId ? 'stop' : 'coord',
+    name_destination: to.stopId ? to.stopId : coordParam(to),
+    calcNumberOfTrips: '6',
     TfNSWTR: 'true',
     version: TP_VERSION,
   };

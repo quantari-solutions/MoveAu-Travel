@@ -1419,6 +1419,13 @@
                             "maximum": -9
                           }
                         }
+                      },
+                      "stopId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 40,
+                        "pattern": "^[A-Za-z0-9:_-]+$",
+                        "description": "Transport for NSW's stop id when the place is a station or stop: the trip is then planned from or to that stop itself."
                       }
                     }
                   },
@@ -1453,6 +1460,13 @@
                             "maximum": -9
                           }
                         }
+                      },
+                      "stopId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 40,
+                        "pattern": "^[A-Za-z0-9:_-]+$",
+                        "description": "Transport for NSW's stop id when the place is a station or stop: the trip is then planned from or to that stop itself."
                       }
                     }
                   },

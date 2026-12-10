@@ -9,6 +9,8 @@ export interface RecentSpot {
   name: string;
   /** Null for the traveller's own location, which is looked up afresh. */
   location: { lng: number; lat: number } | null;
+  /** Transport for NSW's stop id when the place is a station or stop. */
+  stopId?: string | null;
 }
 
 export interface RecentTrip {

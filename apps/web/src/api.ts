@@ -31,8 +31,8 @@ export interface FoodSuggestions {
 }
 
 export interface TripPlanBody {
-  from: { name?: string; location: { lng: number; lat: number } };
-  to: { name?: string; location: { lng: number; lat: number } };
+  from: { name?: string; location: { lng: number; lat: number }; stopId?: string };
+  to: { name?: string; location: { lng: number; lat: number }; stopId?: string };
   at?: string;
   timeKind?: 'depart' | 'arrive';
   vehicle?: { fuelType?: FuelType; litres?: number; consumption?: number };
@@ -246,6 +246,8 @@ export interface Place {
   address: string;
   location: { lng: number; lat: number };
   kind: string | null;
+  /** Transport for NSW's id for a station or stop: a trip to it is planned to the stop itself. */
+  stopId?: string | null;
 }
 
 export interface ProblemReport {

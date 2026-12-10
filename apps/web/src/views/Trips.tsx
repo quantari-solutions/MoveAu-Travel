@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
-import { PLACES } from '@moveau/assistant';
 import { api, ApiRequestError, type Journey, type Place as FoundPlace, type SavingsResult, type TransitOption, type TripBriefing, type TripMode } from '../api';
 import { JourneyRide, type RideRequest } from './JourneyRide';
 import { farWords, instantPlaces, kindLabel, SEARCH_DEBOUNCE_MS, searchPlaces, stationsFirst } from '../places';
@@ -166,13 +165,11 @@ function SavingsCalculator({ settings }: { settings: Settings }) {
 interface Spot {
   name: string;
   location: { lng: number; lat: number };
+  /** Transport for NSW's stop id when the traveller picked a station or stop. */
+  stopId?: string | null;
 }
 type When = 'now' | 'depart' | 'arrive';
 const HERE = 'My location';
-const byName = (name: string): Spot | null => {
-  const place = PLACES.find((entry) => entry.name === name);
-  return place ? { name: place.name, location: place.location } : null;
-};
 /** A datetime-local value for a time, in this device's time zone. */
 const localValue = (epochMs: number) => {
   const date = new Date(epochMs - new Date(epochMs).getTimezoneOffset() * 60_000);
@@ -187,6 +184,8 @@ interface Suggestion {
   detail: string;
   location: { lng: number; lat: number } | null;
   here?: boolean;
+  /** Transport for NSW's stop id for a station or stop. */
+  stopId?: string | null;
 }
 
 /**
@@ -196,8 +195,8 @@ interface Suggestion {
  * and OpenStreetMap on the MoveAU server, nearest first. What is typed is
  * not stored or logged.
  */
-function PlaceField({ label, value, onPick, onHere }: { label: string; value: Spot; onPick: (spot: Spot) => void; onHere: () => void }) {
-  const [text, setText] = useState(value.name);
+function PlaceField({ label, value, onPick, onHere }: { label: string; value: Spot | null; onPick: (spot: Spot) => void; onHere: () => void }) {
+  const [text, setText] = useState(value?.name ?? '');
   const [open, setOpen] = useState(false);
   const [found, setFound] = useState<FoundPlace[] | null>(null);
   const [searching, setSearching] = useState(false);
@@ -209,11 +208,11 @@ function PlaceField({ label, value, onPick, onHere }: { label: string; value: Sp
 
   // Shows the chosen place again when the field is not being edited (also after Swap).
   useEffect(() => {
-    if (!open) setText(value.name);
-  }, [value.name, open]);
+    if (!open) setText(value?.name ?? '');
+  }, [value?.name, open]);
 
   const query = text.trim();
-  const typing = open && query.length > 0 && query !== value.name;
+  const typing = open && query.length > 0 && query !== (value?.name ?? '');
   useEffect(() => {
     setActive(0);
     if (!typing || query.length < 2) {
@@ -258,13 +257,16 @@ function PlaceField({ label, value, onPick, onHere }: { label: string; value: Sp
   // Every suburb, station, street and place comes from the server (suburbs answer at once, with their postcode); nothing is made up locally.
   const local: Suggestion[] = [];
   // This tab plans everything but driving, so stations and wharves come first, then bus and light rail stops, then other places, and a suburb last.
-  const remote: Suggestion[] = (typing ? stationsFirst(found ?? []) : []).map((place) => ({ key: `found:${place.name}|${place.location.lng},${place.location.lat}`, name: place.name, address: place.address, detail: [kindLabel(place.kind), farWords(place, fix)].filter(Boolean).join(' · '), location: place.location }));
+  const remote: Suggestion[] = (typing ? stationsFirst(found ?? []) : []).map((place) => ({ key: `found:${place.name}|${place.location.lng},${place.location.lat}`, name: place.name, address: place.address, detail: [kindLabel(place.kind), farWords(place, fix)].filter(Boolean).join(' · '), location: place.location, stopId: place.stopId ?? null }));
   const hereItem: Suggestion[] = !typing || 'my location'.startsWith(lower) ? [{ key: 'here', name: HERE, detail: fix ? 'Where you are now' : 'Uses your phone’s location', location: null, here: true }] : [];
   const suggestions = [...hereItem, ...local, ...remote].slice(0, 12);
 
+  // Blur closes the list a moment later, by which time a pick may have changed the value: read the latest one.
+  const shown = useRef(value);
+  shown.current = value;
   const close = () => {
     setOpen(false);
-    setText(value.name);
+    setText(shown.current?.name ?? '');
   };
   const pick = (item: Suggestion) => {
     tap();
@@ -273,7 +275,7 @@ function PlaceField({ label, value, onPick, onHere }: { label: string; value: Sp
     if (item.here || !item.location) onHere();
     else {
       setText(item.name);
-      onPick({ name: item.name, location: item.location });
+      onPick(item.stopId ? { name: item.name, location: item.location, stopId: item.stopId } : { name: item.name, location: item.location });
     }
   };
 
@@ -382,12 +384,9 @@ async function rideMode(briefing: TripBriefing, mode: TripMode): Promise<RideReq
 /** Where from, where to, and when: public transport as a departures board, then every other way that isn't driving. */
 function PlanTrip({ settings, theme }: { settings: Settings; theme: 'dark' | 'light' }) {
   const [ride, setRide] = useState<RideRequest | null>(null);
-  // From where the traveller is, when the phone already knows; otherwise a sample commute until they pick.
-  const [from, setFrom] = useState<Spot>(() => {
-    const known = getLocation().fix;
-    return known ? { name: HERE, location: { lng: known.lng, lat: known.lat } } : byName('Rouse Hill')!;
-  });
-  const [to, setTo] = useState<Spot>(() => byName('Martin Place')!);
+  // Both blank each time Trips opens, so the traveller picks the station, stop or suburb they mean; cleared again once a trip is planned.
+  const [from, setFrom] = useState<Spot | null>(null);
+  const [to, setTo] = useState<Spot | null>(null);
   const [when, setWhen] = useState<When>('now');
   const [at, setAt] = useState(() => localValue(Date.now() + 30 * 60_000));
   const [briefing, setBriefing] = useState<TripBriefing | null>(null);
@@ -398,6 +397,8 @@ function PlanTrip({ settings, theme }: { settings: Settings; theme: 'dark' | 'li
   const [wanted, clearWanted] = useTripRequest();
   const [recent, setRecent] = useState<RecentTrip[]>(() => readRecentTrips());
   const latest = useRef(0);
+  // The ends of the trip on the board, kept for Refresh once the fields have gone blank.
+  const planned = useRef<{ from: Spot; to: Spot } | null>(null);
 
   const plan = useCallback(
     async (start: Spot, end: Spot) => {
@@ -406,18 +407,25 @@ function PlanTrip({ settings, theme }: { settings: Settings; theme: 'dark' | 'li
       setError(null);
       const food = foodToSend(settings);
       // Remembered on this device only, so the trip is one tap away next time.
-      setRecent(rememberTrip({ from: { name: start.name, location: start.name === HERE ? null : start.location }, to: { name: end.name, location: end.name === HERE ? null : end.location }, at: Date.now() }));
+      setRecent(rememberTrip({ from: { name: start.name, location: start.name === HERE ? null : start.location, stopId: start.stopId ?? null }, to: { name: end.name, location: end.name === HERE ? null : end.location, stopId: end.stopId ?? null }, at: Date.now() }));
       try {
+        const end_ = (spot: Spot) => ({ name: spot.name, location: spot.location, ...(spot.stopId ? { stopId: spot.stopId } : {}) });
         const response = await api.planTrip({
-          from: start,
-          to: end,
+          from: end_(start),
+          to: end_(end),
           ...(when === 'now' ? {} : { at: new Date(at).toISOString(), timeKind: when }),
           vehicle: { fuelType: settings.fuelType, litres: settings.litres, consumption: settings.consumption },
           ...(food ? { food } : {}),
           suggestFood: settings.suggestFood,
           ...opalCardToSend(settings),
         });
-        if (ticket === latest.current) setBriefing(response.data);
+        if (ticket === latest.current) {
+          setBriefing(response.data);
+          planned.current = { from: start, to: end };
+          // The trip is on the board; the fields go blank for the next one.
+          setFrom(null);
+          setTo(null);
+        }
       } catch (failure) {
         if (ticket === latest.current) {
           setBriefing(null);
@@ -430,12 +438,12 @@ function PlanTrip({ settings, theme }: { settings: Settings; theme: 'dark' | 'li
     [settings, when, at],
   );
 
-  // A trip opened from Ask MoveAU arrives already planned; a destination asked for on the map (or spoken) is planned from here; otherwise the last trip is planned once, so the screen is never empty.
-  const first = useRef(true);
+  // A trip opened from Ask MoveAU arrives already planned; a destination asked for on the map (or spoken) is planned from here. Otherwise the fields stay blank until the traveller picks.
   useEffect(() => {
     if (focus) {
-      setFrom(focus.from);
-      setTo(focus.to);
+      planned.current = { from: focus.from, to: focus.to };
+      setFrom(null);
+      setTo(null);
       setWhen('now');
       setBriefing(focus);
       setError(null);
@@ -443,34 +451,27 @@ function PlanTrip({ settings, theme }: { settings: Settings; theme: 'dark' | 'li
     } else if (wanted) {
       const end = { name: wanted.name, location: wanted.location };
       const known = getLocation().fix;
-      const start = known ? { name: HERE, location: { lng: known.lng, lat: known.lat } } : from;
+      if (!known) {
+        setTo(end);
+        setNote('Your location is not known yet. Pick where from.');
+        clearWanted();
+        return;
+      }
+      const start = { name: HERE, location: { lng: known.lng, lat: known.lat } };
       setFrom(start);
       setTo(end);
       setWhen('now');
       clearWanted();
       void plan(start, end);
-    } else if (first.current) {
-      const last = recent[0];
-      if (last) {
-        const spot = (item: RecentTrip['from'], fallback: Spot): Spot => (item.location ? { name: item.name, location: item.location } : fallback);
-        const start = spot(last.from, from);
-        const end = spot(last.to, to);
-        setFrom(start);
-        setTo(end);
-        void plan(start, end);
-      } else {
-        void plan(from, to);
-      }
     }
-    first.current = false;
   }, [focus, wanted]);
 
   const pickRecent = (item: RecentTrip) => {
     tap();
     const fix = getLocation().fix;
     const here: Spot | null = fix ? { name: HERE, location: { lng: fix.lng, lat: fix.lat } } : null;
-    const start = item.from.location ? { name: item.from.name, location: item.from.location } : here;
-    const end = item.to.location ? { name: item.to.name, location: item.to.location } : here;
+    const start = item.from.location ? { name: item.from.name, location: item.from.location, stopId: item.from.stopId ?? null } : here;
+    const end = item.to.location ? { name: item.to.name, location: item.to.location, stopId: item.to.stopId ?? null } : here;
     if (!start || !end) {
       setNote('Your location is not known yet. Pick a station or suburb instead.');
       return;
@@ -493,17 +494,16 @@ function PlanTrip({ settings, theme }: { settings: Settings; theme: 'dark' | 'li
   };
 
   // Refresh (top bar): plan the trip shown again, from where the traveller is now if it starts at My location.
-  const current = useRef({ from, to, briefing, plan });
-  current.current = { from, to, briefing, plan };
+  const current = useRef({ briefing, plan });
+  current.current = { briefing, plan };
   useEffect(
     () =>
       onRefresh((fresh) => {
-        const { from: start, to: end, briefing: shown, plan: replan } = current.current;
+        const { briefing: shown, plan: replan } = current.current;
+        const ends = planned.current;
+        if (!shown || !ends) return;
         const move = (spot: Spot) => (spot.name === HERE && fresh ? { name: HERE, location: { lng: fresh.lng, lat: fresh.lat } } : spot);
-        const [nextFrom, nextTo] = [move(start), move(end)];
-        setFrom(nextFrom);
-        setTo(nextTo);
-        if (shown) void trackRefresh(replan(nextFrom, nextTo));
+        void trackRefresh(replan(move(ends.from), move(ends.to)));
       }),
     [],
   );
@@ -511,6 +511,10 @@ function PlanTrip({ settings, theme }: { settings: Settings; theme: 'dark' | 'li
   const submit = (event: FormEvent) => {
     event.preventDefault();
     tap();
+    if (!from || !to) {
+      setError(!from && !to ? 'Pick where from and where to.' : !from ? 'Pick where from.' : 'Pick where to.');
+      return;
+    }
     if (from.name === to.name && from.name !== HERE) {
       setError('Pick two different places.');
       return;
