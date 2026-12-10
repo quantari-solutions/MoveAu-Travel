@@ -64,6 +64,8 @@ Every journey on the Trips tab has a **Ride it in 3D** button (on the Next card,
 
 **Live** is the default and follows the phone. Each position fix is snapped onto the journey's line, the camera sits where the traveller is and faces the way the line goes there, and the view moves only as the train, metro, bus, ferry, light rail, walk or ride really moves. Under the leg, a green line says what is next: "Next: Central Platform 16 · 1.2 km · about 2 min" (the minutes from the phone's own speed, or the leg's pace when the phone gives none). A phone further from the line than its accuracy allows for (40 m on foot, 90 m on rail or bus, 250 m on a ferry, or 2.5× the reported accuracy) is shown where it really is, facing the phone's heading, with "You are 350 m from this journey's route" in amber. Within 40 m of the end it says "You have arrived". With location refused, Live explains and offers the preview instead. Nothing is simulated in Live and nothing is sent anywhere: the position stays on the phone.
 
+**Closing it:** the cross at the top left, the cross in the panel, pulling the panel's handle down, or Escape on a keyboard. The ride is drawn above the app's top bar and tab bar.
+
 **Preview** replays the route at the planner's own times, with play and pause, a scrubber and 1×, 2× or 4× (a minute of travel in 1.5 seconds at 1×), for seeing the way before setting off.
 
 The route comes from the leg paths Transport for NSW returns with each journey (thinned to at most 120 points a leg) and, for Walk and Cycle, from the router's geometry. When a leg has no path, the ride runs straight between the leg's ends and says so in the caption; the demo network has no paths, so every demo ride is straight lines.

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AttributionControl, Map as MapLibreMap, Marker, setWorkerUrl, type StyleSpecification } from 'maplibre-gl';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import type { JourneyLeg, LngLat } from '@moveau/shared-types';
@@ -263,7 +264,29 @@ export function JourneyRide({ request, theme, onClose }: { request: RideRequest;
     } else status = { text: 'Following your phone.', tone: 'good' };
   }
 
-  return (
+  // Escape closes, as the cross does.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+  // Pulling the panel's handle down closes the ride, like a sheet.
+  const dragStart = useRef<number | null>(null);
+  const onHandleStart = (y: number) => {
+    dragStart.current = y;
+  };
+  const onHandleEnd = (y: number) => {
+    if (dragStart.current !== null && y - dragStart.current > 60) {
+      tap();
+      onClose();
+    }
+    dragStart.current = null;
+  };
+
+  // Drawn on the body, above the app's top bar and tab bar, whatever screen opened it.
+  return createPortal(
     <div className="ride" role="dialog" aria-label={`3D ride: ${request.title}`}>
       <div ref={container} className="ride-map" />
       {failed ? <p className="ride-failed">{failed}</p> : null}
@@ -278,6 +301,20 @@ export function JourneyRide({ request, theme, onClose }: { request: RideRequest;
         </div>
       </div>
       <div className="ride-panel glass">
+        <div
+          className="ride-handle"
+          role="button"
+          tabIndex={0}
+          aria-label="Pull down to close the 3D ride"
+          onTouchStart={(event) => onHandleStart(event.touches[0]?.clientY ?? 0)}
+          onTouchEnd={(event) => onHandleEnd(event.changedTouches[0]?.clientY ?? 0)}
+          onPointerDown={(event) => { if (event.pointerType !== 'touch') onHandleStart(event.clientY); }}
+          onPointerUp={(event) => { if (event.pointerType !== 'touch') onHandleEnd(event.clientY); }}
+          onClick={() => { tap(); onClose(); }}
+          onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') onClose(); }}
+        >
+          <span />
+        </div>
         <div className="ride-caption">
           <span className="ride-mode" style={{ background: RIDE_COLOURS[segment?.mode ?? 'walk'] ?? '#9aa3b2' }}>{segment ? (RIDE_LABELS[segment.mode] ?? segment.mode) : ''}</span>
           <div>
@@ -288,6 +325,9 @@ export function JourneyRide({ request, theme, onClose }: { request: RideRequest;
         </div>
         {status ? <p className={`ride-status ${status.tone}`} aria-live="polite">{status.text}</p> : null}
         <div className="ride-controls">
+          <button type="button" className="icon-btn ride-close" aria-label="Close the 3D ride" onClick={() => { tap(); onClose(); }}>
+            <Icon name="close" />
+          </button>
           <div className="ride-switch" role="tablist" aria-label="Live or preview">
             <button type="button" role="tab" aria-selected={mode === 'live'} className={mode === 'live' ? 'on' : ''} onClick={() => mode !== 'live' && switchMode('live')}><span className="ride-live-dot" />Live</button>
             <button type="button" role="tab" aria-selected={mode === 'preview'} className={mode === 'preview' ? 'on' : ''} onClick={() => mode !== 'preview' && switchMode('preview')}>Preview</button>
@@ -313,7 +353,8 @@ export function JourneyRide({ request, theme, onClose }: { request: RideRequest;
           ))}
         </ol>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
