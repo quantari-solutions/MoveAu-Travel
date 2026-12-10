@@ -3,6 +3,7 @@ import { CUISINE_LABELS, DIET_LABELS, type ServiceAlert } from '@moveau/shared-t
 import { api } from '../api';
 import { Card, ErrorNote, Icon, Loading, Pin, ScreenTitle } from '../components';
 import { age, dayTime, distance, greeting, money } from '../format';
+import { useNow } from '../clock';
 import { retryLocation, useLocation } from '../location';
 import { requestDirections, showOnMap } from '../mapFocus';
 import { tap } from '../native';
@@ -37,7 +38,8 @@ export function Nearby({ settings, go }: { settings: Settings; go: (tab: string)
     [spotKey, foodWanted, settings.food, settings.favouriteCuisine],
     600_000,
   );
-  const now = Date.now();
+  // The greeting follows the live clock: it turns from morning to afternoon to evening while the screen is open.
+  const now = useNow();
   const profileFood = foodProfileText(settings, { cuisine: CUISINE_LABELS, diet: DIET_LABELS });
 
   const nearbyIncidents = (incidents.data?.data ?? []).filter((incident) => !incident.ended);

@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useNow } from '../clock';
+import { useState } from 'react';
 import { OPAL_CARD_LABELS } from '@moveau/shared-types';
 import type { TransitOption, TripBriefing, TripMode } from '../api';
 import { boardAlerts, boardEnds, boardOptions, boardStatus, changesOf, countdown, isRide, journeySegments, leaveBy, legLine, legStatus, otherWays, smartLabels, stopText, versusNext, walkMinutes } from '../board';
@@ -19,15 +20,6 @@ import { fareText, RIDE_LABELS } from '../ways';
  * tracking, the screen says so rather than guessing.
  */
 
-/** The clock the countdowns follow, ticking every half minute while the board is shown. */
-function useNow(): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 30_000);
-    return () => clearInterval(timer);
-  }, []);
-  return now;
-}
 
 /** One sign per ride, in order: the kind of service (icon and word) and its line, so "Metro M1" and "Bus 732" are never mistaken for each other. */
 function Lines({ option }: { option: TransitOption }) {

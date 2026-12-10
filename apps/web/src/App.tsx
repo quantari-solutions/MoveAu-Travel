@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useNow } from './clock';
+import { clockTime, welcome } from './format';
 import { api } from './api';
 import { AskBar } from './AskBar';
 import { Intro } from './Intro';
@@ -47,6 +49,34 @@ addCheck('location accuracy (m)', () => {
  * bottom (a side rail on tablets and desktops). The same shell runs in the
  * iOS and Android apps and in a browser.
  */
+/** How long the app must have been away before the welcome shows again when it comes back. */
+const WELCOME_AFTER_AWAY_MS = 30 * 60_000;
+/** How long the welcome stays on screen. */
+const WELCOME_FOR_MS = 10_000;
+
+/** The welcome strip: shown when the app opens, and again when it comes back after half an hour or more away. */
+function useWelcome(covered: boolean): boolean {
+  const [shown, setShown] = useState(true);
+  const hiddenAt = useRef<number | null>(null);
+  // Its time on screen starts once the opening animation is out of the way.
+  useEffect(() => {
+    if (!shown || covered) return;
+    const timer = setTimeout(() => setShown(false), WELCOME_FOR_MS);
+    return () => clearTimeout(timer);
+  }, [shown, covered]);
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        if (hiddenAt.current !== null && Date.now() - hiddenAt.current >= WELCOME_AFTER_AWAY_MS) setShown(true);
+        hiddenAt.current = null;
+      } else hiddenAt.current = Date.now();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, []);
+  return shown;
+}
+
 export function App() {
   const [tab, setTab] = useState<Tab>(fromHash);
   const [settings, update] = useSettings();
@@ -57,6 +87,8 @@ export function App() {
   const updates = useUpdates();
   const [updateHidden, setUpdateHidden] = useState(false);
   const [intro, setIntro] = useState(() => shouldPlay(introGate, Date.now(), reducedMotion()));
+  const welcomeShown = useWelcome(intro);
+  const now = useNow(15_000);
   const endIntro = useCallback(() => {
     introGate.played = true;
     setIntro(false);
@@ -163,6 +195,12 @@ export function App() {
           <span className="tag demo-pill" title="This server is showing sample data, not live data">SAMPLE</span>
         )}
       </header>
+      {welcomeShown ? (
+        <div className="update-strip welcome" role="status" aria-live="polite">
+          <span>{welcome(now, settings.name)}</span>
+          <span className="faint clock">{clockTime(now)}</span>
+        </div>
+      ) : null}
       {updates.available && updates.latest && !updateHidden ? (
         <div className="update-strip" role="status">
           <span>MoveAU {updates.latest.version} is ready.</span>

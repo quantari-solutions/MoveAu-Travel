@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { OPAL_CARDS, type Cuisine, type FoodPreferences, type FuelType, type OpalCard, type PriceLevel, type TransportMode } from '@moveau/shared-types';
-import { setStatusBar } from './native';
+import { isNative, setStatusBar } from './native';
 import { onRefresh, trackRefresh } from './refresh';
 
 export type ThemeChoice = 'dark' | 'light' | 'system';
@@ -111,15 +111,52 @@ function read<T>(key: string, fallback: T): T {
   }
 }
 
-/** Preferences live on this device only. Nothing is sent to the server. */
+/**
+ * In the phone app the profile is also kept in the app's own storage (Capacitor Preferences), which the system never
+ * clears the way it can clear a web view's storage. Whatever is there wins at start-up, so a saved profile comes back
+ * even after the web storage was wiped. In a browser there is only web storage.
+ */
+async function readDurable(): Promise<Partial<Settings> | null> {
+  if (!isNative()) return null;
+  try {
+    const { Preferences } = await import('@capacitor/preferences');
+    const { value } = await Preferences.get({ key: KEY });
+    return value ? (JSON.parse(value) as Partial<Settings>) : null;
+  } catch {
+    return null;
+  }
+}
+function writeDurable(settings: Settings): void {
+  if (!isNative()) return;
+  void import('@capacitor/preferences')
+    .then(({ Preferences }) => Preferences.set({ key: KEY, value: JSON.stringify(settings) }))
+    .catch(() => undefined);
+}
+
+/** Preferences live on this device only, until changed and saved again. Nothing is sent to the server. */
 export function useSettings(): [Settings, (patch: Partial<Settings>) => void] {
   const [settings, setSettings] = useState<Settings>(() => read(KEY, DEFAULTS));
   const update = useCallback((patch: Partial<Settings>) => {
     setSettings((current) => {
       const next = { ...current, ...patch };
       write(KEY, next);
+      writeDurable(next);
       return next;
     });
+  }, []);
+  useEffect(() => {
+    let cancelled = false;
+    void readDurable().then((durable) => {
+      if (cancelled || !durable) return;
+      setSettings((current) => {
+        const next = { ...current, ...durable };
+        write(KEY, next);
+        return next;
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
   }, []);
   useEffect(() => {
     const apply = () => {

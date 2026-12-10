@@ -3868,3 +3868,24 @@ button.row:active {
   width: 100%;
   padding-left: 30px;
 }
+
+/* The welcome when the app opens: the greeting by name and the live clock, for ten seconds. */
+.update-strip.welcome {
+  justify-content: space-between;
+  font-weight: 600;
+  animation: welcome-in 0.4s ease;
+}
+.update-strip.welcome .clock {
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+}
+@keyframes welcome-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}

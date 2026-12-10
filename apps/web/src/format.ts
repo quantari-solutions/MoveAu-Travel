@@ -84,6 +84,17 @@ export function greeting(now: number, timeZone = 'Australia/Sydney'): string {
   return hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
 }
 
+/** The welcome when the app opens: "Good evening, Manan. Welcome back." or, with no name saved, "Good evening. Welcome to MoveAU." */
+export function welcome(now: number, name: string, timeZone = 'Australia/Sydney'): string {
+  const who = name.trim();
+  return who ? `${greeting(now, timeZone)}, ${who}. Welcome back.` : `${greeting(now, timeZone)}. Welcome to MoveAU.`;
+}
+
+/** The time of day as a clock reads it: "7:12 pm". */
+export function clockTime(now: number, timeZone = 'Australia/Sydney'): string {
+  return new Intl.DateTimeFormat('en-AU', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone }).format(now).replace(/\s?(am|pm)$/i, ' $1');
+}
+
 const PARKING_STATE_TEXT: Record<ParkingAvailabilityState, string> = {
   CONFIRMED_AVAILABLE: 'Reported by source',
   CONFIRMED_OCCUPIED: 'Reported full',

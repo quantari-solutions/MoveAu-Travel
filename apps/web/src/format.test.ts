@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { age, centsPerLitre, distance, duration, greeting, money, stateLabel } from './format';
+import { age, centsPerLitre, clockTime, distance, duration, greeting, money, stateLabel, welcome } from './format';
 
 describe('web formatting', () => {
   it('never turns an unknown amount into $0.00', () => {
@@ -34,5 +34,14 @@ describe('web formatting', () => {
   it('greets in Sydney time', () => {
     expect(greeting(Date.parse('2026-12-07T22:00:00Z'))).toBe('Good morning'); // 9 am AEDT
     expect(greeting(Date.parse('2026-12-07T04:00:00Z'))).toBe('Good afternoon'); // 3 pm AEDT
+  });
+
+  it('welcomes by name at the time of day, on the live clock', () => {
+    const evening = Date.parse('2026-12-10T08:12:00Z'); // 7:12 pm AEDT
+    expect(welcome(evening, 'Manan')).toBe('Good evening, Manan. Welcome back.');
+    expect(welcome(evening, '  ')).toBe('Good evening. Welcome to MoveAU.');
+    expect(welcome(Date.parse('2026-12-07T22:00:00Z'), 'Sam')).toBe('Good morning, Sam. Welcome back.');
+    expect(clockTime(evening)).toBe('7:12 pm');
+    expect(clockTime(Date.parse('2026-12-07T22:05:00Z'))).toBe('9:05 am');
   });
 });
