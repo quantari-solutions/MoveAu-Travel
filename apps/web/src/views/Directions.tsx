@@ -37,7 +37,7 @@ import {
   type Tracker,
 } from '../nav';
 import { onBack, tap } from '../native';
-import { farWords, instantPlaces, placeKind, placesCredit, rankPlaces, ratingLine, ratingWord, SEARCH_DEBOUNCE_MS, searchPlaces } from '../places';
+import { farWords, instantPlaces, matchScore, placeKind, placesCredit, rankPlaces, ratingLine, ratingWord, SEARCH_DEBOUNCE_MS, searchPlaces } from '../places';
 import { foodToSend, opalCardToSend, type Settings } from '../settings';
 import { useSpeech } from '../voice';
 import { bestStopAlong, insertByRoute, MAX_STOPS, moveStop, pointAlong, spokenQuery, stopLetter, stopsReached } from '../stops';
@@ -270,11 +270,13 @@ export function Directions({
     }
     let cancelled = false;
     // Suburbs the app carries show at once; the server's stations, streets and places follow.
+    // Until they come, only the earlier results that still fit what is typed stay on screen: "Ko" found Kogarah, "Koala" must not.
     const instant = instantPlaces(q, fix);
-    if (instant.length) {
-      setResults(instant);
-      setSearchNote(null);
-    }
+    setResults((current) => {
+      const kept = (current ?? []).filter((place) => matchScore(place, q) > 0);
+      return instant.length ? instant : kept.length ? kept : null;
+    });
+    setSearchNote(null);
     const timer = setTimeout(() => {
       searchPlaces(q, fix)
         .then((found) => {
@@ -1156,7 +1158,7 @@ export function Directions({
               </span>
             </button>
           ) : null}
-          {(results ?? []).map((place) => (
+          {(query.trim().length >= 2 ? (results ?? []) : []).map((place) => (
             <button key={`${place.name}|${place.location.lng},${place.location.lat}`} type="button" className="dir-result" onClick={() => choose(place)}>
               <PlaceIcon place={place} />
               <span>

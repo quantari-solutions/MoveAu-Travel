@@ -4,7 +4,8 @@ import csv from './data/australian-suburbs.csv?raw';
 
 /**
  * Every Australian suburb and locality with its postcode and position,
- * bundled in the app (a copy of services/api/data/suburbs, 18,076 rows), so
+ * bundled in the app (a copy of services/api/data/suburbs, 18,076 rows, each
+ * suburb once after its post-box postcodes are dropped), so
  * a suburb shows the moment it is typed, with no network and no wait for the
  * server: the server's stations, streets and places merge in when they come.
  */
@@ -40,9 +41,31 @@ export function parseSuburbs(text: string): Suburb[] {
   return suburbs;
 }
 
+/**
+ * A postcode kept for post office boxes and large mail users, not a place:
+ * NSW 1000–1999, ACT 0200–0299, VIC 8000–8999, QLD 9000–9999, SA 5800–5999,
+ * WA 6800–6999, TAS 7800–7999, NT 0900–0999. A suburb listed under one of
+ * these as well as its street postcode shows once, under the street one.
+ */
+export function isPostOfficeBoxPostcode(postcode: string): boolean {
+  const n = Number(postcode);
+  return (n >= 1000 && n <= 1999) || (n >= 200 && n <= 299) || (n >= 8000 && n <= 8999) || (n >= 9000 && n <= 9999) || (n >= 5800 && n <= 5999) || (n >= 6800 && n <= 6999) || (n >= 7800 && n <= 7999) || (n >= 900 && n <= 999);
+}
+
+/** The same suburb (name, state and position) once: Kogarah is 2217, not also its post-box postcode 1485. */
+export function dedupeSuburbs(suburbs: Suburb[]): Suburb[] {
+  const kept = new Map<string, Suburb>();
+  for (const suburb of suburbs) {
+    const key = `${plain(suburb.name)}|${suburb.state}|${suburb.location.lat.toFixed(3)},${suburb.location.lng.toFixed(3)}`;
+    const have = kept.get(key);
+    if (!have || (isPostOfficeBoxPostcode(have.postcode) && !isPostOfficeBoxPostcode(suburb.postcode))) kept.set(key, suburb);
+  }
+  return [...kept.values()];
+}
+
 function index(): Entry[] {
   if (!entries) {
-    entries = parseSuburbs(csv).map((suburb) => {
+    entries = dedupeSuburbs(parseSuburbs(csv)).map((suburb) => {
       const key = plain(suburb.name);
       return { suburb, key, words: key.split(' ') };
     });

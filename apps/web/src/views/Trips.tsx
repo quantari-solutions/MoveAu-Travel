@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { api, ApiRequestError, type Journey, type Place as FoundPlace, type SavingsResult, type TransitOption, type TripBriefing, type TripMode } from '../api';
 import { JourneyRide, type RideRequest } from './JourneyRide';
-import { farWords, instantPlaces, placeKind, placesCredit, rankPlaces, SEARCH_DEBOUNCE_MS, searchPlaces } from '../places';
+import { farWords, instantPlaces, matchScore, placeKind, placesCredit, rankPlaces, SEARCH_DEBOUNCE_MS, searchPlaces } from '../places';
 import { Card, DemoTag, ErrorNote, Icon, Loading, Notices, PlaceIcon, ScreenTitle } from '../components';
 import { clock, duration, journeyLabel, money, priceText } from '../format';
 import { useJourneyRequest, useLaterLegs, useTripFocus, useTripRequest } from '../mapFocus';
@@ -234,11 +234,13 @@ export function PlaceField({ label, value, onPick, onHere, here = true }: { labe
     let cancelled = false;
     setSearching(true);
     // Suburbs the app carries show at once; the server's stations, streets and places follow.
+    // Until the server answers, only earlier results that still fit what is typed stay: "Ko" found Kogarah, "Koala" must not.
     const instant = instantPlaces(query, fix);
-    if (instant.length) {
-      setFound(instant);
-      setNote(null);
-    }
+    setFound((current) => {
+      const kept = (current ?? []).filter((place) => matchScore(place, query) > 0);
+      return instant.length ? instant : kept.length ? kept : null;
+    });
+    setNote(null);
     const timer = setTimeout(() => {
       searchPlaces(query, fix)
         .then((answer) => {
