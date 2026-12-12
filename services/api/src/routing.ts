@@ -69,6 +69,8 @@ export interface Place {
   kind: string | null;
   /** Transport for NSW's id for a station or stop, so a trip can be planned to the stop itself, not to a point near it. */
   stopId?: string;
+  /** What stops at a station or stop ('train', 'metro', 'light_rail', 'ferry', 'bus', 'coach'), when Transport for NSW says. */
+  modes?: string[];
 }
 
 // ---------------------------------------------------------------------------

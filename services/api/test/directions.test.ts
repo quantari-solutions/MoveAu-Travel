@@ -388,7 +388,7 @@ describe('directions and place search endpoints', () => {
     const response = await withKey.inject({ method: 'GET', url: '/api/v1/places/search?q=schofields' });
     expect(response.json().data).toEqual([
       { name: 'Schofields', address: 'NSW 2762', location: { lng: 150.8801, lat: -33.7006 }, kind: 'suburb' },
-      { name: 'Schofields Station', address: 'Schofields NSW 2762', location: { lng: 150.8697, lat: -33.6966 }, kind: 'station', stopId: 's' },
+      { name: 'Schofields Station', address: 'Schofields NSW 2762', location: { lng: 150.8697, lat: -33.6966 }, kind: 'station', stopId: 's', modes: ['train'] },
     ]);
     await withKey.close();
   });
@@ -405,7 +405,7 @@ describe('directions and place search endpoints', () => {
     const response = await withKey.inject({ method: 'GET', url: '/api/v1/places/search?q=wynyard&lng=151.2&lat=-33.87' });
     expect(Date.now() - started).toBeLessThan(4_000);
     expect(response.json().data).toEqual([
-      { name: 'Wynyard Station', address: 'Sydney NSW 2000', location: { lng: 151.2057, lat: -33.8659 }, kind: 'station', stopId: 'w' },
+      { name: 'Wynyard Station', address: 'Sydney NSW 2000', location: { lng: 151.2057, lat: -33.8659 }, kind: 'station', stopId: 'w', modes: ['train', 'bus'] },
       { name: 'Wynyard', address: 'TAS 7325', location: { lng: 145.73, lat: -40.99 }, kind: 'suburb' },
     ]);
     // Without a position, the order is the sources' own.

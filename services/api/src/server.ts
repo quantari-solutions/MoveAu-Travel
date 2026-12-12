@@ -22,6 +22,7 @@ import { parkingRoutes } from './routes/parking';
 import { providerRoutes } from './routes/providers';
 import { trafficRoutes } from './routes/traffic';
 import { transportRoutes } from './routes/transport';
+import { logPath, shareRoutes } from './routes/share';
 import { tripRoutes } from './routes/trips';
 import { directionsRoutes } from './routes/directions';
 import { reportRoutes } from './routes/reports';
@@ -83,7 +84,7 @@ export async function buildServer(options: ServerOptions): Promise<FastifyInstan
           level: 'info',
           redact: ['req.headers.authorization'],
           // Query strings carry the user's coordinates, so logs keep the path only.
-          serializers: { req: (req: { method: string; url: string; id?: string }) => ({ id: req.id, method: req.method, path: req.url.split('?')[0] }) },
+          serializers: { req: (req: { method: string; url: string; id?: string }) => ({ id: req.id, method: req.method, path: logPath(req.url.split('?')[0]!) }) },
         }
       : false,
     bodyLimit: 256 * 1024,
@@ -143,6 +144,7 @@ export async function buildServer(options: ServerOptions): Promise<FastifyInstan
       );
       api.get('/openapi.json', { schema: { hide: true } }, async () => app.swagger());
       transportRoutes(api, context);
+      shareRoutes(api, context);
       parkingRoutes(api, context, { tfnsw: tfnsw.configured ? tfnsw : null, accessible: options.accessibleParking ?? null });
       trafficRoutes(api, context);
       fuelRoutes(api, context);

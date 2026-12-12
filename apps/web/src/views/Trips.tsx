@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { api, ApiRequestError, type Journey, type Place as FoundPlace, type SavingsResult, type TransitOption, type TripBriefing, type TripMode } from '../api';
 import { JourneyRide, type RideRequest } from './JourneyRide';
-import { farWords, instantPlaces, kindLabel, SEARCH_DEBOUNCE_MS, searchPlaces, stationsFirst } from '../places';
-import { Card, DemoTag, ErrorNote, Icon, Loading, Notices, ScreenTitle } from '../components';
+import { farWords, instantPlaces, placeKind, SEARCH_DEBOUNCE_MS, searchPlaces, stationsFirst } from '../places';
+import { Card, DemoTag, ErrorNote, Icon, Loading, Notices, PlaceIcon, ScreenTitle } from '../components';
 import { clock, duration, journeyLabel, money, priceText } from '../format';
 import { useTripFocus, useTripRequest } from '../mapFocus';
 import { currentPosition, getLocation, LocationError, startLocation, useLocation } from '../location';
@@ -186,6 +186,8 @@ interface Suggestion {
   here?: boolean;
   /** Transport for NSW's stop id for a station or stop. */
   stopId?: string | null;
+  /** The place itself, for its icon: a train, bus, ferry and so on for a stop. */
+  place?: { kind: string | null; modes?: string[] | null; name?: string };
 }
 
 /**
@@ -257,7 +259,7 @@ function PlaceField({ label, value, onPick, onHere, here = true }: { label: stri
   // Every suburb, station, street and place comes from the server (suburbs answer at once, with their postcode); nothing is made up locally.
   const local: Suggestion[] = [];
   // This tab plans everything but driving, so stations and wharves come first, then bus and light rail stops, then other places, and a suburb last.
-  const remote: Suggestion[] = (typing ? stationsFirst(found ?? []) : []).map((place) => ({ key: `found:${place.name}|${place.location.lng},${place.location.lat}`, name: place.name, address: place.address, detail: [kindLabel(place.kind), farWords(place, fix)].filter(Boolean).join(' · '), location: place.location, stopId: place.stopId ?? null }));
+  const remote: Suggestion[] = (typing ? stationsFirst(found ?? []) : []).map((place) => ({ key: `found:${place.name}|${place.location.lng},${place.location.lat}`, name: place.name, address: place.address, detail: [placeKind(place), farWords(place, fix)].filter(Boolean).join(' · '), location: place.location, stopId: place.stopId ?? null, place }));
   const hereItem: Suggestion[] = here && (!typing || 'my location'.startsWith(lower)) ? [{ key: 'here', name: HERE, detail: fix ? 'Where you are now' : 'Uses your phone’s location', location: null, here: true }] : [];
   const suggestions = [...hereItem, ...local, ...remote].slice(0, 12);
 
@@ -336,9 +338,11 @@ function PlaceField({ label, value, onPick, onHere, here = true }: { label: stri
               className={`dir-result${index === active ? ' active' : ''}`}
               onClick={() => pick(item)}
             >
-              <span className={`cell-icon${item.here ? ' accent' : ''}`}>
-                <Icon name={item.here ? 'locate' : 'pin'} />
-              </span>
+              {item.place ? <PlaceIcon place={item.place} /> : (
+                <span className={`cell-icon${item.here ? ' accent' : ''}`}>
+                  <Icon name={item.here ? 'locate' : 'pin'} />
+                </span>
+              )}
               <span>
                 <span className="place-line"><strong>{item.name}</strong>{item.address ? `, ${item.address}` : ''}</span>
                 <span className="faint">{item.detail}</span>

@@ -139,6 +139,9 @@ const KIND_OF_TYPE: Record<string, { kind: string; label: string }> = {
 
 /** Rail, Metro and light rail stops are stations; the rest are bus or ferry stops. */
 const STATION_CLASSES = new Set([1, 2, 4]);
+/** Transport for NSW's product classes, as the modes a stop serves. School buses (11) are buses. */
+const STOP_MODE_OF_CLASS: Record<number, string> = { 1: 'train', 2: 'metro', 4: 'light_rail', 5: 'bus', 7: 'coach', 9: 'ferry', 11: 'bus' };
+const MODE_ORDER = ['train', 'metro', 'light_rail', 'ferry', 'bus', 'coach'];
 
 export function placesFromStopFinder(body: unknown, limit = 10): Place[] {
   const places: Place[] = [];
@@ -168,7 +171,9 @@ export function placesFromStopFinder(body: unknown, limit = 10): Place[] {
     if (seen.has(key)) continue;
     seen.add(key);
     const stopId = type === 'stop' ? str(item.id, 40) : null;
-    places.push(stopId ? { name, address, location, kind, stopId } : { name, address, location, kind });
+    // What stops here, so the app can tell a train station from a bus stop or a wharf. Only what Transport for NSW says; never guessed.
+    const modes = type === 'stop' ? MODE_ORDER.filter((mode) => classes.some((value) => STOP_MODE_OF_CLASS[value] === mode)) : [];
+    places.push({ name, address, location, kind, ...(stopId ? { stopId } : {}), ...(modes.length ? { modes } : {}) });
     if (places.length >= limit) break;
   }
   // Among the stops, stations (train, Metro, light rail) ahead of bus stops, so "Scho" offers Schofields Station before School Rd stops; suburbs, streets and places keep their slots.

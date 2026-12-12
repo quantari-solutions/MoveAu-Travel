@@ -23,6 +23,8 @@ import { vehicleKeyOf, type OnBoard } from '../onboard';
 import { applySatellite, SATELLITE_LAYER, satelliteNote } from '../satellite';
 import { CAR_LAYER, CAR_SOURCE, carColourHex, carLayer, carPieces, carScale, isDriving } from '../carBody';
 import { Directions } from './Directions';
+import { ShareSheet } from './ShareSheet';
+import { useLiveShare } from '../liveShare';
 import { VoiceCommand } from '../VoiceCommand';
 import { AccessibleSheet, FacilitySheet, FuelSheet, IncidentSheet, Levels, MeSheet, SegmentSheet, VehicleSheet } from './Sheets';
 
@@ -37,6 +39,7 @@ type Selection =
   | { kind: 'vehicle'; key: string }
   | { kind: 'segment'; id: string }
   | { kind: 'me' }
+  | { kind: 'share' }
   | null;
 /** Off: the map stays where it is put. Follow: it keeps the blue dot in the middle. Compass: it also turns with the direction of travel. */
 type Follow = 'off' | 'follow' | 'compass';
@@ -179,6 +182,8 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
   const navigatingRef = useRef(false);
   navigatingRef.current = navigating;
   const { status: locationStatus, fix } = useLocation();
+  // While a live location share runs, each new fix goes to the people it was shared with.
+  const share = useLiveShare(fix);
 
   // Live data for the part of the map on screen. Layers that are off are not fetched.
   const parking = useApi(() => (layers.parking && bays === 'standard' && area ? api.parkingNearby(area.lng, area.lat, area.radius) : Promise.resolve(null)), [layers.parking, bays, area?.key], 30_000);
@@ -927,6 +932,13 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
             {waiting ? <span className="chip glass calm" role="status">Updating live data…</span> : null}
           </div>
           {satelliteWords ? <div className="map-note-inline glass" role="status">{satelliteWords}</div> : null}
+          {share ? (
+            <div className="map-note-inline glass onboard-note sharing-note" role="status">
+              <span className="live-dot" aria-hidden="true" />
+              <span>Sharing your live location until {new Date(share.endsAt).toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit' })}</span>
+              <button type="button" className="link-btn" onClick={() => { tap(); setSelected({ kind: 'share' }); }}>Manage</button>
+            </div>
+          ) : null}
           {onBoard ? (
             <div className="map-note-inline glass onboard-note" role="status">
               <Icon name={onBoard.mode === 'replacement_bus' ? 'bus' : onBoard.mode} />
@@ -967,6 +979,9 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
               <span className="compass-needle" style={{ transform: `rotate(${-bearing}deg)` }} aria-hidden="true">▲</span>
             </button>
           ) : null}
+          <button type="button" className={`fab glass share${share ? ' on' : ''}`} aria-label="Share live location" title="Share live location" aria-pressed={share !== null} onClick={() => { tap(); setSelected({ kind: 'share' }); }}>
+            <Icon name="share" />
+          </button>
           <button type="button" className={`fab glass satellite${satellite ? ' on' : ''}`} aria-label={satellite ? 'Street map' : 'Satellite'} title={satellite ? 'Street map' : 'Satellite'} aria-pressed={satellite} onClick={() => { tap(); onSettings({ mapStyle: satellite ? 'light' : 'satellite' }); }}>
             <Icon name="layers" />
           </button>
@@ -1092,9 +1107,12 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
             <VehicleSheet vehicle={selectedVehicle} following={followVehicle} onFollow={followThisVehicle} onClose={() => setSelected(null)} />
           ) : selected.kind === 'segment' ? (
             <SegmentSheet segment={selectedSegment} legendLabel={selectedSegment && legend ? legend[selectedSegment.level].label : null} onClose={() => setSelected(null)} />
+          ) : selected.kind === 'share' ? (
+            <ShareSheet share={share} fix={fix} onClose={() => setSelected(null)} />
           ) : (
             <MeSheet
               fix={fix}
+              onShare={() => setSelected({ kind: 'share' })}
               onClose={() => setSelected(null)}
               onNearby={() => {
                 setSelected(null);

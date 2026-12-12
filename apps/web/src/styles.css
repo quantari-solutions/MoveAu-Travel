@@ -2452,6 +2452,11 @@ button.row:active {
   width: 20px;
   height: 20px;
 }
+/* A station or stop in a search result: its mode's icon on its mode's colour. */
+.cell-icon.stop {
+  background: var(--stop);
+  color: #0b0b10;
+}
 .cell-icon.accent {
   background: var(--secondary-tint);
   color: var(--accent-text);
@@ -4121,4 +4126,64 @@ button.row:active {
 }
 .cell-action.on svg {
   fill: currentColor;
+}
+
+/* Live location sharing */
+.fab.share.on {
+  color: var(--success);
+}
+.live-dot {
+  width: 10px;
+  height: 10px;
+  flex: none;
+  border-radius: 9999px;
+  background: var(--success);
+  box-shadow: 0 0 0 0 color-mix(in srgb, var(--success) 60%, transparent);
+  animation: live-dot 1.8s ease-out infinite;
+}
+@keyframes live-dot {
+  to {
+    box-shadow: 0 0 0 8px transparent;
+  }
+}
+.btn-outline.danger {
+  color: var(--error);
+  border-color: color-mix(in srgb, var(--error) 50%, transparent);
+}
+.share-sheet .segmented {
+  width: 100%;
+}
+.share-sheet .segmented button {
+  flex: 1;
+}
+.shared-page {
+  position: fixed;
+  inset: 0;
+  background: var(--bg);
+}
+.shared-map {
+  position: absolute;
+  inset: 0;
+}
+.shared-card {
+  position: absolute;
+  left: max(12px, env(safe-area-inset-left));
+  right: max(12px, env(safe-area-inset-right));
+  bottom: max(12px, env(safe-area-inset-bottom));
+  max-width: 460px;
+  margin: 0 auto;
+  padding: 14px 16px;
+  border-radius: 18px;
+  background: var(--card);
+  border: 1px solid var(--border-accent);
+}
+.shared-card h1 {
+  font-size: 20px;
+  margin: 2px 0 4px;
+}
+.shared-card p {
+  margin: 4px 0;
+}
+.me-dot.shared .me-core {
+  background: var(--success);
 }

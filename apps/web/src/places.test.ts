@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bestMatchFirst, kindLabel, matchScore, mergePlaces, placeLine, stationsFirst } from './places';
+import { bestMatchFirst, kindLabel, matchScore, mergePlaces, placeIcon, placeKind, placeLine, stationsFirst, stopMode } from './places';
 
 describe('place words', () => {
   it('writes a place the way other apps do', () => {
@@ -40,5 +40,41 @@ describe('a business named for the words typed comes first', () => {
     const auburn = { ...place('Koala Living', 'furniture_store'), address: 'Auburn NSW 2144', location: { lng: 151.03, lat: -33.85 } };
     expect(mergePlaces([], [casula, auburn], 12, { lng: 151.0, lat: -33.815 }, 'koala living').map((p) => p.address)).toEqual(['Auburn NSW 2144', 'Casula NSW 2170']);
     expect(mergePlaces([], [casula, auburn], 12, { lng: 151.0, lat: -33.815 }, 'koala living casula').map((p) => p.address)).toEqual(['Casula NSW 2170', 'Auburn NSW 2144']);
+  });
+});
+
+describe('stop icons', () => {
+  it('gives a stop the icon of what stops there, as Transport for NSW says', () => {
+    expect(placeIcon({ kind: 'station', modes: ['train', 'bus'] })).toBe('train');
+    expect(placeIcon({ kind: 'station', modes: ['metro'] })).toBe('metro');
+    expect(placeIcon({ kind: 'stop', modes: ['bus'] })).toBe('bus');
+    expect(placeIcon({ kind: 'station', modes: ['ferry'] })).toBe('ferry');
+    expect(placeIcon({ kind: 'station', modes: ['light_rail'] })).toBe('light_rail');
+  });
+
+  it('reads the kind, then the name, when no modes came with the place', () => {
+    expect(stopMode({ kind: 'bus_stop' })).toBe('bus');
+    expect(stopMode({ kind: 'ferry_terminal' })).toBe('ferry');
+    expect(stopMode({ kind: 'tram_stop' })).toBe('light_rail');
+    expect(stopMode({ kind: 'station', name: 'Circular Quay Wharf' })).toBe('ferry');
+    expect(stopMode({ kind: 'station', name: 'Tallawong Metro' })).toBe('metro');
+    expect(stopMode({ kind: 'station', name: 'Schofields Station' })).toBe('train');
+    expect(stopMode({ kind: 'stop', name: 'School Rd at Galston Rd' })).toBe('bus');
+  });
+
+  it('keeps a pin for places that are not stops, and fuel, food and parking icons for those', () => {
+    expect(stopMode({ kind: 'suburb' })).toBeNull();
+    expect(placeIcon({ kind: 'suburb' })).toBe('pin');
+    expect(placeIcon({ kind: null })).toBe('pin');
+    expect(placeIcon({ kind: 'fuel' })).toBe('fuel');
+    expect(placeIcon({ kind: 'cafe' })).toBe('food');
+    expect(placeIcon({ kind: 'parking' })).toBe('parking');
+  });
+
+  it('says what kind of stop it is, and what else stops there', () => {
+    expect(placeKind({ kind: 'station', modes: ['train', 'metro', 'bus'] })).toBe('Train station · also Metro, bus');
+    expect(placeKind({ kind: 'stop', modes: ['bus'] })).toBe('Bus stop');
+    expect(placeKind({ kind: 'ferry_terminal' })).toBe('Ferry wharf');
+    expect(placeKind({ kind: 'suburb' })).toBe('Suburb');
   });
 });

@@ -278,6 +278,8 @@ export interface Place {
   kind: string | null;
   /** Transport for NSW's id for a station or stop: a trip to it is planned to the stop itself. */
   stopId?: string | null;
+  /** What stops at a station or stop ('train', 'metro', 'light_rail', 'ferry', 'bus', 'coach'), when Transport for NSW says. */
+  modes?: string[];
 }
 
 export interface ProblemReport {

@@ -467,7 +467,7 @@ export function SegmentSheet({ segment, legendLabel, onClose }: { segment: Traff
 }
 
 /** The blue dot: how sure the phone is of the position, and what MoveAU does with it. */
-export function MeSheet({ fix, onClose, onNearby }: { fix: Fix | null; onClose: () => void; onNearby: () => void }) {
+export function MeSheet({ fix, onClose, onNearby, onShare }: { fix: Fix | null; onClose: () => void; onNearby: () => void; onShare: () => void }) {
   const now = Date.now();
   const speed = fix ? speedKmh(fix.speed) : null;
   return (
@@ -491,8 +491,11 @@ export function MeSheet({ fix, onClose, onNearby }: { fix: Fix | null; onClose: 
       ) : (
         <p className="muted">The phone hasn't found its position yet.</p>
       )}
-      <p className="faint">Your position stays on this phone. It is sent to MoveAU's server only to find what is near you or plan a route, and isn't stored.</p>
+      <p className="faint">Your position stays on this phone. It is sent to MoveAU's server only to find what is near you, plan a route, or while you share your live location, and isn't stored.</p>
       <div className="sheet-actions">
+        <button type="button" className="btn-primary" onClick={onShare}>
+          Share live location
+        </button>
         <button type="button" className="btn-outline" onClick={onNearby}>
           What's near me
         </button>

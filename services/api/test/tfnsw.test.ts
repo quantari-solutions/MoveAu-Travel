@@ -90,9 +90,9 @@ describe('Transport for NSW readers', () => {
   it('turns stop finder results into suburbs, stations, stops and streets, best match first', () => {
     expect(placesFromStopFinder(STOP_FINDER)).toEqual([
       { name: 'Schofields', address: 'NSW', location: { lng: 150.873, lat: -33.697 }, kind: 'suburb' },
-      { name: 'Schofields Station', address: 'Schofields, NSW', location: { lng: 150.8697, lat: -33.6966 }, kind: 'station', stopId: '276220' },
+      { name: 'Schofields Station', address: 'Schofields, NSW', location: { lng: 150.8697, lat: -33.6966 }, kind: 'station', stopId: '276220', modes: ['train', 'bus'] },
       { name: 'Schofields Rd', address: 'Rouse Hill, NSW', location: { lng: 150.9, lat: -33.68 }, kind: 'street' },
-      { name: 'Schofields Rd at Junction Rd', address: 'Rouse Hill, NSW', location: { lng: 150.913, lat: -33.681 }, kind: 'stop', stopId: '2155123' },
+      { name: 'Schofields Rd at Junction Rd', address: 'Rouse Hill, NSW', location: { lng: 150.913, lat: -33.681 }, kind: 'stop', stopId: '2155123', modes: ['bus'] },
     ]);
     expect(placesFromStopFinder({ locations: 'nope' })).toEqual([]);
     expect(placesFromStopFinder(null)).toEqual([]);

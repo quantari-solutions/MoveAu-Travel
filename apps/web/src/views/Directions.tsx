@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import { LngLatBounds, Marker, type ExpressionSpecification, type GeoJSONSource, type Map as MapLibreMap, type MapLayerMouseEvent } from 'maplibre-gl';
 import type { FeatureCollection } from 'geojson';
 import { api, ApiRequestError, type FoodPick, type FoodSuggestions, type Place, type Route, type RouteCamera, type RouteIncident, type RoutePreference, type TravelMode, type TripBriefing } from '../api';
-import { Icon } from '../components';
+import { Icon, PlaceIcon } from '../components';
 import { recordProblem } from '../diagnostics';
 import { age, dayTime, duration } from '../format';
 import { FoodItem } from '../TripView';
@@ -36,7 +36,7 @@ import {
   type Tracker,
 } from '../nav';
 import { onBack, tap } from '../native';
-import { farWords, instantPlaces, kindLabel, SEARCH_DEBOUNCE_MS, searchPlaces } from '../places';
+import { farWords, instantPlaces, placeKind, SEARCH_DEBOUNCE_MS, searchPlaces } from '../places';
 import { foodToSend, opalCardToSend, type Settings } from '../settings';
 import { useSpeech } from '../voice';
 import { useCommands, type Command, type CommandResult } from '../commands';
@@ -1018,10 +1018,10 @@ export function Directions({
           ) : null}
           {(results ?? []).map((place) => (
             <button key={`${place.name}|${place.location.lng},${place.location.lat}`} type="button" className="dir-result" onClick={() => choose(place)}>
-              <span className="cell-icon"><Icon name="pin" /></span>
+              <PlaceIcon place={place} />
               <span>
                 <span className="place-line"><strong>{place.name}</strong>{place.address ? `, ${place.address}` : ''}</span>
-                <span className="faint">{[kindLabel(place.kind), farWords(place, fix)].filter(Boolean).join(' · ')}</span>
+                <span className="faint">{[placeKind(place), farWords(place, fix)].filter(Boolean).join(' · ')}</span>
               </span>
             </button>
           ))}

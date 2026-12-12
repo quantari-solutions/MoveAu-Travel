@@ -172,6 +172,48 @@ export function kindLabel(kind: string | null): string {
   return KIND_LABELS[kind] ?? kind.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
 }
 
+type Kinded = { kind: string | null; modes?: string[] | null; name?: string };
+
+const STOP_KINDS = new Set(['station', 'halt', 'stop', 'bus_stop', 'tram_stop', 'ferry_terminal', 'bus_station', 'train_station', 'subway_station', 'transit_station', 'light_rail_station', 'ferry_terminal']);
+const MODE_OF_KIND: Record<string, string> = { bus_stop: 'bus', bus_station: 'bus', tram_stop: 'light_rail', light_rail_station: 'light_rail', ferry_terminal: 'ferry', halt: 'train', train_station: 'train', subway_station: 'metro' };
+const ICON_OF_KIND: Record<string, string> = {
+  suburb: 'pin', parking: 'parking', fuel: 'fuel', gas_station: 'fuel', restaurant: 'food', cafe: 'food', fast_food: 'food', food_court: 'food', pub: 'food', bar: 'food',
+};
+const STOP_WORDS: Record<string, string> = { train: 'Train station', metro: 'Metro station', light_rail: 'Light rail stop', ferry: 'Ferry wharf', bus: 'Bus stop', coach: 'Coach stop' };
+const MODE_WORDS: Record<string, string> = { train: 'train', metro: 'Metro', light_rail: 'light rail', ferry: 'ferry', bus: 'bus', coach: 'coach' };
+
+/**
+ * The main thing that stops at a station or stop: 'train', 'metro',
+ * 'light_rail', 'ferry', 'bus' or 'coach'; null for a place that is not a
+ * stop. Transport for NSW's own list of modes decides when the place carries
+ * one; otherwise the kind does, and for a plain "station" or "stop" the name
+ * ("… Wharf", "… Light Rail", "… Metro").
+ */
+export function stopMode(place: Kinded): string | null {
+  if (place.modes?.length) return place.modes[0]!;
+  const kind = place.kind ?? '';
+  if (!STOP_KINDS.has(kind)) return null;
+  if (MODE_OF_KIND[kind]) return MODE_OF_KIND[kind]!;
+  const name = place.name ?? '';
+  if (/\bwharf\b/i.test(name)) return 'ferry';
+  if (/\blight rail\b/i.test(name)) return 'light_rail';
+  if (/\bmetro\b/i.test(name)) return 'metro';
+  return kind === 'stop' ? 'bus' : 'train';
+}
+
+/** The icon for a search result: a train, Metro, tram, ferry, bus or coach for a stop; fuel, food or parking for those; a pin for the rest. */
+export function placeIcon(place: Kinded): string {
+  return stopMode(place) ?? ICON_OF_KIND[place.kind ?? ''] ?? 'pin';
+}
+
+/** "Train station", "Bus stop", "Ferry wharf", with the other modes that stop there ("Train station · also Metro, bus"); other places as kindLabel has them. */
+export function placeKind(place: Kinded): string {
+  const mode = stopMode(place);
+  if (!mode) return kindLabel(place.kind);
+  const others = (place.modes ?? []).filter((other) => other !== mode).map((other) => MODE_WORDS[other] ?? other);
+  return others.length ? `${STOP_WORDS[mode] ?? 'Stop'} · also ${others.join(', ')}` : (STOP_WORDS[mode] ?? 'Stop');
+}
+
 /** "Schofields, NSW 2762": the place's name with its address, as one line. */
 export function placeLine(place: Pick<Place, 'name' | 'address'>): string {
   return place.address ? `${place.name}, ${place.address}` : place.name;

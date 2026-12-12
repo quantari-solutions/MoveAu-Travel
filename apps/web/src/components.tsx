@@ -1,6 +1,9 @@
-import type { ReactNode } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
+import type { TransportMode } from '@moveau/shared-types';
 import type { DataState, Indicator } from './api';
 import { stateLabel } from './format';
+import { placeIcon, stopMode } from './places';
+import { modeColour } from './transitLines';
 
 export function Pin({ indicator, compact = false }: { indicator: Indicator; compact?: boolean }) {
   return (
@@ -76,6 +79,16 @@ export function Notices({ notices }: { notices: string[] }) {
   );
 }
 
+/** A search result's icon: a stop wears its mode's icon in the mode's colour (train, Metro, light rail, ferry, bus, coach); other places a pin, fuel, food or parking. */
+export function PlaceIcon({ place }: { place: { kind: string | null; modes?: string[] | null; name?: string } }) {
+  const mode = stopMode(place);
+  return (
+    <span className={`cell-icon${mode ? ' stop' : ''}`} style={mode ? ({ '--stop': modeColour(mode as TransportMode) } as CSSProperties) : undefined} data-mode={mode ?? undefined}>
+      <Icon name={placeIcon(place)} />
+    </span>
+  );
+}
+
 const ICONS: Record<string, ReactNode> = {
   home: <path d="M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z" />,
   map: <path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2zM9 4v14M15 6v14" />,
@@ -88,6 +101,7 @@ const ICONS: Record<string, ReactNode> = {
   moon: <path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z" />,
   mic: <path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v6a3 3 0 0 0 3 3zm-6-3a6 6 0 0 0 12 0M12 18v3m-3 0h6" />,
   send: <path d="M5 12h13m-5-6 6 6-6 6" />,
+  share: <path d="M18 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 22a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM8.6 13.5l6.8 4M15.4 6.5l-6.8 4" />,
   spark: <path d="M12 3v4m0 10v4M3 12h4m10 0h4M6.3 6.3l2.5 2.5m6.4 6.4 2.5 2.5m0-11.4-2.5 2.5m-6.4 6.4-2.5 2.5" />,
   speaker: <path d="M4 9v6h4l5 4V5L8 9zm12.5-1a5 5 0 0 1 0 8M19 5a9 9 0 0 1 0 14" />,
   stop: <path d="M7 7h10v10H7z" />,
