@@ -1,0 +1,522 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { FastifyInstance } from 'fastify';
+import type { TrafficIncident } from '@moveau/shared-types';
+import { loadConfig } from '@moveau/configuration';
+import { MemoryStore } from '@moveau/database';
+import { buildServer } from '../src/index';
+import type { Cameras } from '../src/cameras';
+import { SuburbIndex } from '../src/suburbs';
+import { bestMatchFirst, googleFirst, matchScore, mergePlaces, nearFirst, withPostcode } from '../src/routes/directions';
+import { GooglePlaces } from '../src/google-places';
+import { decodePolyline, eateriesFromPhoton, incidentsAlong, metresBetween, nearestOnLine, placesFromPhoton, routeFromTrip, valhallaRequest, type PhotonResponse } from '../src/routing';
+
+const NOW = Date.parse('2026-12-07T22:00:00.000Z');
+
+/** Encodes [lng, lat] pairs the way Valhalla does (precision 6), to build fixtures. */
+function encode(points: Array<[number, number]>, precision = 6): string {
+  const factor = 10 ** precision;
+  let out = '';
+  let lastLat = 0;
+  let lastLng = 0;
+  const put = (value: number) => {
+    let v = value < 0 ? ~(value << 1) : value << 1;
+    while (v >= 0x20) {
+      out += String.fromCharCode((0x20 | (v & 0x1f)) + 63);
+      v >>= 5;
+    }
+    out += String.fromCharCode(v + 63);
+  };
+  for (const [lng, lat] of points) {
+    const la = Math.round(lat * factor);
+    const ln = Math.round(lng * factor);
+    put(la - lastLat);
+    put(ln - lastLng);
+    lastLat = la;
+    lastLng = ln;
+  }
+  return out;
+}
+
+// A route heading east along a street in Parramatta, then north.
+const LINE: Array<[number, number]> = [
+  [151.0, -33.815],
+  [151.005, -33.815],
+  [151.01, -33.815],
+  [151.01, -33.81],
+];
+
+const TRIP = {
+  legs: [
+    {
+      shape: encode(LINE),
+      maneuvers: [
+        { type: 1, instruction: 'Drive east on Church Street.', verbal_pre_transition_instruction: 'Drive east on Church Street.', street_names: ['Church Street'], time: 60, length: 0.926, begin_shape_index: 0, end_shape_index: 2 },
+        { type: 15, instruction: 'Turn left onto George Street.', verbal_transition_alert_instruction: 'Turn left onto George Street.', verbal_pre_transition_instruction: 'Turn left onto George Street.', verbal_post_transition_instruction: 'Continue for 600 metres.', street_names: ['George Street'], time: 45, length: 0.556, begin_shape_index: 2, end_shape_index: 3 },
+        { type: 4, instruction: 'You have arrived at your destination.', time: 0, length: 0, begin_shape_index: 3, end_shape_index: 3 },
+      ],
+    },
+  ],
+  summary: { length: 1.482, time: 105 },
+};
+
+function incident(id: string, lng: number, lat: number, extra: Partial<TrafficIncident> = {}): TrafficIncident {
+  return {
+    id,
+    category: 'crash',
+    severity: 'major',
+    title: `Crash ${id}`,
+    description: null,
+    location: { lng, lat },
+    roads: ['Church Street'],
+    direction: null,
+    isClosure: false,
+    startedAt: '2026-12-07T21:30:00.000Z',
+    lastUpdatedAt: '2026-12-07T21:50:00.000Z',
+    expectedClearanceAt: null,
+    ended: false,
+    sourceRecordIds: [id],
+    sources: [{ providerId: 'test-traffic', providerName: 'Test traffic', synthetic: false, observedAt: '2026-12-07T21:50:00.000Z', ingestedAt: '2026-12-07T21:51:00.000Z' }],
+    ...extra,
+  };
+}
+
+describe('routing helpers', () => {
+  it('decodes a precision-6 polyline back to the same points', () => {
+    const decoded = decodePolyline(encode(LINE));
+    expect(decoded).toHaveLength(LINE.length);
+    decoded.forEach((point, i) => {
+      expect(point[0]).toBeCloseTo(LINE[i]![0], 6);
+      expect(point[1]).toBeCloseTo(LINE[i]![1], 6);
+    });
+    expect(() => decodePolyline('_')).toThrow(/Truncated/);
+  });
+
+  it('measures distance from and along a line', () => {
+    // 0.005° of longitude at 33.8° S is about 463 m.
+    const segment = metresBetween(LINE[0]!, LINE[1]!);
+    expect(segment).toBeGreaterThan(455);
+    expect(segment).toBeLessThan(470);
+    const halfway = nearestOnLine(LINE, [151.0025, -33.8155]);
+    expect(halfway.segment).toBe(0);
+    expect(halfway.metresFromLine).toBeGreaterThan(50);
+    expect(halfway.metresFromLine).toBeLessThan(60);
+    expect(halfway.metresAlong).toBeCloseTo(segment / 2, -1);
+  });
+
+  it('keeps live incidents near the route, in the order you reach them, and leaves out ended ones', () => {
+    const found = incidentsAlong(LINE, [
+      incident('later', 151.01, -33.812),
+      incident('first', 151.003, -33.8151),
+      incident('far', 151.003, -33.83),
+      incident('over', 151.006, -33.815, { ended: true }),
+    ]);
+    expect(found.map((item) => item.incident.id)).toEqual(['first', 'later']);
+    expect(found[0]!.metresFromRoute).toBeLessThan(20);
+    expect(found[1]!.metresAlongRoute).toBeGreaterThan(found[0]!.metresAlongRoute);
+  });
+
+  it('turns a Valhalla trip into a route with steps in metres', () => {
+    const route = routeFromTrip(TRIP, 'drive');
+    expect(route.distanceMetres).toBe(1482);
+    expect(route.durationSeconds).toBe(105);
+    expect(route.geometry).toHaveLength(4);
+    expect(route.steps[1]).toMatchObject({ instruction: 'Turn left onto George Street.', spokenAlert: 'Turn left onto George Street.', distanceMetres: 556, startIndex: 2, endIndex: 3, streetNames: ['George Street'] });
+    expect(route.steps[2]!.spokenBefore).toBeNull();
+  });
+
+  it('joins the legs of a multi-leg trip into one line', () => {
+    const second = { ...TRIP.legs[0]!, shape: encode([LINE[3]!, [151.01, -33.805]]), maneuvers: [{ type: 4, instruction: 'Arrive.', time: 0, length: 0, begin_shape_index: 0, end_shape_index: 1 }] };
+    const route = routeFromTrip({ legs: [TRIP.legs[0]!, second], summary: TRIP.summary }, 'drive');
+    expect(route.geometry).toHaveLength(5);
+    expect(route.steps.at(-1)).toMatchObject({ startIndex: 3, endIndex: 4 });
+  });
+
+  it('goes through stops: each leg ends at its stop, which is not called the destination', () => {
+    const second = { shape: encode([LINE[3]!, [151.01, -33.805]]), maneuvers: [{ type: 1, instruction: 'Drive north.', time: 30, length: 0.556, begin_shape_index: 0, end_shape_index: 1 }, { type: 4, instruction: 'You have arrived at your destination.', verbal_pre_transition_instruction: 'You have arrived at your destination.', time: 0, length: 0, begin_shape_index: 1, end_shape_index: 1 }], summary: { length: 0.556, time: 30 } };
+    const first = { ...TRIP.legs[0]!, summary: { length: 1.482, time: 105 } };
+    const route = routeFromTrip({ legs: [first, second], summary: { length: 2.038, time: 135 } }, 'drive');
+    expect(route.legs).toEqual([
+      { distanceMetres: 1482, durationSeconds: 105, endMetres: 1482 },
+      { distanceMetres: 556, durationSeconds: 30, endMetres: 2038 },
+    ]);
+    // The first leg's arrival is the stop; only the last says destination.
+    expect(route.steps.filter((step) => /destination/.test(step.instruction))).toHaveLength(1);
+    expect(route.steps.find((step) => step.instruction === 'Arrive at your stop.')).toMatchObject({ spokenBefore: 'You have reached your stop.', type: 4 });
+    // A route without stops carries no legs.
+    expect(routeFromTrip(TRIP, 'drive').legs).toBeUndefined();
+  });
+
+  it('asks Valhalla to stop at each stop in order, with no alternatives', () => {
+    const request = valhallaRequest({ lng: 151, lat: -33.8 }, { lng: 151.1, lat: -33.9 }, 'drive', 2, { via: [{ lng: 151.02, lat: -33.82 }, { lng: 151.05, lat: -33.85 }] });
+    expect(request.locations).toEqual([
+      { lat: -33.8, lon: 151 },
+      { lat: -33.82, lon: 151.02, type: 'break' },
+      { lat: -33.85, lon: 151.05, type: 'break' },
+      { lat: -33.9, lon: 151.1 },
+    ]);
+    expect(request).not.toHaveProperty('alternates');
+  });
+
+  it('asks Valhalla for the right costing and only drivers get alternatives', () => {
+    expect(valhallaRequest({ lng: 151, lat: -33.8 }, { lng: 151.1, lat: -33.9 }, 'walk', 0)).toEqual({
+      locations: [
+        { lat: -33.8, lon: 151 },
+        { lat: -33.9, lon: 151.1 },
+      ],
+      costing: 'pedestrian',
+      directions_options: { units: 'kilometers', language: 'en-US' },
+    });
+    expect(valhallaRequest({ lng: 151, lat: -33.8 }, { lng: 151.1, lat: -33.9 }, 'drive', 2)).toMatchObject({ costing: 'auto', alternates: 2 });
+  });
+
+  it('asks for the shortest route and routes away from closures when told to', () => {
+    const request = valhallaRequest({ lng: 151, lat: -33.8 }, { lng: 151.1, lat: -33.9 }, 'drive', 2, { preference: 'shortest', avoid: [{ lng: 151.05, lat: -33.85 }] });
+    expect(request).toMatchObject({ costing: 'auto', costing_options: { auto: { shortest: true } }, exclude_locations: [{ lat: -33.85, lon: 151.05 }] });
+    expect(valhallaRequest({ lng: 151, lat: -33.8 }, { lng: 151.1, lat: -33.9 }, 'drive', 2, { preference: 'fastest' })).not.toHaveProperty('costing_options');
+  });
+
+  it('reads Photon places, keeps Australian ones and shortens state names', () => {
+    const places = placesFromPhoton({
+      features: [
+        { geometry: { type: 'Point', coordinates: [151.2153, -33.8568] }, properties: { name: 'Sydney Opera House', street: 'Bennelong Point', city: 'Sydney', state: 'New South Wales', postcode: '2000', countrycode: 'AU', osm_value: 'arts_centre' } },
+        { geometry: { type: 'Point', coordinates: [151.2153, -33.8568] }, properties: { name: 'Sydney Opera House', street: 'Bennelong Point', city: 'Sydney', state: 'New South Wales', postcode: '2000', countrycode: 'AU', osm_value: 'theatre' } },
+        { geometry: { type: 'Point', coordinates: [174.7, -36.8] }, properties: { name: 'Sydney Street', countrycode: 'NZ' } },
+        { geometry: { type: 'Point', coordinates: [151.0, -33.8] }, properties: { housenumber: '12', street: 'Smith Street', locality: 'Parramatta', state: 'New South Wales', countrycode: 'AU' } },
+        // OpenStreetMap names a railway station by the place alone.
+        { geometry: { type: 'Point', coordinates: [150.8737, -33.7043] }, properties: { name: 'Schofields', street: 'Railway Terrace', state: 'New South Wales', postcode: '2762', countrycode: 'AU', osm_key: 'railway', osm_value: 'station' } },
+        { geometry: { type: 'Point', coordinates: [151.2057, -33.8659] }, properties: { name: 'Wynyard Station', city: 'Sydney', state: 'New South Wales', postcode: '2000', countrycode: 'AU', osm_key: 'railway', osm_value: 'station' } },
+      ],
+    });
+    expect(places).toEqual([
+      { name: 'Sydney Opera House', address: 'Bennelong Point, Sydney NSW 2000', location: { lng: 151.2153, lat: -33.8568 }, kind: 'arts_centre' },
+      { name: '12 Smith Street', address: 'Parramatta NSW', location: { lng: 151.0, lat: -33.8 }, kind: null },
+      { name: 'Schofields Station', address: 'Railway Terrace, NSW 2762', location: { lng: 150.8737, lat: -33.7043 }, kind: 'station' },
+      { name: 'Wynyard Station', address: 'Sydney NSW 2000', location: { lng: 151.2057, lat: -33.8659 }, kind: 'station' },
+    ]);
+  });
+});
+
+describe('restaurant search', () => {
+  const answer: PhotonResponse = {
+    features: [
+      { geometry: { type: 'Point' as const, coordinates: [150.9205, -33.6915] as [number, number] }, properties: { name: 'Riverstone Thai', street: 'Garfield Road East', locality: 'Riverstone', state: 'New South Wales', postcode: '2765', countrycode: 'AU', osm_key: 'amenity', osm_value: 'restaurant', osm_type: 'N', osm_id: 123 } },
+      { geometry: { type: 'Point' as const, coordinates: [144.9631, -37.8136] as [number, number] }, properties: { name: 'Riverstone Cafe', city: 'Melbourne', state: 'Victoria', postcode: '3000', countrycode: 'AU', osm_key: 'amenity', osm_value: 'cafe', osm_type: 'W', osm_id: 456 } },
+      // A street, not a place to eat.
+      { geometry: { type: 'Point' as const, coordinates: [150.92, -33.69] as [number, number] }, properties: { name: 'Riverstone Parade', state: 'New South Wales', countrycode: 'AU', osm_key: 'highway', osm_value: 'residential', osm_type: 'W', osm_id: 789 } },
+      { geometry: { type: 'Point' as const, coordinates: [174.7, -36.8] as [number, number] }, properties: { name: 'Riverstone Grill', countrycode: 'NZ', osm_key: 'amenity', osm_value: 'restaurant', osm_type: 'N', osm_id: 1 } },
+    ],
+  };
+  it('keeps places to eat in Australia, with OpenStreetMap ids to save them by', () => {
+    expect(eateriesFromPhoton(answer)).toEqual([
+      { id: 'osm:N123', name: 'Riverstone Thai', address: 'Garfield Road East, Riverstone NSW 2765', location: { lng: 150.9205, lat: -33.6915 }, kind: 'restaurant' },
+      { id: 'osm:W456', name: 'Riverstone Cafe', address: 'Melbourne VIC 3000', location: { lng: 144.9631, lat: -37.8136 }, kind: 'cafe' },
+    ]);
+  });
+});
+
+describe('directions and place search endpoints', () => {
+  let app: FastifyInstance;
+  let store: MemoryStore;
+  const calls: string[] = [];
+  let answer: (url: string) => Response = () => new Response('{}', { status: 500 });
+  const fakeFetch = (async (input: string | URL | Request) => {
+    const url = String(input);
+    calls.push(url);
+    return answer(url);
+  }) as typeof fetch;
+
+  beforeAll(async () => {
+    store = new MemoryStore({ now: () => NOW });
+    await store.saveIncidents('test-traffic', [incident('on-route', 151.005, -33.8151), incident('elsewhere', 151.2, -33.9)]);
+    // A camera on the eastbound street, one well off the route, and Church Street as a mobile camera road.
+    const cameras: Cameras = {
+      cameras: () => [
+        { id: 'fixed:1', kind: 'fixed', road: 'Church Street, between A and B', suburb: 'Parramatta', schoolZone: true, location: { lng: 151.003, lat: -33.8151 } },
+        { id: 'red_light:2', kind: 'red_light', road: 'Elsewhere', suburb: 'Sydney', schoolZone: false, location: { lng: 151.2, lat: -33.9 } },
+      ],
+      mobileRoads: () => [{ street: 'Church St', suburbs: ['Parramatta'] }],
+      load: async () => ({ from: { fixed: 'file', red_light: 'file', mobile: 'file' }, fixed: 1, redLight: 1, mobileRoads: 1, failures: [], ms: 0 }),
+      status: () => null,
+    };
+    const suburbs = new SuburbIndex([
+      { name: 'Schofields', state: 'NSW', postcode: '2762', location: { lng: 150.8801, lat: -33.7006 } },
+      { name: 'Scholz', state: 'SA', postcode: '5000', location: { lng: 138.6, lat: -34.9 } },
+      { name: 'Parramatta', state: 'NSW', postcode: '2150', location: { lng: 151.0, lat: -33.815 } },
+    ]);
+    app = await buildServer({ config: loadConfig({ DATA_MODE: 'live' }), store, now: () => NOW, assistantUnderstander: null, fetch: fakeFetch, cameras, suburbs });
+  });
+  afterAll(async () => app.close());
+
+  const directions = (payload: object) => app.inject({ method: 'POST', url: '/api/v1/directions', payload });
+
+  it('finds restaurants by name across Australia, asking Photon for eateries only', async () => {
+    calls.length = 0;
+    answer = (url) =>
+      url.includes('osm_tag=amenity%3Arestaurant')
+        ? Response.json({ features: [{ geometry: { type: 'Point', coordinates: [150.9205, -33.6915] }, properties: { name: 'Riverstone Thai', locality: 'Riverstone', state: 'New South Wales', countrycode: 'AU', osm_key: 'amenity', osm_value: 'restaurant', osm_type: 'N', osm_id: 123 } }] })
+        : new Response('{}', { status: 500 });
+    const response = await app.inject({ method: 'GET', url: '/api/v1/food/search?q=riverstone%20thai&lng=150.92&lat=-33.69' });
+    expect(response.statusCode).toBe(200);
+    expect(response.json().data).toEqual([{ id: 'osm:N123', name: 'Riverstone Thai', address: 'Riverstone NSW', location: { lng: 150.9205, lat: -33.6915 }, kind: 'restaurant' }]);
+    const photon = calls.find((url) => url.includes('/api/?'))!;
+    expect(photon).toContain('bbox=112');
+    expect(photon).toContain('osm_tag=amenity%3Acafe');
+    // The phone's position is rounded to about 1 km before it goes out.
+    expect(photon).toContain('lon=150.92&lat=-33.69');
+    // The answer is cached: a repeat question costs no call.
+    const before = calls.length;
+    await app.inject({ method: 'GET', url: '/api/v1/food/search?q=riverstone%20thai&lng=150.92&lat=-33.69' });
+    expect(calls.length).toBe(before);
+  });
+
+  it('uses Google Places for restaurants when switched on, keyed and paid for, and falls back to OpenStreetMap when Google fails', async () => {
+    const paid = await buildServer({
+      config: loadConfig({ DATA_MODE: 'live', ENABLE_GOOGLE_PLACES: 'true', ENABLE_PAID_APIS: 'true', MONTHLY_API_BUDGET_AUD: '10', GOOGLE_MAPS_API_KEY: 'test-key' }),
+      store, now: () => NOW, assistantUnderstander: null, fetch: fakeFetch, cameras: null, suburbs: null,
+    });
+    try {
+      calls.length = 0;
+      answer = (url) =>
+        url.startsWith('https://places.googleapis.com/')
+          ? Response.json({ places: [{ id: 'ChIJ9', displayName: { text: 'Honest' }, formattedAddress: 'Bella Vista NSW 2153, Australia', location: { latitude: -33.73, longitude: 150.95 }, primaryType: 'indian_restaurant', types: ['indian_restaurant', 'restaurant'] }] })
+          : new Response('{}', { status: 500 });
+      const response = await paid.inject({ method: 'GET', url: '/api/v1/food/search?q=honest&lng=150.92&lat=-33.69' });
+      expect(response.statusCode).toBe(200);
+      expect(response.json().data).toEqual([{ id: 'g:ChIJ9', name: 'Honest', address: 'Bella Vista NSW 2153', location: { lng: 150.95, lat: -33.73 }, kind: 'indian_restaurant' }]);
+      expect(response.json().meta.notices).toContain('Places to eat: Powered by Google. Ratings are Google\'s, when it gives one; no prices are shown.');
+      expect(calls.some((url) => url.includes('photon') || url.includes('/api/?'))).toBe(false);
+      // Google down: OpenStreetMap answers, and the paid call is recorded as a failure.
+      calls.length = 0;
+      answer = (url) =>
+        url.startsWith('https://places.googleapis.com/')
+          ? new Response('{}', { status: 500 })
+          : Response.json({ features: [{ geometry: { type: 'Point', coordinates: [150.95, -33.73] }, properties: { name: 'Honest', locality: 'Bella Vista', state: 'New South Wales', countrycode: 'AU', osm_key: 'amenity', osm_value: 'restaurant', osm_type: 'N', osm_id: 5 } }] });
+      const fallback = await paid.inject({ method: 'GET', url: '/api/v1/food/search?q=honest%20bella&lng=150.92&lat=-33.69' });
+      expect(fallback.statusCode).toBe(200);
+      expect(fallback.json().data[0]).toMatchObject({ id: 'osm:N5', name: 'Honest' });
+      expect(fallback.json().meta.notices.join(' ')).toContain('OpenStreetMap');
+    } finally {
+      await paid.close();
+    }
+  });
+
+  it('returns routes with live incidents on the way, and reuses the route for repeat requests', async () => {
+    calls.length = 0;
+    answer = () => Response.json({ trip: TRIP, alternates: [{ trip: TRIP }] });
+    const payload = { from: { lng: 151.0, lat: -33.815 }, to: { lng: 151.01, lat: -33.81 } };
+    const response = await directions(payload);
+    expect(response.statusCode).toBe(200);
+    const body = response.json();
+    expect(body.meta).toMatchObject({ mode: 'live', containsSyntheticData: false });
+    expect(body.data.routes).toHaveLength(2);
+    expect(body.data.routes[0].incidents.map((item: { incident: TrafficIncident }) => item.incident.id)).toEqual(['on-route']);
+    expect(body.meta.notices.join(' ')).toMatch(/OpenStreetMap/);
+    const request = JSON.parse(new URL(calls[0]!).searchParams.get('json')!);
+    expect(request).toMatchObject({ costing: 'auto', alternates: 2 });
+    expect(request).not.toHaveProperty('costing_options');
+    // The speed camera on the way, and the stretch on a mobile camera road, with the TfNSW credit.
+    expect(body.data.routes[0].cameras).toHaveLength(1);
+    expect(body.data.routes[0].cameras[0]).toMatchObject({ camera: { id: 'fixed:1', schoolZone: true }, metresAlongRoute: expect.any(Number) });
+    expect(body.data.routes[0].cameraRoads).toEqual([{ street: 'Church St', suburbs: ['Parramatta'], metresAlongRoute: 0, lengthMetres: expect.any(Number) }]);
+    expect(body.meta.notices.join(' ')).toMatch(/Transport for NSW/);
+
+    // A new incident shows up on the next request even though the route itself comes from the cache.
+    await store.saveIncidents('test-traffic', [incident('on-route', 151.005, -33.8151), incident('new', 151.0095, -33.8125)]);
+    const again = (await directions(payload)).json();
+    expect(calls).toHaveLength(1);
+    expect(again.data.routes[0].incidents.map((item: { incident: TrafficIncident }) => item.incident.id)).toEqual(['on-route', 'new']);
+  });
+
+  it('routes by distance when asked, keeps closures out, and gives walkers no camera warnings', async () => {
+    calls.length = 0;
+    answer = () => Response.json({ trip: TRIP });
+    const shortest = await directions({ from: { lng: 151.0, lat: -33.815 }, to: { lng: 151.01, lat: -33.81 }, preference: 'shortest', avoid: [{ lng: 151.0075, lat: -33.815 }] });
+    expect(shortest.statusCode).toBe(200);
+    const request = JSON.parse(new URL(calls[0]!).searchParams.get('json')!);
+    expect(request).toMatchObject({ costing_options: { auto: { shortest: true } }, exclude_locations: [{ lat: -33.815, lon: 151.0075 }] });
+
+    const walk = (await directions({ from: { lng: 151.0, lat: -33.815 }, to: { lng: 151.01, lat: -33.81 }, mode: 'walk' })).json();
+    expect(walk.data.routes[0].cameras).toEqual([]);
+    expect(walk.data.routes[0].cameraRoads).toEqual([]);
+    expect(walk.meta.notices.join(' ')).not.toMatch(/cameras/);
+
+    const bad = await directions({ from: { lng: 151.0, lat: -33.815 }, to: { lng: 151.01, lat: -33.81 }, preference: 'scenic' });
+    expect(bad.statusCode).toBe(400);
+  });
+
+  it('says plainly when there is no route', async () => {
+    answer = () => Response.json({ error_code: 442, error: 'No path could be found for input' }, { status: 400 });
+    const response = await directions({ from: { lng: 151.0, lat: -33.7 }, to: { lng: 151.02, lat: -33.7 }, mode: 'walk' });
+    expect(response.statusCode).toBe(422);
+    expect(response.json().error).toMatchObject({ code: 'NO_ROUTE' });
+    expect(response.json().error.message).toMatch(/walking/);
+  });
+
+  it('reports a routing service that does not answer', async () => {
+    answer = () => {
+      throw new TypeError('fetch failed');
+    };
+    const response = await directions({ from: { lng: 151.0, lat: -33.6 }, to: { lng: 151.02, lat: -33.6 } });
+    expect(response.statusCode).toBe(502);
+    expect(response.json().error.code).toBe('UPSTREAM_UNREACHABLE');
+  });
+
+  it('refuses places outside Australia', async () => {
+    const response = await directions({ from: { lng: 2.35, lat: 48.85 }, to: { lng: 151.0, lat: -33.8 } });
+    expect(response.statusCode).toBe(400);
+  });
+
+  it('finds places near the traveller without sending their exact position', async () => {
+    calls.length = 0;
+    answer = () => Response.json({ features: [{ geometry: { type: 'Point', coordinates: [151.0, -33.8] }, properties: { name: 'Parramatta Station', city: 'Parramatta', state: 'New South Wales', countrycode: 'AU', osm_value: 'station' } }] });
+    const response = await app.inject({ method: 'GET', url: '/api/v1/places/search?q=parramatta%20station&lng=151.00123&lat=-33.81789' });
+    expect(response.statusCode).toBe(200);
+    expect(response.json().data).toEqual([{ name: 'Parramatta Station', address: 'Parramatta NSW', location: { lng: 151.0, lat: -33.8 }, kind: 'station' }]);
+    const sent = new URL(calls[0]!);
+    expect(sent.pathname).toBe('/api/');
+    expect(sent.searchParams.get('lon')).toBe('151');
+    expect(sent.searchParams.get('lat')).toBe('-33.82');
+    expect(sent.searchParams.get('bbox')).toBe('112,-44.5,154.5,-9');
+  });
+
+  it('answers suburbs from its own table at once, nearest first, with the postcode', async () => {
+    calls.length = 0;
+    // The outside services never answer: the suburbs still come back within the budget.
+    answer = () => new Promise(() => undefined) as unknown as Response;
+    const started = Date.now();
+    const response = await app.inject({ method: 'GET', url: '/api/v1/places/search?q=sch&lng=151.0&lat=-33.8' });
+    expect(Date.now() - started).toBeLessThan(4_000);
+    expect(response.statusCode).toBe(200);
+    expect(response.json().data).toEqual([
+      { name: 'Schofields', address: 'NSW 2762', location: { lng: 150.8801, lat: -33.7006 }, kind: 'suburb' },
+      { name: 'Scholz', address: 'SA 5000', location: { lng: 138.6, lat: -34.9 }, kind: 'suburb' },
+    ]);
+    // A postcode search works too.
+    const byCode = await app.inject({ method: 'GET', url: '/api/v1/places/search?q=2150' });
+    expect(byCode.json().data[0]).toMatchObject({ name: 'Parramatta', address: 'NSW 2150' });
+  }, 10_000);
+
+  it('shows a suburb once however many sources name it, and writes ACT places as ACT', () => {
+    const table = { name: 'Schofields', address: 'NSW 2762', location: { lng: 150.8801, lat: -33.7006 }, kind: 'suburb' };
+    const photon = { name: 'Schofields', address: 'Sydney NSW 2762', location: { lng: 150.8712, lat: -33.6972 }, kind: 'suburb' };
+    const street = { name: 'Schofields', address: 'Rouse Hill NSW', location: { lng: 150.88, lat: -33.7 }, kind: 'street' };
+    expect(mergePlaces([table], [photon, street]).map((p) => p.kind)).toEqual(['suburb', 'street']);
+    const index = new SuburbIndex([{ name: 'Nicholls', state: 'ACT', postcode: '2913', location: { lng: 149.097, lat: -35.193 } }]);
+    expect(withPostcode({ name: 'Schow Pl', address: 'Nicholls (ACT), NSW', location: { lng: 149.097, lat: -35.193 }, kind: 'street' }, index).address).toBe('Nicholls ACT 2913');
+  });
+
+  it('adds postcodes to Transport for NSW places and shows the TfNSW suburb only once', async () => {
+    answer = (url) =>
+      url.includes('stop_finder')
+        ? Response.json({ locations: [{ id: 's', name: 'Schofields Station, Schofields', disassembledName: 'Schofields Station', type: 'stop', productClasses: [1], coord: [-33.6966, 150.8697], matchQuality: 900, parent: { name: 'Schofields' } }, { id: '2762', name: 'Schofields', type: 'suburb', coord: [-33.7, 150.88], matchQuality: 1000, isBest: true }] })
+        : Response.json({ features: [] });
+    const withKey = await buildServer({ config: loadConfig({ DATA_MODE: 'live', TFNSW_API_KEY: 'test-key' }), store, now: () => NOW, assistantUnderstander: null, fetch: fakeFetch, suburbs: new SuburbIndex([{ name: 'Schofields', state: 'NSW', postcode: '2762', location: { lng: 150.8801, lat: -33.7006 } }]) });
+    const response = await withKey.inject({ method: 'GET', url: '/api/v1/places/search?q=schofields' });
+    expect(response.json().data).toEqual([
+      { name: 'Schofields', address: 'NSW 2762', location: { lng: 150.8801, lat: -33.7006 }, kind: 'suburb' },
+      { name: 'Schofields Station', address: 'Schofields NSW 2762', location: { lng: 150.8697, lat: -33.6966 }, kind: 'station', stopId: 's', modes: ['train'] },
+    ]);
+    await withKey.close();
+  });
+
+  it('answers with the Transport for NSW places when OpenStreetMap is slow, nearest first', async () => {
+    // Photon never answers; the TfNSW stop finder names Wynyard Station at once. A traveller in the
+    // Sydney CBD gets the station before the Tasmanian town of the same name.
+    answer = (url) =>
+      url.includes('stop_finder')
+        ? Response.json({ locations: [{ id: 'w', name: 'Wynyard Station, Sydney', disassembledName: 'Wynyard Station', type: 'stop', productClasses: [1, 5], coord: [-33.8659, 151.2057], matchQuality: 1000, isBest: true, parent: { name: 'Sydney' } }] })
+        : (new Promise(() => undefined) as unknown as Response);
+    const withKey = await buildServer({ config: loadConfig({ DATA_MODE: 'live', TFNSW_API_KEY: 'test-key' }), store, now: () => NOW, assistantUnderstander: null, fetch: fakeFetch, suburbs: new SuburbIndex([{ name: 'Wynyard', state: 'TAS', postcode: '7325', location: { lng: 145.73, lat: -40.99 } }, { name: 'Sydney', state: 'NSW', postcode: '2000', location: { lng: 151.21, lat: -33.87 } }]) });
+    const started = Date.now();
+    const response = await withKey.inject({ method: 'GET', url: '/api/v1/places/search?q=wynyard&lng=151.2&lat=-33.87' });
+    expect(Date.now() - started).toBeLessThan(4_000);
+    expect(response.json().data).toEqual([
+      { name: 'Wynyard Station', address: 'Sydney NSW 2000', location: { lng: 151.2057, lat: -33.8659 }, kind: 'station', stopId: 'w', modes: ['train', 'bus'] },
+      { name: 'Wynyard', address: 'TAS 7325', location: { lng: 145.73, lat: -40.99 }, kind: 'suburb' },
+    ]);
+    // Without a position, the order is the sources' own.
+    const anywhere = await withKey.inject({ method: 'GET', url: '/api/v1/places/search?q=wynyard' });
+    expect(anywhere.json().data.map((place: { name: string }) => place.name)).toEqual(['Wynyard', 'Wynyard Station']);
+    await withKey.close();
+  }, 10_000);
+
+  it('finds any business in Australia through Google Places when it is on, and puts the business named first', async () => {
+    // Transport for NSW fuzzily offers Kogarah for "koala living"; Google knows the shops; the one named for the words typed leads.
+    answer = (url) =>
+      url.includes('stop_finder')
+        ? Response.json({ locations: [{ id: '2217', name: 'Kogarah', type: 'suburb', coord: [-33.96, 151.13], matchQuality: 500 }] })
+        : url.includes('places.googleapis.com')
+          ? Response.json({ places: [
+              { id: 'g1', displayName: { text: 'Koala Living' }, formattedAddress: 'Camden Valley Way, Casula NSW 2170, Australia', location: { latitude: -33.95, longitude: 150.9 }, primaryType: 'furniture_store' },
+              { id: 'g2', displayName: { text: 'Koala Living Auburn' }, formattedAddress: '300 Parramatta Rd, Auburn NSW 2144, Australia', location: { latitude: -33.85, longitude: 151.03 }, primaryType: 'furniture_store' },
+            ] })
+          : Response.json({ features: [{ geometry: { type: 'Point', coordinates: [151.1, -33.9] }, properties: { name: 'SOL Living Cafe', locality: 'Vaucluse', state: 'New South Wales', countrycode: 'AU', osm_key: 'amenity', osm_value: 'cafe', osm_type: 'N', osm_id: 5 } }] });
+    const google = new GooglePlaces({ apiKey: 'test-key', monthlySearches: 100, fetch: fakeFetch, now: () => NOW });
+    const withGoogle = await buildServer({ config: loadConfig({ DATA_MODE: 'live', TFNSW_API_KEY: 'test-key', ENABLE_PAID_APIS: 'true', MONTHLY_API_BUDGET_AUD: '20', ENABLE_GOOGLE_PLACES: 'true', GOOGLE_MAPS_API_KEY: 'test-key' }), store, now: () => NOW, assistantUnderstander: null, fetch: fakeFetch, suburbs: new SuburbIndex([]), googlePlaces: google });
+    const response = await withGoogle.inject({ method: 'GET', url: '/api/v1/places/search?q=koala%20living&lng=151.0&lat=-33.815' });
+    expect(response.json().data.map((place: { name: string; kind: string }) => `${place.name} (${place.kind})`)).toEqual(['Koala Living Auburn (furniture_store)', 'Koala Living (furniture_store)', 'Kogarah (suburb)', 'SOL Living Cafe (cafe)']);
+    expect(response.json().meta.notices[0]).toContain('Powered by Google');
+    // Two letters never reach Google: the allowance is for names.
+    calls.length = 0;
+    await withGoogle.inject({ method: 'GET', url: '/api/v1/places/search?q=ko' });
+    expect(calls.some((url) => url.includes('places.googleapis.com'))).toBe(false);
+    await withGoogle.close();
+  });
+
+  it('scores a place by how well its name answers what was typed', () => {
+    const place = (name: string) => ({ name, address: '', location: { lng: 151, lat: -33.9 }, kind: null });
+    expect(matchScore(place('Koala Living'), 'koala living')).toBe(3);
+    expect(matchScore(place('Koala Living Auburn'), 'Koala living')).toBe(2);
+    expect(matchScore(place('SOL Living Cafe'), 'koala living')).toBe(0);
+    expect(matchScore(place('Living Koala Gallery'), 'koala liv')).toBe(1);
+    expect(matchScore({ name: 'Koala Living', address: 'Hollinsworth Rd, Marsden Park NSW 2765' }, 'koala living marsden park')).toBe(1);
+    expect(matchScore({ name: 'Koala Living', address: 'Camden Valley Way, Casula NSW 2170' }, 'koala living marsden park')).toBe(0);
+    expect(matchScore(place('Kogarah'), 'koala living')).toBe(0);
+    expect(bestMatchFirst([place('Kogarah'), place('Koala Living')], 'koala living').map((p) => p.name)).toEqual(['Koala Living', 'Kogarah']);
+    // Within the matched band the order stays: the nearer Wynyard Station before the exact-named Wynyard, TAS.
+    expect(bestMatchFirst([place('Wynyard Station'), place('Wynyard')], 'wynyard').map((p) => p.name)).toEqual(['Wynyard Station', 'Wynyard']);
+    // With a position, the matches come nearest first: from Parramatta the Auburn store before Casula, whatever order Google gave.
+    const casula = { ...place('Koala Living'), address: 'Casula NSW 2170', location: { lng: 150.9, lat: -33.95 } };
+    const auburn = { ...place('Koala Living Auburn'), address: 'Auburn NSW 2144', location: { lng: 151.03, lat: -33.85 } };
+    expect(bestMatchFirst([casula, auburn, place('Kogarah')], 'koala living', { lng: 151.0, lat: -33.815 }).map((p) => p.name)).toEqual(['Koala Living Auburn', 'Koala Living', 'Kogarah']);
+    expect(bestMatchFirst([place('Kogarah'), place('Hurstville')], 'ko').map((p) => p.name)).toEqual(['Kogarah', 'Hurstville']);
+  });
+
+  it('puts places within reach of the traveller first', () => {
+    const tas = { name: 'Wynyard', address: 'TAS 7325', location: { lng: 145.73, lat: -40.99 }, kind: 'suburb' };
+    const station = { name: 'Wynyard Station', address: 'Sydney NSW 2000', location: { lng: 151.2057, lat: -33.8659 }, kind: 'station' };
+    expect(nearFirst([tas, station], { lng: 151.2, lat: -33.87 })).toEqual([station, tas]);
+    expect(nearFirst([tas, station], null)).toEqual([tas, station]);
+  });
+
+  it('is switched off with ENABLE_ROUTING=false', async () => {
+    const off = await buildServer({ config: loadConfig({ ENABLE_ROUTING: 'false' }), store, now: () => NOW, assistantUnderstander: null, fetch: fakeFetch });
+    const response = await off.inject({ method: 'POST', url: '/api/v1/directions', payload: { from: { lng: 151.0, lat: -33.815 }, to: { lng: 151.01, lat: -33.81 } } });
+    expect(response.statusCode).toBe(503);
+    await off.close();
+  });
+});
+
+describe('Google Places as the default source', () => {
+  const at = (lng: number, lat: number) => ({ lng, lat });
+  it('puts Google first, drops the same place from the others, and keeps the TfNSW stop id and modes', () => {
+    const google = [
+      { name: 'Koala Living Marsden Park', address: 'Marsden Park NSW 2765', location: at(150.835, -33.698), kind: 'furniture_store' },
+      { name: 'Schofields', address: 'Schofields NSW 2762', location: at(150.8697, -33.6966), kind: 'train_station' },
+    ];
+    const others = [
+      { name: 'Schofields Station', address: 'Schofields NSW 2762', location: at(150.8698, -33.6965), kind: 'station', stopId: '276220', modes: ['train', 'bus'] },
+      { name: 'Schofields Rd', address: 'Rouse Hill NSW 2155', location: at(150.9, -33.68), kind: 'street' },
+    ];
+    const merged = googleFirst(google, others);
+    expect(merged.map((place) => place.name)).toEqual(['Koala Living Marsden Park', 'Schofields', 'Schofields Rd']);
+    expect(merged[1]).toMatchObject({ stopId: '276220', kind: 'station', modes: ['train', 'bus'] });
+    // The inputs are not changed.
+    expect(google[1]).not.toHaveProperty('stopId');
+  });
+
+  it('answers with the other sources alone when Google gives nothing', () => {
+    const others = [{ name: 'Wynyard Station', address: 'Sydney NSW 2000', location: at(151.2057, -33.8659), kind: 'station' }];
+    expect(googleFirst([], others)).toEqual(others);
+  });
+});

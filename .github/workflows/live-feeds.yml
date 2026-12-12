@@ -1,0 +1,39 @@
+# Calls the real providers once through MoveAU's adapters and reports what came
+# back in the run's summary. The City of Melbourne sensors need no key. Transport
+# for NSW and FuelCheck are checked only when their keys are repository secrets
+# (Settings > Secrets and variables > Actions): TFNSW_API_KEY,
+# NSW_FUELCHECK_API_KEY and NSW_FUELCHECK_API_SECRET. Keys are never printed.
+name: Live feed check
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - packages/provider-adapters/src/**
+      - services/ingestion-worker/scripts/live-check.ts
+      - .github/workflows/live-feeds.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: live-feeds
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Call the live providers
+        run: npx tsx services/ingestion-worker/scripts/live-check.ts
+        env:
+          TFNSW_API_KEY: ${{ secrets.TFNSW_API_KEY }}
+          NSW_FUELCHECK_API_KEY: ${{ secrets.NSW_FUELCHECK_API_KEY }}
+          NSW_FUELCHECK_API_SECRET: ${{ secrets.NSW_FUELCHECK_API_SECRET }}

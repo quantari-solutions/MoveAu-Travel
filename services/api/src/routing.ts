@@ -1,0 +1,400 @@
+import type { LngLat, TrafficIncident } from '@moveau/shared-types';
+import type { RouteCamera, RouteCameraRoad } from './cameras';
+
+/**
+ * Routes and turn-by-turn directions from a Valhalla routing server, and place
+ * search from a Photon geocoder. Both use OpenStreetMap data. The app never
+ * calls them directly: the MoveAU server does, so the providers can be changed
+ * without an app update and usage can be limited in one place.
+ */
+
+export type TravelMode = 'drive' | 'walk' | 'cycle';
+/** What the router optimises: the quickest route by its own estimate, or the fewest kilometres. */
+export type RoutePreference = 'fastest' | 'shortest';
+export const ROUTE_PREFERENCES: RoutePreference[] = ['fastest', 'shortest'];
+
+/** Identifies the app to the routing and geocoding servers, as their usage policies ask. */
+export const USER_AGENT = 'MoveAU/0.2 (travel app; test build)';
+
+export const COSTING: Record<TravelMode, string> = { drive: 'auto', walk: 'pedestrian', cycle: 'bicycle' };
+
+export interface RouteStep {
+  /** Written instruction, e.g. "Turn right onto George Street." */
+  instruction: string;
+  /** Spoken shortly before the manoeuvre, e.g. "Turn right onto George Street." */
+  spokenBefore: string | null;
+  /** Spoken well ahead of the manoeuvre, e.g. "In 400 metres, turn right." Valhalla's "alert". */
+  spokenAlert: string | null;
+  /** Spoken just after, e.g. "Continue for 2 kilometres." */
+  spokenAfter: string | null;
+  /** Valhalla manoeuvre type (1 start, 4 destination, 10 right, 15 left, ...). */
+  type: number;
+  streetNames: string[];
+  distanceMetres: number;
+  durationSeconds: number;
+  /** Index in the route geometry where this step starts and ends. */
+  startIndex: number;
+  endIndex: number;
+}
+
+export interface RouteIncident {
+  incident: TrafficIncident;
+  /** Distance from the start of the route to the point of the route nearest the incident. */
+  metresAlongRoute: number;
+  /** How far the incident is from the route line. */
+  metresFromRoute: number;
+}
+
+export interface Route {
+  mode: TravelMode;
+  distanceMetres: number;
+  /** The routing server's estimate. It does not include live traffic. */
+  durationSeconds: number;
+  /** [lng, lat] pairs. */
+  geometry: Array<[number, number]>;
+  steps: RouteStep[];
+  /** Live incidents (crashes, closures, roadworks, hazards) on or next to this route. */
+  incidents: RouteIncident[];
+  /** Fixed speed and red-light speed cameras on this route (TfNSW list), in the order they are reached. Empty for walking and cycling. */
+  cameras: RouteCamera[];
+  /** Stretches of this route on roads where TfNSW says mobile speed cameras operate. */
+  cameraRoads: RouteCameraRoad[];
+  /**
+   * One entry per leg when the route goes through stops (from → stop A → stop B → to):
+   * each leg's length and time, and how far along the whole route it ends. Absent for a route with no stops.
+   */
+  legs?: RouteLeg[];
+}
+
+export interface RouteLeg {
+  distanceMetres: number;
+  durationSeconds: number;
+  /** Distance from the start of the route to the end of this leg (the stop). */
+  endMetres: number;
+}
+
+export interface Place {
+  name: string;
+  /** Street, suburb, state: whatever the geocoder knows. */
+  address: string;
+  location: LngLat;
+  kind: string | null;
+  /** Transport for NSW's id for a station or stop, so a trip can be planned to the stop itself, not to a point near it. */
+  stopId?: string;
+  /** What stops at a station or stop ('train', 'metro', 'light_rail', 'ferry', 'bus', 'coach'), when Transport for NSW says. */
+  modes?: string[];
+  /** 'google' for a place from Google Places, so the app can show "Powered by Google" as Google's terms require. */
+  source?: 'google';
+  /** Google's average rating (1 to 5) and how many people gave one; only when Google was asked for them. */
+  rating?: number;
+  ratings?: number;
+}
+
+// ---------------------------------------------------------------------------
+// Geometry
+// ---------------------------------------------------------------------------
+
+/** Decodes an encoded polyline (Valhalla uses 6 decimal places) into [lng, lat] pairs. */
+export function decodePolyline(encoded: string, precision = 6): Array<[number, number]> {
+  const factor = 10 ** precision;
+  const points: Array<[number, number]> = [];
+  let index = 0;
+  let lat = 0;
+  let lng = 0;
+  const next = () => {
+    let result = 0;
+    let shift = 0;
+    let byte: number;
+    do {
+      if (index >= encoded.length) throw new Error('Truncated polyline');
+      byte = encoded.charCodeAt(index++) - 63;
+      result |= (byte & 0x1f) << shift;
+      shift += 5;
+    } while (byte >= 0x20);
+    return result & 1 ? ~(result >> 1) : result >> 1;
+  };
+  while (index < encoded.length) {
+    lat += next();
+    lng += next();
+    points.push([lng / factor, lat / factor]);
+  }
+  return points;
+}
+
+const EARTH = 6_371_008.8;
+const RAD = Math.PI / 180;
+
+export function metresBetween(a: [number, number], b: [number, number]): number {
+  const h = Math.sin(((b[1] - a[1]) * RAD) / 2) ** 2 + Math.cos(a[1] * RAD) * Math.cos(b[1] * RAD) * Math.sin(((b[0] - a[0]) * RAD) / 2) ** 2;
+  return 2 * EARTH * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+/**
+ * Where a point meets a line: its distance from the line, how far along the
+ * line that nearest point is, and which segment it is on. Uses a local flat
+ * projection, which is accurate to well under a metre at street scale.
+ */
+export function nearestOnLine(line: Array<[number, number]>, point: [number, number]): { metresFromLine: number; metresAlong: number; segment: number } {
+  let best = { metresFromLine: Infinity, metresAlong: 0, segment: 0 };
+  let along = 0;
+  const kx = Math.cos(point[1] * RAD) * RAD * EARTH;
+  const ky = RAD * EARTH;
+  for (let i = 0; i < line.length - 1; i++) {
+    const a = line[i]!;
+    const b = line[i + 1]!;
+    const ax = (a[0] - point[0]) * kx;
+    const ay = (a[1] - point[1]) * ky;
+    const bx = (b[0] - point[0]) * kx;
+    const by = (b[1] - point[1]) * ky;
+    const dx = bx - ax;
+    const dy = by - ay;
+    const length2 = dx * dx + dy * dy;
+    const t = length2 === 0 ? 0 : Math.max(0, Math.min(1, -(ax * dx + ay * dy) / length2));
+    const x = ax + t * dx;
+    const y = ay + t * dy;
+    const distance = Math.hypot(x, y);
+    const segmentLength = Math.sqrt(length2);
+    if (distance < best.metresFromLine) best = { metresFromLine: distance, metresAlong: along + t * segmentLength, segment: i };
+    along += segmentLength;
+  }
+  if (line.length === 1) best = { metresFromLine: metresBetween(line[0]!, point), metresAlong: 0, segment: 0 };
+  return best;
+}
+
+export function boundsOf(line: Array<[number, number]>, padDegrees = 0): { west: number; south: number; east: number; north: number } {
+  let west = Infinity;
+  let south = Infinity;
+  let east = -Infinity;
+  let north = -Infinity;
+  for (const [lng, lat] of line) {
+    west = Math.min(west, lng);
+    east = Math.max(east, lng);
+    south = Math.min(south, lat);
+    north = Math.max(north, lat);
+  }
+  return { west: west - padDegrees, south: south - padDegrees, east: east + padDegrees, north: north + padDegrees };
+}
+
+/** Live incidents within `withinMetres` of the route line, in the order you reach them. Ended incidents are left out. */
+export function incidentsAlong(line: Array<[number, number]>, incidents: TrafficIncident[], withinMetres = 150): RouteIncident[] {
+  return incidents
+    .filter((incident) => !incident.ended)
+    .map((incident) => {
+      const nearest = nearestOnLine(line, [incident.location.lng, incident.location.lat]);
+      return { incident, metresAlongRoute: Math.round(nearest.metresAlong), metresFromRoute: Math.round(nearest.metresFromLine) };
+    })
+    .filter((item) => item.metresFromRoute <= withinMetres)
+    .sort((a, b) => a.metresAlongRoute - b.metresAlongRoute);
+}
+
+// ---------------------------------------------------------------------------
+// Valhalla
+// ---------------------------------------------------------------------------
+
+interface ValhallaManeuver {
+  type: number;
+  instruction: string;
+  verbal_transition_alert_instruction?: string;
+  verbal_pre_transition_instruction?: string;
+  verbal_post_transition_instruction?: string;
+  street_names?: string[];
+  time: number;
+  length: number;
+  begin_shape_index: number;
+  end_shape_index: number;
+}
+
+interface ValhallaTrip {
+  legs: Array<{ maneuvers: ValhallaManeuver[]; shape: string; summary?: { length: number; time: number } }>;
+  summary: { length: number; time: number };
+  units?: string;
+}
+
+export interface ValhallaResponse {
+  trip?: ValhallaTrip;
+  alternates?: Array<{ trip: ValhallaTrip }>;
+  error?: string;
+  error_code?: number;
+}
+
+export interface RouteOptions {
+  /** 'shortest' asks Valhalla for the fewest kilometres instead of the least time. */
+  preference?: RoutePreference;
+  /** Points the route must keep away from, e.g. live road closures ahead (Valhalla's exclude_locations). */
+  avoid?: LngLat[];
+  /** Stops to make on the way, in order. Valhalla does not offer alternative routes through stops. */
+  via?: LngLat[];
+}
+
+/** The Valhalla request for a route from A to B. Lengths come back in kilometres. */
+export function valhallaRequest(from: LngLat, to: LngLat, mode: TravelMode, alternates: number, options: RouteOptions = {}): Record<string, unknown> {
+  const costing = COSTING[mode];
+  return {
+    // Each stop is a "break": the route stops there, and the guidance for that leg ends there.
+    locations: [{ lat: from.lat, lon: from.lng }, ...(options.via ?? []).map((point) => ({ lat: point.lat, lon: point.lng, type: 'break' })), { lat: to.lat, lon: to.lng }],
+    costing,
+    ...(options.preference === 'shortest' ? { costing_options: { [costing]: { shortest: true } } } : {}),
+    ...(options.avoid?.length ? { exclude_locations: options.avoid.slice(0, 20).map((point) => ({ lat: point.lat, lon: point.lng })) } : {}),
+    directions_options: { units: 'kilometers', language: 'en-US' },
+    ...(alternates > 0 && !options.via?.length ? { alternates } : {}),
+  };
+}
+
+/** Cumulative distance from the start of the line to each of its points. */
+export function cumulativeAlong(line: Array<[number, number]>): number[] {
+  const out = [0];
+  for (let i = 1; i < line.length; i++) out.push(out[i - 1]! + metresBetween(line[i - 1]!, line[i]!));
+  return out;
+}
+
+/** Turns one Valhalla trip into a MoveAU route (incidents are added separately). */
+export function routeFromTrip(trip: ValhallaTrip, mode: TravelMode): Omit<Route, 'incidents' | 'cameras' | 'cameraRoads'> {
+  const geometry: Array<[number, number]> = [];
+  const steps: RouteStep[] = [];
+  const legs: RouteLeg[] = [];
+  let travelled = 0;
+  trip.legs.forEach((leg, legIndex) => {
+    const offset = geometry.length === 0 ? 0 : geometry.length - 1;
+    const points = decodePolyline(leg.shape, 6);
+    geometry.push(...(geometry.length === 0 ? points : points.slice(1)));
+    const lastLeg = legIndex === trip.legs.length - 1;
+    let legMetres = 0;
+    let legSeconds = 0;
+    for (const maneuver of leg.maneuvers) {
+      legMetres += maneuver.length * 1000;
+      legSeconds += maneuver.time;
+      // The end of a leg before the last is a stop, not the destination: the app names the stop when it gets there.
+      const stopHere = !lastLeg && (maneuver.type === 4 || maneuver.type === 5 || maneuver.type === 6);
+      if (stopHere) {
+        steps.push({
+          instruction: 'Arrive at your stop.',
+          spokenBefore: 'You have reached your stop.',
+          spokenAlert: null,
+          spokenAfter: null,
+          type: maneuver.type,
+          streetNames: maneuver.street_names ?? [],
+          distanceMetres: Math.round(maneuver.length * 1000),
+          durationSeconds: Math.round(maneuver.time),
+          startIndex: maneuver.begin_shape_index + offset,
+          endIndex: maneuver.end_shape_index + offset,
+        });
+        continue;
+      }
+      steps.push({
+        instruction: maneuver.instruction,
+        spokenBefore: maneuver.verbal_pre_transition_instruction ?? null,
+        spokenAlert: maneuver.verbal_transition_alert_instruction ?? null,
+        spokenAfter: maneuver.verbal_post_transition_instruction ?? null,
+        type: maneuver.type,
+        streetNames: maneuver.street_names ?? [],
+        distanceMetres: Math.round(maneuver.length * 1000),
+        durationSeconds: Math.round(maneuver.time),
+        startIndex: maneuver.begin_shape_index + offset,
+        endIndex: maneuver.end_shape_index + offset,
+      });
+    }
+    const distanceMetres = Math.round((leg.summary?.length ?? legMetres / 1000) * 1000);
+    travelled += distanceMetres;
+    legs.push({ distanceMetres, durationSeconds: Math.round(leg.summary?.time ?? legSeconds), endMetres: travelled });
+  });
+  return { mode, distanceMetres: Math.round(trip.summary.length * 1000), durationSeconds: Math.round(trip.summary.time), geometry, steps, ...(legs.length > 1 ? { legs } : {}) };
+}
+
+// ---------------------------------------------------------------------------
+// Photon (place search)
+// ---------------------------------------------------------------------------
+
+interface PhotonFeature {
+  geometry: { type: 'Point'; coordinates: [number, number] };
+  properties: {
+    name?: string;
+    housenumber?: string;
+    street?: string;
+    district?: string;
+    locality?: string;
+    city?: string;
+    county?: string;
+    state?: string;
+    postcode?: string;
+    countrycode?: string;
+    osm_key?: string;
+    osm_value?: string;
+    osm_type?: string;
+    osm_id?: number;
+  };
+}
+
+export interface PhotonResponse {
+  features?: PhotonFeature[];
+}
+
+/** OpenStreetMap place values that are suburbs or towns to a traveller. */
+const SUBURB_VALUES = new Set(['suburb', 'locality', 'town', 'village', 'hamlet', 'city', 'neighbourhood', 'quarter']);
+
+const STATE_SHORT: Record<string, string> = {
+  'New South Wales': 'NSW',
+  Victoria: 'VIC',
+  Queensland: 'QLD',
+  'Western Australia': 'WA',
+  'South Australia': 'SA',
+  Tasmania: 'TAS',
+  'Australian Capital Territory': 'ACT',
+  'Northern Territory': 'NT',
+};
+
+/** The kinds of place a traveller calls a restaurant, as OpenStreetMap tags them, and how the app names each. */
+export const EATERY_KINDS: Record<string, string> = { restaurant: 'Restaurant', cafe: 'Cafe', fast_food: 'Fast food', food_court: 'Food court', ice_cream: 'Ice cream', pub: 'Pub', bar: 'Bar' };
+
+/** A place to eat found by name anywhere in Australia. */
+export interface Eatery {
+  /** OpenStreetMap's id ("osm:N123"), stable across searches, so it can be saved on the phone and found again. */
+  id: string;
+  name: string;
+  address: string;
+  location: LngLat;
+  kind: string;
+  /** Google's average rating (1 to 5) and how many people gave one; only when Google was asked for them. */
+  rating?: number;
+  ratings?: number;
+}
+
+/** Restaurants, cafes and the like from a Photon answer, Australian ones only; a place with no name is nobody's favourite. */
+export function eateriesFromPhoton(response: PhotonResponse): Eatery[] {
+  const seen = new Set<string>();
+  const eateries: Eatery[] = [];
+  for (const place of placesFromPhoton(response)) {
+    if (!place.kind || !(place.kind in EATERY_KINDS)) continue;
+    const raw = (response.features ?? []).find((f) => f.properties.name === place.name && f.geometry.coordinates[0] === place.location.lng && f.geometry.coordinates[1] === place.location.lat);
+    const id = raw?.properties.osm_id !== undefined ? `osm:${raw.properties.osm_type ?? ''}${raw.properties.osm_id}` : `at:${place.location.lng.toFixed(5)},${place.location.lat.toFixed(5)}`;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    eateries.push({ id, name: place.name, address: place.address, location: place.location, kind: place.kind });
+  }
+  return eateries;
+}
+
+export function placesFromPhoton(response: PhotonResponse): Place[] {
+  const seen = new Set<string>();
+  const places: Place[] = [];
+  for (const feature of response.features ?? []) {
+    const p = feature.properties;
+    if (p.countrycode && p.countrycode.toUpperCase() !== 'AU') continue;
+    const street = [p.housenumber, p.street].filter(Boolean).join(' ');
+    const name = p.name ?? (street || p.city || p.locality || p.district);
+    if (!name) continue;
+    const area = p.district ?? p.locality ?? p.city ?? p.county;
+    const state = p.state ? (STATE_SHORT[p.state] ?? p.state) : null;
+    // The way other apps write it: "Bennelong Point, Sydney NSW 2000"; a suburb is "NSW 2000".
+    const locality = [area !== name ? area : null, [state, p.postcode].filter(Boolean).join(' ') || null].filter(Boolean).join(' ');
+    const address = [street !== name && street ? street : null, locality || null].filter(Boolean).join(', ');
+    const [lng, lat] = feature.geometry.coordinates;
+    const key = `${name}|${address}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const kind = p.osm_value ?? null;
+    // OpenStreetMap names a railway station by the place alone ("Schofields"); the traveller reads "Schofields Station", as Transport for NSW writes it.
+    const station = (kind === 'station' || kind === 'halt') && p.osm_key === 'railway' && !/\b(station|wharf|interchange)\b/i.test(name);
+    places.push({ name: station ? `${name} Station` : name, address, location: { lng, lat }, kind: kind && SUBURB_VALUES.has(kind) ? 'suburb' : kind });
+  }
+  return places;
+}

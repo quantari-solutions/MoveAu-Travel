@@ -1,0 +1,15 @@
+node_modules/
+dist/
+coverage/
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
+apps/web/dist/
+apps/web/dist-prototype/
+apps/web/dist-app/
+.vite/
+test-results/
+playwright-report/
+apps/web/device-shots/

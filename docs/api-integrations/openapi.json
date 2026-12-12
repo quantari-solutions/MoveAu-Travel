@@ -1,0 +1,2717 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "MoveAU API",
+    "version": "0.2.0",
+    "description": "Australian transport, parking, traffic and fuel data. Every response says whether it contains demonstration data. Unknown values are null, never zero."
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer"
+      }
+    },
+    "schemas": {}
+  },
+  "paths": {
+    "/api/v1/health": {
+      "get": {
+        "summary": "Liveness",
+        "tags": [
+          "meta"
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/meta": {
+      "get": {
+        "summary": "Deployment mode, storage and notices",
+        "tags": [
+          "meta"
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/transport/stops": {
+      "get": {
+        "summary": "Stops near a point",
+        "tags": [
+          "transport"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "number",
+              "minimum": 112,
+              "maximum": 154.5
+            },
+            "in": "query",
+            "name": "lng",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "number",
+              "minimum": -44.5,
+              "maximum": -9
+            },
+            "in": "query",
+            "name": "lat",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 50,
+              "maximum": 20000,
+              "default": 1500
+            },
+            "in": "query",
+            "name": "radius",
+            "required": false
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/transport/stops/{id}/departures": {
+      "get": {
+        "summary": "Next departures from a stop",
+        "tags": [
+          "transport"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 80
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/transport/vehicles": {
+      "get": {
+        "summary": "Latest vehicle positions: trains, Metro, buses, ferries, light rail and coaches. ESTIMATED positions are labelled, never shown as GPS. With a box, the nearest to its centre come first.",
+        "tags": [
+          "transport"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^-?\\d+(\\.\\d+)?(,-?\\d+(\\.\\d+)?){3}$"
+            },
+            "in": "query",
+            "name": "bbox",
+            "required": false,
+            "description": "west,south,east,north (WGS84)"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 120,
+              "pattern": "^(train|metro|bus|ferry|light_rail|coach|replacement_bus)(,(train|metro|bus|ferry|light_rail|coach|replacement_bus))*$"
+            },
+            "in": "query",
+            "name": "modes",
+            "required": false,
+            "description": "Comma-separated modes to include; all when absent."
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 3000,
+              "default": 1500
+            },
+            "in": "query",
+            "name": "limit",
+            "required": false
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/transport/alerts": {
+      "get": {
+        "summary": "Service alerts, trackwork and disruptions",
+        "tags": [
+          "transport"
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/share": {
+      "post": {
+        "summary": "Start sharing your live location for a set time",
+        "tags": [
+          "share"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "minutes"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "minutes": {
+                    "type": "integer",
+                    "enum": [
+                      15,
+                      60,
+                      240,
+                      480
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/share/{id}": {
+      "put": {
+        "summary": "Send the latest position of a share you started (Authorization: Bearer <token>)",
+        "tags": [
+          "share"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "lng",
+                  "lat"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "lng": {
+                    "type": "number",
+                    "minimum": -180,
+                    "maximum": 180
+                  },
+                  "lat": {
+                    "type": "number",
+                    "minimum": -90,
+                    "maximum": 90
+                  },
+                  "accuracy": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0,
+                    "maximum": 100000
+                  },
+                  "heading": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0,
+                    "maximum": 360
+                  },
+                  "speed": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0,
+                    "maximum": 150
+                  }
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{22}$"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      },
+      "delete": {
+        "summary": "Stop a share you started: its position is deleted at once",
+        "tags": [
+          "share"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{22}$"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      },
+      "get": {
+        "summary": "The latest position of a live location someone shared with you",
+        "tags": [
+          "share"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{22}$"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/parking/nearby": {
+      "get": {
+        "summary": "Parking near a point, nearest first, with live availability where a provider supplies it",
+        "tags": [
+          "parking"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "number",
+              "minimum": 112,
+              "maximum": 154.5
+            },
+            "in": "query",
+            "name": "lng",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "number",
+              "minimum": -44.5,
+              "maximum": -9
+            },
+            "in": "query",
+            "name": "lat",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 50,
+              "maximum": 50000,
+              "default": 2000
+            },
+            "in": "query",
+            "name": "radius",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "query",
+            "name": "categories",
+            "required": false,
+            "description": "Comma-separated: train_station, metro_station, park_and_ride, council, street_free, street_paid, underground, multi_storey, outdoor_private, shopping_centre, airport, hospital, university, accessible, motorcycle, ev_charging"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500,
+              "default": 100
+            },
+            "in": "query",
+            "name": "limit",
+            "required": false
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/parking/accessible": {
+      "get": {
+        "summary": "Accessible (disabled) parking bays near a point, nearest first, from OpenStreetMap. Where the bays are, never whether they are free.",
+        "tags": [
+          "parking"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "number",
+              "minimum": 112,
+              "maximum": 154.5
+            },
+            "in": "query",
+            "name": "lng",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "number",
+              "minimum": -44.5,
+              "maximum": -9
+            },
+            "in": "query",
+            "name": "lat",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 50,
+              "maximum": 20000,
+              "default": 2000
+            },
+            "in": "query",
+            "name": "radius",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 60
+            },
+            "in": "query",
+            "name": "limit",
+            "required": false
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/parking/facilities/{id}": {
+      "get": {
+        "summary": "One facility with its latest availability, and the accessible bays OpenStreetMap maps there",
+        "tags": [
+          "parking"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 120
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/parking/facilities/{id}/history": {
+      "get": {
+        "summary": "Recorded availability over recent hours",
+        "tags": [
+          "parking"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 168,
+              "default": 24
+            },
+            "in": "query",
+            "name": "hours",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 120
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/parking/facilities/{id}/prediction": {
+      "get": {
+        "summary": "Statistical estimate of free spaces at an arrival time. Not a live count.",
+        "tags": [
+          "parking"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "in": "query",
+            "name": "arriveAt",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 120
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/traffic/incidents": {
+      "get": {
+        "summary": "Active incidents, merged across providers. Clearance times only when the provider gives one.",
+        "tags": [
+          "traffic"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^-?\\d+(\\.\\d+)?(,-?\\d+(\\.\\d+)?){3}$"
+            },
+            "in": "query",
+            "name": "bbox",
+            "required": false,
+            "description": "west,south,east,north (WGS84)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/traffic/closures": {
+      "get": {
+        "summary": "Active road closures",
+        "tags": [
+          "traffic"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^-?\\d+(\\.\\d+)?(,-?\\d+(\\.\\d+)?){3}$"
+            },
+            "in": "query",
+            "name": "bbox",
+            "required": false,
+            "description": "west,south,east,north (WGS84)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/traffic/flow": {
+      "get": {
+        "summary": "Road segments with congestion level and a colour-blind-safe style",
+        "tags": [
+          "traffic"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^-?\\d+(\\.\\d+)?(,-?\\d+(\\.\\d+)?){3}$"
+            },
+            "in": "query",
+            "name": "bbox",
+            "required": false,
+            "description": "west,south,east,north (WGS84)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/fuel/types": {
+      "get": {
+        "summary": "Fuel type codes and labels",
+        "tags": [
+          "fuel"
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/fuel/stations": {
+      "get": {
+        "summary": "Stations near a point with current and upcoming prices (c/L)",
+        "tags": [
+          "fuel"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "number",
+              "minimum": 112,
+              "maximum": 154.5
+            },
+            "in": "query",
+            "name": "lng",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "number",
+              "minimum": -44.5,
+              "maximum": -9
+            },
+            "in": "query",
+            "name": "lat",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 100,
+              "maximum": 50000,
+              "default": 5000
+            },
+            "in": "query",
+            "name": "radius",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "U91",
+                "E10",
+                "P95",
+                "P98",
+                "E85",
+                "DL",
+                "PDL",
+                "LPG"
+              ]
+            },
+            "in": "query",
+            "name": "fuelType",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            },
+            "in": "query",
+            "name": "limit",
+            "required": false
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/fuel/cheapest": {
+      "get": {
+        "summary": "Stations ranked by fill cost plus the fuel burnt on the detour",
+        "tags": [
+          "fuel"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "number",
+              "minimum": 112,
+              "maximum": 154.5
+            },
+            "in": "query",
+            "name": "lng",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "number",
+              "minimum": -44.5,
+              "maximum": -9
+            },
+            "in": "query",
+            "name": "lat",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 100,
+              "maximum": 50000,
+              "default": 5000
+            },
+            "in": "query",
+            "name": "radius",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "U91",
+                "E10",
+                "P95",
+                "P98",
+                "E85",
+                "DL",
+                "PDL",
+                "LPG"
+              ]
+            },
+            "in": "query",
+            "name": "fuelType",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            },
+            "in": "query",
+            "name": "limit",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 200,
+              "default": 50
+            },
+            "in": "query",
+            "name": "litres",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "number",
+              "minimum": 2,
+              "maximum": 40,
+              "default": 8
+            },
+            "in": "query",
+            "name": "consumption",
+            "required": false,
+            "description": "L/100 km"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/fuel/savings": {
+      "post": {
+        "summary": "Is driving further for cheaper fuel worth it? Unknown tolls make the net result unknown.",
+        "tags": [
+          "fuel"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "currentCentsPerLitre",
+                  "alternativeCentsPerLitre",
+                  "litres",
+                  "additionalDistanceKm",
+                  "consumptionLitresPer100Km"
+                ],
+                "properties": {
+                  "currentCentsPerLitre": {
+                    "type": "number",
+                    "minimum": 50,
+                    "maximum": 500
+                  },
+                  "alternativeCentsPerLitre": {
+                    "type": "number",
+                    "minimum": 50,
+                    "maximum": 500
+                  },
+                  "litres": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "maximum": 200
+                  },
+                  "additionalDistanceKm": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 500
+                  },
+                  "consumptionLitresPer100Km": {
+                    "type": "number",
+                    "minimum": 2,
+                    "maximum": 40
+                  },
+                  "additionalTollsCents": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": 0,
+                    "maximum": 100000
+                  },
+                  "runningCostCentsPerKm": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0,
+                    "maximum": 200
+                  },
+                  "additionalMinutes": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0,
+                    "maximum": 600
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/journeys/demo-commute": {
+      "get": {
+        "summary": "The four-way Rouse Hill to Martin Place comparison, built from demo data and the live Tallawong car park state",
+        "tags": [
+          "journeys"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "in": "query",
+            "name": "arriveBy",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "fastest",
+                "cheapest",
+                "fewest_transfers",
+                "least_walking",
+                "most_reliable",
+                "best_park_and_ride"
+              ]
+            },
+            "in": "query",
+            "name": "sortBy",
+            "required": false
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/journeys/compare": {
+      "post": {
+        "summary": "Rank journey options you supply. Labels are only awarded with evidence (e.g. no \"most reliable\" without history).",
+        "tags": [
+          "journeys"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "options"
+                ],
+                "properties": {
+                  "options": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 10,
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "id",
+                        "title",
+                        "kind",
+                        "legs",
+                        "costItems",
+                        "departAt",
+                        "reliability",
+                        "parking",
+                        "disruptions"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "maxLength": 40
+                        },
+                        "title": {
+                          "type": "string",
+                          "maxLength": 120
+                        },
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "drive",
+                            "public_transport",
+                            "drive_park_ride",
+                            "walk",
+                            "cycle",
+                            "bus_and_train",
+                            "mixed"
+                          ]
+                        },
+                        "legs": {
+                          "type": "array",
+                          "minItems": 1,
+                          "maxItems": 20,
+                          "items": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "mode",
+                              "label",
+                              "durationMinutes",
+                              "distanceKm",
+                              "state"
+                            ],
+                            "properties": {
+                              "mode": {
+                                "type": "string",
+                                "enum": [
+                                  "walk",
+                                  "drive",
+                                  "cycle",
+                                  "train",
+                                  "metro",
+                                  "bus",
+                                  "coach",
+                                  "ferry",
+                                  "light_rail",
+                                  "wait",
+                                  "park"
+                                ]
+                              },
+                              "label": {
+                                "type": "string",
+                                "maxLength": 120
+                              },
+                              "durationMinutes": {
+                                "type": "number",
+                                "minimum": 0,
+                                "maximum": 1440
+                              },
+                              "distanceKm": {
+                                "type": [
+                                  "number",
+                                  "null"
+                                ],
+                                "minimum": 0,
+                                "maximum": 2000
+                              },
+                              "state": {
+                                "type": "string",
+                                "enum": [
+                                  "LIVE",
+                                  "SCHEDULED",
+                                  "ESTIMATED",
+                                  "REPORTED",
+                                  "COMMUNITY_REPORTED",
+                                  "STALE",
+                                  "CANCELLED",
+                                  "UNKNOWN",
+                                  "UNAVAILABLE"
+                                ]
+                              }
+                            }
+                          }
+                        },
+                        "costItems": {
+                          "type": "array",
+                          "maxItems": 30,
+                          "items": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "kind",
+                              "label",
+                              "amountCents",
+                              "certainty",
+                              "optional",
+                              "explanation"
+                            ],
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "enum": [
+                                  "fuel",
+                                  "parking",
+                                  "toll",
+                                  "fare",
+                                  "booking_fee",
+                                  "other_mandatory",
+                                  "vehicle_running"
+                                ]
+                              },
+                              "label": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 80
+                              },
+                              "amountCents": {
+                                "type": [
+                                  "integer",
+                                  "null"
+                                ],
+                                "minimum": 0,
+                                "maximum": 10000000
+                              },
+                              "minCents": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 10000000,
+                                "description": "The least it could be, when the price is a range."
+                              },
+                              "certainty": {
+                                "type": "string",
+                                "enum": [
+                                  "CONFIRMED",
+                                  "ESTIMATED",
+                                  "PROMOTIONAL",
+                                  "UNKNOWN"
+                                ]
+                              },
+                              "optional": {
+                                "type": "boolean"
+                              },
+                              "explanation": {
+                                "type": "string",
+                                "maxLength": 300
+                              }
+                            }
+                          }
+                        },
+                        "departAt": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "reliability": {
+                          "type": [
+                            "number",
+                            "null"
+                          ],
+                          "minimum": 0,
+                          "maximum": 1
+                        },
+                        "parking": {
+                          "type": [
+                            "object",
+                            "null"
+                          ],
+                          "additionalProperties": false,
+                          "required": [
+                            "facilityId",
+                            "availableSpaces",
+                            "state"
+                          ],
+                          "properties": {
+                            "facilityId": {
+                              "type": "string",
+                              "maxLength": 120
+                            },
+                            "availableSpaces": {
+                              "type": [
+                                "integer",
+                                "null"
+                              ],
+                              "minimum": 0
+                            },
+                            "state": {
+                              "type": "string",
+                              "enum": [
+                                "LIVE",
+                                "SCHEDULED",
+                                "ESTIMATED",
+                                "REPORTED",
+                                "COMMUNITY_REPORTED",
+                                "STALE",
+                                "CANCELLED",
+                                "UNKNOWN",
+                                "UNAVAILABLE"
+                              ]
+                            }
+                          }
+                        },
+                        "disruptions": {
+                          "type": "array",
+                          "maxItems": 20,
+                          "items": {
+                            "type": "string",
+                            "maxLength": 200
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "preferences": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "arriveBy": {
+                        "type": "integer"
+                      },
+                      "maxWalkingMinutes": {
+                        "type": "number",
+                        "minimum": 0
+                      },
+                      "requireAccessible": {
+                        "type": "boolean"
+                      },
+                      "sortBy": {
+                        "type": "string",
+                        "enum": [
+                          "fastest",
+                          "cheapest",
+                          "fewest_transfers",
+                          "least_walking",
+                          "most_reliable",
+                          "best_park_and_ride"
+                        ]
+                      }
+                    }
+                  },
+                  "calendar": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "daysPerWeek": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 7
+                      },
+                      "daysPerYear": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 366
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/journeys/cost": {
+      "post": {
+        "summary": "Cost breakdown and commute totals. Any unknown required item makes the total unknown.",
+        "tags": [
+          "journeys"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "items"
+                ],
+                "properties": {
+                  "items": {
+                    "type": "array",
+                    "maxItems": 30,
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "kind",
+                        "label",
+                        "amountCents",
+                        "certainty",
+                        "optional",
+                        "explanation"
+                      ],
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "fuel",
+                            "parking",
+                            "toll",
+                            "fare",
+                            "booking_fee",
+                            "other_mandatory",
+                            "vehicle_running"
+                          ]
+                        },
+                        "label": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 80
+                        },
+                        "amountCents": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ],
+                          "minimum": 0,
+                          "maximum": 10000000
+                        },
+                        "minCents": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 10000000,
+                          "description": "The least it could be, when the price is a range."
+                        },
+                        "certainty": {
+                          "type": "string",
+                          "enum": [
+                            "CONFIRMED",
+                            "ESTIMATED",
+                            "PROMOTIONAL",
+                            "UNKNOWN"
+                          ]
+                        },
+                        "optional": {
+                          "type": "boolean"
+                        },
+                        "explanation": {
+                          "type": "string",
+                          "maxLength": 300
+                        }
+                      }
+                    }
+                  },
+                  "returnItems": {
+                    "type": "array",
+                    "maxItems": 30,
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "kind",
+                        "label",
+                        "amountCents",
+                        "certainty",
+                        "optional",
+                        "explanation"
+                      ],
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "fuel",
+                            "parking",
+                            "toll",
+                            "fare",
+                            "booking_fee",
+                            "other_mandatory",
+                            "vehicle_running"
+                          ]
+                        },
+                        "label": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 80
+                        },
+                        "amountCents": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ],
+                          "minimum": 0,
+                          "maximum": 10000000
+                        },
+                        "minCents": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 10000000,
+                          "description": "The least it could be, when the price is a range."
+                        },
+                        "certainty": {
+                          "type": "string",
+                          "enum": [
+                            "CONFIRMED",
+                            "ESTIMATED",
+                            "PROMOTIONAL",
+                            "UNKNOWN"
+                          ]
+                        },
+                        "optional": {
+                          "type": "boolean"
+                        },
+                        "explanation": {
+                          "type": "string",
+                          "maxLength": 300
+                        }
+                      }
+                    }
+                  },
+                  "calendar": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "daysPerWeek": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 7
+                      },
+                      "daysPerYear": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 366
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/trips/food": {
+      "post": {
+        "summary": "Three places to eat on the way (driving a route) and three near the destination, from OpenStreetMap, suited to the preferences sent",
+        "tags": [
+          "journeys"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "anyOf": [
+                  {
+                    "required": [
+                      "along"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "near"
+                    ]
+                  }
+                ],
+                "properties": {
+                  "along": {
+                    "type": "array",
+                    "minItems": 2,
+                    "maxItems": 80,
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "lng",
+                        "lat"
+                      ],
+                      "properties": {
+                        "lng": {
+                          "type": "number",
+                          "minimum": 112,
+                          "maximum": 154.5
+                        },
+                        "lat": {
+                          "type": "number",
+                          "minimum": -44.5,
+                          "maximum": -9
+                        }
+                      }
+                    },
+                    "description": "Points along the chosen driving route, start to end (at most 80)."
+                  },
+                  "near": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "lng",
+                      "lat"
+                    ],
+                    "properties": {
+                      "lng": {
+                        "type": "number",
+                        "minimum": 112,
+                        "maximum": 154.5
+                      },
+                      "lat": {
+                        "type": "number",
+                        "minimum": -44.5,
+                        "maximum": -9
+                      }
+                    },
+                    "description": "The destination, for places within a short walk of it."
+                  },
+                  "at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "description": "When the trip starts (for which places are open). Defaults to now."
+                  },
+                  "minutes": {
+                    "type": "number",
+                    "minimum": 1,
+                    "maximum": 1440,
+                    "description": "How long the drive takes, so each place is checked for the time you pass it."
+                  },
+                  "food": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "description": "Eating preferences, used for this request only and never stored.",
+                    "properties": {
+                      "diets": {
+                        "type": "array",
+                        "maxItems": 5,
+                        "uniqueItems": true,
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "vegetarian",
+                            "vegan",
+                            "halal",
+                            "kosher",
+                            "gluten_free"
+                          ]
+                        }
+                      },
+                      "likes": {
+                        "type": "array",
+                        "maxItems": 17,
+                        "uniqueItems": true,
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "australian",
+                            "cafe",
+                            "bakery",
+                            "thai",
+                            "indian",
+                            "chinese",
+                            "japanese",
+                            "korean",
+                            "vietnamese",
+                            "italian",
+                            "pizza",
+                            "burgers",
+                            "mexican",
+                            "lebanese",
+                            "greek",
+                            "seafood",
+                            "healthy"
+                          ]
+                        }
+                      },
+                      "avoid": {
+                        "type": "array",
+                        "maxItems": 17,
+                        "uniqueItems": true,
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "australian",
+                            "cafe",
+                            "bakery",
+                            "thai",
+                            "indian",
+                            "chinese",
+                            "japanese",
+                            "korean",
+                            "vietnamese",
+                            "italian",
+                            "pizza",
+                            "burgers",
+                            "mexican",
+                            "lebanese",
+                            "greek",
+                            "seafood",
+                            "healthy"
+                          ]
+                        }
+                      },
+                      "maxPriceLevel": {
+                        "type": [
+                          "integer",
+                          "null"
+                        ],
+                        "minimum": 1,
+                        "maximum": 4
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/trips/plan": {
+      "post": {
+        "summary": "A trip briefing: every way to travel with its time and cost, delays on the way, fuel on the way, food, and parking at the destination",
+        "tags": [
+          "journeys"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "from",
+                  "to"
+                ],
+                "properties": {
+                  "from": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "location"
+                    ],
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 80
+                      },
+                      "location": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "lng",
+                          "lat"
+                        ],
+                        "properties": {
+                          "lng": {
+                            "type": "number",
+                            "minimum": 112,
+                            "maximum": 154.5
+                          },
+                          "lat": {
+                            "type": "number",
+                            "minimum": -44.5,
+                            "maximum": -9
+                          }
+                        }
+                      },
+                      "stopId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 40,
+                        "pattern": "^[A-Za-z0-9:_-]+$",
+                        "description": "Transport for NSW's stop id when the place is a station or stop: the trip is then planned from or to that stop itself."
+                      }
+                    }
+                  },
+                  "to": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "location"
+                    ],
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 80
+                      },
+                      "location": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "lng",
+                          "lat"
+                        ],
+                        "properties": {
+                          "lng": {
+                            "type": "number",
+                            "minimum": 112,
+                            "maximum": 154.5
+                          },
+                          "lat": {
+                            "type": "number",
+                            "minimum": -44.5,
+                            "maximum": -9
+                          }
+                        }
+                      },
+                      "stopId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 40,
+                        "pattern": "^[A-Za-z0-9:_-]+$",
+                        "description": "Transport for NSW's stop id when the place is a station or stop: the trip is then planned from or to that stop itself."
+                      }
+                    }
+                  },
+                  "at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "description": "When to leave, or when to arrive by. Defaults to now."
+                  },
+                  "timeKind": {
+                    "type": "string",
+                    "enum": [
+                      "depart",
+                      "arrive"
+                    ],
+                    "default": "depart"
+                  },
+                  "vehicle": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "fuelType": {
+                        "type": "string",
+                        "enum": [
+                          "U91",
+                          "E10",
+                          "P95",
+                          "P98",
+                          "E85",
+                          "DL",
+                          "PDL",
+                          "LPG"
+                        ]
+                      },
+                      "litres": {
+                        "type": "number",
+                        "minimum": 1,
+                        "maximum": 200
+                      },
+                      "consumption": {
+                        "type": "number",
+                        "minimum": 2,
+                        "maximum": 30
+                      }
+                    }
+                  },
+                  "food": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "description": "Eating preferences, used for this request only and never stored.",
+                    "properties": {
+                      "diets": {
+                        "type": "array",
+                        "maxItems": 5,
+                        "uniqueItems": true,
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "vegetarian",
+                            "vegan",
+                            "halal",
+                            "kosher",
+                            "gluten_free"
+                          ]
+                        }
+                      },
+                      "likes": {
+                        "type": "array",
+                        "maxItems": 17,
+                        "uniqueItems": true,
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "australian",
+                            "cafe",
+                            "bakery",
+                            "thai",
+                            "indian",
+                            "chinese",
+                            "japanese",
+                            "korean",
+                            "vietnamese",
+                            "italian",
+                            "pizza",
+                            "burgers",
+                            "mexican",
+                            "lebanese",
+                            "greek",
+                            "seafood",
+                            "healthy"
+                          ]
+                        }
+                      },
+                      "avoid": {
+                        "type": "array",
+                        "maxItems": 17,
+                        "uniqueItems": true,
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "australian",
+                            "cafe",
+                            "bakery",
+                            "thai",
+                            "indian",
+                            "chinese",
+                            "japanese",
+                            "korean",
+                            "vietnamese",
+                            "italian",
+                            "pizza",
+                            "burgers",
+                            "mexican",
+                            "lebanese",
+                            "greek",
+                            "seafood",
+                            "healthy"
+                          ]
+                        }
+                      },
+                      "maxPriceLevel": {
+                        "type": [
+                          "integer",
+                          "null"
+                        ],
+                        "minimum": 1,
+                        "maximum": 4
+                      }
+                    }
+                  },
+                  "suggestFood": {
+                    "type": "boolean",
+                    "default": true
+                  },
+                  "via": {
+                    "type": "array",
+                    "minItems": 2,
+                    "maxItems": 80,
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "lng",
+                        "lat"
+                      ],
+                      "properties": {
+                        "lng": {
+                          "type": "number",
+                          "minimum": 112,
+                          "maximum": 154.5
+                        },
+                        "lat": {
+                          "type": "number",
+                          "minimum": -44.5,
+                          "maximum": -9
+                        }
+                      }
+                    },
+                    "description": "Points along the chosen driving route, start to end (at most 80)."
+                  },
+                  "opalCard": {
+                    "type": "string",
+                    "enum": [
+                      "adult",
+                      "child",
+                      "concession"
+                    ],
+                    "default": "adult",
+                    "description": "The Opal card to price public transport fares for. Child/Youth and Concession pay the same fares. Used for this request only; never stored or logged."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/food/search": {
+      "get": {
+        "summary": "Find a restaurant, cafe or other place to eat by name, anywhere in Australia (OpenStreetMap via Photon)",
+        "tags": [
+          "directions"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 2,
+              "maxLength": 120
+            },
+            "in": "query",
+            "name": "q",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "number",
+              "minimum": 112,
+              "maximum": 154.5
+            },
+            "in": "query",
+            "name": "lng",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "number",
+              "minimum": -44.5,
+              "maximum": -9
+            },
+            "in": "query",
+            "name": "lat",
+            "required": false
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/directions": {
+      "post": {
+        "summary": "Route and turn-by-turn directions, with live incidents on the way",
+        "tags": [
+          "directions"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "from",
+                  "to"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "from": {
+                    "type": "object",
+                    "required": [
+                      "lng",
+                      "lat"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "lng": {
+                        "type": "number",
+                        "minimum": 112,
+                        "maximum": 154.5
+                      },
+                      "lat": {
+                        "type": "number",
+                        "minimum": -44.5,
+                        "maximum": -9
+                      }
+                    }
+                  },
+                  "to": {
+                    "type": "object",
+                    "required": [
+                      "lng",
+                      "lat"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "lng": {
+                        "type": "number",
+                        "minimum": 112,
+                        "maximum": 154.5
+                      },
+                      "lat": {
+                        "type": "number",
+                        "minimum": -44.5,
+                        "maximum": -9
+                      }
+                    }
+                  },
+                  "via": {
+                    "type": "array",
+                    "maxItems": 8,
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "lng",
+                        "lat"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "lng": {
+                          "type": "number",
+                          "minimum": 112,
+                          "maximum": 154.5
+                        },
+                        "lat": {
+                          "type": "number",
+                          "minimum": -44.5,
+                          "maximum": -9
+                        }
+                      }
+                    },
+                    "description": "Stops to make on the way, in order. A route through stops has no alternatives."
+                  },
+                  "mode": {
+                    "type": "string",
+                    "enum": [
+                      "drive",
+                      "walk",
+                      "cycle"
+                    ],
+                    "default": "drive"
+                  },
+                  "alternatives": {
+                    "type": "boolean",
+                    "default": true
+                  },
+                  "preference": {
+                    "type": "string",
+                    "enum": [
+                      "fastest",
+                      "shortest"
+                    ],
+                    "default": "fastest",
+                    "description": "'fastest' by the router's estimate (no live traffic), or 'shortest' by distance."
+                  },
+                  "avoid": {
+                    "type": "array",
+                    "maxItems": 20,
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "lng",
+                        "lat"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "lng": {
+                          "type": "number",
+                          "minimum": 112,
+                          "maximum": 154.5
+                        },
+                        "lat": {
+                          "type": "number",
+                          "minimum": -44.5,
+                          "maximum": -9
+                        }
+                      }
+                    },
+                    "description": "Points to route away from, such as live road closures ahead."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/places/search": {
+      "get": {
+        "summary": "Find a place or address in Australia",
+        "tags": [
+          "directions"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 2,
+              "maxLength": 120
+            },
+            "in": "query",
+            "name": "q",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "number",
+              "minimum": 112,
+              "maximum": 154.5
+            },
+            "in": "query",
+            "name": "lng",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "number",
+              "minimum": -44.5,
+              "maximum": -9
+            },
+            "in": "query",
+            "name": "lat",
+            "required": false
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/reports": {
+      "post": {
+        "summary": "Send a problem report from the app",
+        "tags": [
+          "reports"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "kind",
+                  "appVersion",
+                  "platform",
+                  "summary"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "manual",
+                      "automatic"
+                    ]
+                  },
+                  "appVersion": {
+                    "type": "string",
+                    "maxLength": 40
+                  },
+                  "platform": {
+                    "type": "string",
+                    "maxLength": 40
+                  },
+                  "os": {
+                    "type": "string",
+                    "maxLength": 80
+                  },
+                  "screen": {
+                    "type": "string",
+                    "maxLength": 40
+                  },
+                  "summary": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "note": {
+                    "type": "string",
+                    "maxLength": 2000
+                  },
+                  "errors": {
+                    "type": "array",
+                    "maxItems": 30,
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "message"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "message": {
+                          "type": "string",
+                          "maxLength": 500
+                        },
+                        "where": {
+                          "type": "string",
+                          "maxLength": 200
+                        },
+                        "count": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 1000000
+                        },
+                        "at": {
+                          "type": "string",
+                          "maxLength": 40
+                        }
+                      }
+                    }
+                  },
+                  "requests": {
+                    "type": "array",
+                    "maxItems": 30,
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "path"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "path": {
+                          "type": "string",
+                          "maxLength": 200
+                        },
+                        "status": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 999
+                        },
+                        "ms": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 600000
+                        },
+                        "at": {
+                          "type": "string",
+                          "maxLength": 40
+                        },
+                        "error": {
+                          "type": "string",
+                          "maxLength": 300
+                        }
+                      }
+                    }
+                  },
+                  "checks": {
+                    "type": "object",
+                    "maxProperties": 40,
+                    "additionalProperties": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "maxLength": 200
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "boolean"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/app/latest": {
+      "get": {
+        "summary": "The newest iPhone and Android test builds, for in-app updates",
+        "tags": [
+          "app"
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/providers": {
+      "get": {
+        "summary": "Every built and planned provider, its status and what it covers",
+        "tags": [
+          "providers"
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/providers/coverage": {
+      "get": {
+        "summary": "Jurisdiction by feature coverage. LIVE needs a successful fetch in the last 30 minutes.",
+        "tags": [
+          "providers"
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/costs/register": {
+      "get": {
+        "summary": "Pricing register: every API cost with its source and verification date",
+        "tags": [
+          "costs"
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/costs/projections": {
+      "get": {
+        "summary": "Monthly API cost projections for 100 to 1,000,000 monthly active users",
+        "tags": [
+          "costs"
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/costs/projections.csv": {
+      "get": {
+        "summary": "The same projections as CSV",
+        "tags": [
+          "costs"
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/assistant/query": {
+      "post": {
+        "summary": "Ask MoveAU: understands a typed or spoken request and answers with the best option from MoveAU data",
+        "tags": [
+          "assistant"
+        ],
+        "description": "The answer is built from the same endpoints the app uses. Claude, when switched on, only turns the words into a structured query; it never sees `near` and never writes the answer.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "text"
+                ],
+                "properties": {
+                  "text": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300
+                  },
+                  "near": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "lng",
+                      "lat"
+                    ],
+                    "properties": {
+                      "lng": {
+                        "type": "number",
+                        "minimum": 112,
+                        "maximum": 154.5
+                      },
+                      "lat": {
+                        "type": "number",
+                        "minimum": -44.5,
+                        "maximum": -9
+                      }
+                    },
+                    "description": "Only when the traveller chose to share their location."
+                  },
+                  "defaults": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "fuelType": {
+                        "type": "string",
+                        "enum": [
+                          "U91",
+                          "E10",
+                          "P95",
+                          "P98",
+                          "E85",
+                          "DL",
+                          "PDL",
+                          "LPG"
+                        ]
+                      },
+                      "litres": {
+                        "type": "number",
+                        "exclusiveMinimum": 0,
+                        "maximum": 200
+                      },
+                      "consumption": {
+                        "type": "number",
+                        "minimum": 2,
+                        "maximum": 40
+                      }
+                    }
+                  },
+                  "food": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "description": "The traveller’s saved eating preferences, for food suggestions on trips. Never sent to Claude and never stored.",
+                    "properties": {
+                      "diets": {
+                        "type": "array",
+                        "maxItems": 5,
+                        "uniqueItems": true,
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "vegetarian",
+                            "vegan",
+                            "halal",
+                            "kosher",
+                            "gluten_free"
+                          ]
+                        }
+                      },
+                      "likes": {
+                        "type": "array",
+                        "maxItems": 17,
+                        "uniqueItems": true,
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "australian",
+                            "cafe",
+                            "bakery",
+                            "thai",
+                            "indian",
+                            "chinese",
+                            "japanese",
+                            "korean",
+                            "vietnamese",
+                            "italian",
+                            "pizza",
+                            "burgers",
+                            "mexican",
+                            "lebanese",
+                            "greek",
+                            "seafood",
+                            "healthy"
+                          ]
+                        }
+                      },
+                      "avoid": {
+                        "type": "array",
+                        "maxItems": 17,
+                        "uniqueItems": true,
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "australian",
+                            "cafe",
+                            "bakery",
+                            "thai",
+                            "indian",
+                            "chinese",
+                            "japanese",
+                            "korean",
+                            "vietnamese",
+                            "italian",
+                            "pizza",
+                            "burgers",
+                            "mexican",
+                            "lebanese",
+                            "greek",
+                            "seafood",
+                            "healthy"
+                          ]
+                        }
+                      },
+                      "maxPriceLevel": {
+                        "type": [
+                          "integer",
+                          "null"
+                        ],
+                        "minimum": 1,
+                        "maximum": 4
+                      }
+                    }
+                  },
+                  "suggestFood": {
+                    "type": "boolean"
+                  },
+                  "opalCard": {
+                    "type": "string",
+                    "enum": [
+                      "adult",
+                      "child",
+                      "concession"
+                    ],
+                    "default": "adult",
+                    "description": "The traveller’s Opal card, for fares on trips. Never sent to Claude and never stored."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/voice/status": {
+      "get": {
+        "summary": "Whether a natural (neural) voice reads answers on this server, and which; and whether cloud hearing transcribes what is said",
+        "tags": [
+          "voice"
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/voice/speak": {
+      "post": {
+        "summary": "Reads text in the natural voice: MP3 audio. 503 with a reason when the voice is off, so the app uses the phone’s own voice",
+        "tags": [
+          "voice"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "text"
+                ],
+                "properties": {
+                  "text": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2000
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/voice/hear": {
+      "post": {
+        "summary": "Transcribes a short recording of a spoken request (raw audio body: audio/webm, audio/mp4, audio/ogg, audio/wav or audio/mpeg). 503 with a reason when cloud hearing is off, so the app uses the phone’s own recogniser",
+        "tags": [
+          "voice"
+        ],
+        "description": "Send the recording as the body with its Content-Type, and its length in seconds in X-MoveAU-Audio-Seconds. The recording goes to the hearing service and nowhere else, and is not kept.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "header",
+            "name": "x-moveau-audio-seconds",
+            "required": false
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/providers": {
+      "get": {
+        "summary": "Provider status with last errors and which credentials are set (never their values)",
+        "tags": [
+          "admin"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/api-usage": {
+      "get": {
+        "summary": "Metered requests and month-to-date cost per SKU",
+        "tags": [
+          "admin"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/budget": {
+      "get": {
+        "summary": "Spend against the approved monthly API budget, with alert thresholds",
+        "tags": [
+          "admin"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/ingestion-runs": {
+      "get": {
+        "summary": "Recent ingestion runs",
+        "tags": [
+          "admin"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500,
+              "default": 100
+            },
+            "in": "query",
+            "name": "limit",
+            "required": false
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/data-quality": {
+      "get": {
+        "summary": "Records that failed validation",
+        "tags": [
+          "admin"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500,
+              "default": 100
+            },
+            "in": "query",
+            "name": "limit",
+            "required": false
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/polling-plan": {
+      "get": {
+        "summary": "Polling intervals fitted to each provider quota",
+        "tags": [
+          "admin"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    }
+  },
+  "servers": [
+    {
+      "url": "/"
+    }
+  ]
+}
