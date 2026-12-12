@@ -129,8 +129,13 @@ npm run typecheck
 npm run lint
 ```
 
+```bash
+npm run check:devices
+```
+
 - The database tests run when `TEST_DATABASE_URL` points at a PostGIS database. Each run uses its own throwaway schema.
 - CI runs every check against PostGIS.
+- `check:devices` is the device sweep: it opens the app as every iPhone size from the SE to the 15 Pro Max (portrait and landscape), the iPad Mini and iPad Pro (both ways), and a desktop Chrome and Safari window, visits every tab, and fails when a screen scrolls sideways, throws an error, or pushes the tab bar, the search bar or the map buttons off the screen. It needs the demo API on port 8787 and the app on port 5173 (`npm run dev -w @moveau/web` or a build served with `npm run preview -w @moveau/web`); screenshots land in `apps/web/device-shots`. CI runs it on every push and pull request, with Safari checked in real WebKit (`npx playwright install --with-deps chromium webkit`); where WebKit is not installed it says so and checks the Safari sizes in Chromium instead.
 
 ## Repository layout
 

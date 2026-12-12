@@ -41,3 +41,31 @@ jobs:
           npm run costs:project
           npm run openapi
           git diff --exit-code -- docs/financials docs/api-integrations/openapi.json
+
+  # Every update is opened as each iPhone, iPad and desktop browser the app
+  # supports (Safari through WebKit, Chrome through Chromium) and fails here
+  # when a screen no longer fits. Screenshots are kept as the "device-shots"
+  # artifact of the run.
+  devices:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium webkit
+      - run: npm run build -w @moveau/web
+      - name: Start the demo server and the built app
+        run: |
+          (APP_ENV=development DATA_MODE=demo PORT=8787 npm run start -w @moveau/api > api.log 2>&1 &)
+          (npm run preview -w @moveau/web -- --host 127.0.0.1 > web.log 2>&1 &)
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:5173/api/v1/meta > /dev/null && break; sleep 2; done
+          curl -sf http://127.0.0.1:5173/api/v1/meta > /dev/null || { cat api.log web.log; exit 1; }
+      - run: npm run check:devices
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: device-shots
+          path: apps/web/device-shots

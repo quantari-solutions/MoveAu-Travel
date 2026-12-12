@@ -31,6 +31,7 @@ export default defineConfig(({ mode }) => {
     base: prototype || app ? './' : '/',
     plugins,
     server: { port: 5173, proxy: { '/api': 'http://127.0.0.1:8787' } },
+    preview: { port: 5173, proxy: { '/api': 'http://127.0.0.1:8787' } },
     build: {
       target: app ? ['es2022', 'safari16', 'chrome111'] : 'es2022',
       sourcemap: !prototype && !app,
