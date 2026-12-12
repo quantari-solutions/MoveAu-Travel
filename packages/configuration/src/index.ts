@@ -182,8 +182,12 @@ export const envSchema = z.object({
    * the mapped ones. Paid: it also needs ENABLE_PAID_APIS, a budget and
    * GOOGLE_MAPS_API_KEY (with the Places API (New) enabled on the key).
    * Without it, restaurant search uses OpenStreetMap.
+   *
+   * On by default: Google Places is the first source for place search
+   * whenever the key, ENABLE_PAID_APIS and a budget are there. Set it to
+   * false to search with Transport for NSW and OpenStreetMap only.
    */
-  ENABLE_GOOGLE_PLACES: bool(false),
+  ENABLE_GOOGLE_PLACES: bool(true),
   /** Google Places searches per calendar month (UTC); 0 stops it. Google's free allowance is 5,000 Text Search Pro calls a month (read 10 December 2026). */
   GOOGLE_PLACES_MONTHLY_SEARCHES: nonNegativeInt(4000),
   /** One or more Overpass servers, separated by commas; the next is tried when one fails. */

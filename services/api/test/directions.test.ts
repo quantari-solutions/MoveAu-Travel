@@ -6,7 +6,7 @@ import { MemoryStore } from '@moveau/database';
 import { buildServer } from '../src/index';
 import type { Cameras } from '../src/cameras';
 import { SuburbIndex } from '../src/suburbs';
-import { bestMatchFirst, matchScore, mergePlaces, nearFirst, withPostcode } from '../src/routes/directions';
+import { bestMatchFirst, googleFirst, matchScore, mergePlaces, nearFirst, withPostcode } from '../src/routes/directions';
 import { GooglePlaces } from '../src/google-places';
 import { decodePolyline, eateriesFromPhoton, incidentsAlong, metresBetween, nearestOnLine, placesFromPhoton, routeFromTrip, valhallaRequest, type PhotonResponse } from '../src/routing';
 
@@ -468,5 +468,29 @@ describe('directions and place search endpoints', () => {
     const response = await off.inject({ method: 'POST', url: '/api/v1/directions', payload: { from: { lng: 151.0, lat: -33.815 }, to: { lng: 151.01, lat: -33.81 } } });
     expect(response.statusCode).toBe(503);
     await off.close();
+  });
+});
+
+describe('Google Places as the default source', () => {
+  const at = (lng: number, lat: number) => ({ lng, lat });
+  it('puts Google first, drops the same place from the others, and keeps the TfNSW stop id and modes', () => {
+    const google = [
+      { name: 'Koala Living Marsden Park', address: 'Marsden Park NSW 2765', location: at(150.835, -33.698), kind: 'furniture_store' },
+      { name: 'Schofields', address: 'Schofields NSW 2762', location: at(150.8697, -33.6966), kind: 'train_station' },
+    ];
+    const others = [
+      { name: 'Schofields Station', address: 'Schofields NSW 2762', location: at(150.8698, -33.6965), kind: 'station', stopId: '276220', modes: ['train', 'bus'] },
+      { name: 'Schofields Rd', address: 'Rouse Hill NSW 2155', location: at(150.9, -33.68), kind: 'street' },
+    ];
+    const merged = googleFirst(google, others);
+    expect(merged.map((place) => place.name)).toEqual(['Koala Living Marsden Park', 'Schofields', 'Schofields Rd']);
+    expect(merged[1]).toMatchObject({ stopId: '276220', kind: 'station', modes: ['train', 'bus'] });
+    // The inputs are not changed.
+    expect(google[1]).not.toHaveProperty('stopId');
+  });
+
+  it('answers with the other sources alone when Google gives nothing', () => {
+    const others = [{ name: 'Wynyard Station', address: 'Sydney NSW 2000', location: at(151.2057, -33.8659), kind: 'station' }];
+    expect(googleFirst([], others)).toEqual(others);
   });
 });

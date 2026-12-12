@@ -88,6 +88,38 @@ export function mergePlaces(first: Place[], second: Place[], limit = 10): Place[
 }
 
 /**
+ * Google's places first, then the others that Google didn't already give.
+ * When Google and Transport for NSW name the same station or stop, Google's
+ * entry is kept with TfNSW's stop id and modes, so a trip to it is still
+ * planned to the stop itself and it keeps its train, bus or ferry icon.
+ */
+export function googleFirst(google: Place[], others: Place[], limit = 16): Place[] {
+  const merged = google.map((place) => ({ ...place }));
+  const rest: Place[] = [];
+  for (const place of others) {
+    const same = merged.find((other) => sameSpot(other, place));
+    if (same) {
+      if (place.stopId && !same.stopId) {
+        same.stopId = place.stopId;
+        same.kind = place.kind;
+        if (place.modes) same.modes = place.modes;
+      }
+    } else rest.push(place);
+  }
+  return mergePlaces(merged, rest, limit);
+}
+
+/** The same place from two sources: the same name (one may add "Station"), within about 300 m; suburbs within about 10 km. */
+function sameSpot(a: Place, b: Place): boolean {
+  const name = (place: Place) => plainText(place.name).replace(/\b(station|stn|railway|metro)\b/g, '').replace(/\s+/g, ' ').trim();
+  if (name(a) !== name(b)) return false;
+  const suburbs = Number(a.kind === 'suburb') + Number(b.kind === 'suburb');
+  if (suburbs === 1) return false;
+  const reach = suburbs === 2 ? 0.1 : 0.003;
+  return Math.abs(a.location.lat - b.location.lat) < reach && Math.abs(a.location.lng - b.location.lng) < reach;
+}
+
+/**
  * Places within reach of the traveller first (about 60 km, so a Sydney search finds
  * Wynyard Station before Wynyard in Tasmania), each group in its source order:
  * exact matches and better-known places keep their place within a group.
@@ -336,10 +368,11 @@ export function directionsRoutes(app: FastifyInstance, context: AppContext, deps
         ];
         const outcomes = sources.map(({ source, promise }) => promise.then((value) => ({ value, error: null as Error | null }), (error: Error) => (logFailure(source, error), { value: null, error })));
         const combine = (results: Array<{ value: Place[] | null; error: Error | null } | null>) => {
-          // At most 7 from TfNSW, which can be all stations and stops, so streets and places from OpenStreetMap still fit;
-          // Google's businesses come in behind them and the name ranking below brings the one typed to the top.
+          // Google Places is the default source: its places come first and win over the same place from the others.
+          // TfNSW (at most 7, which can be all stations and stops) and OpenStreetMap fill in behind it, and answer alone when Google is off or down.
           const [tfnswResult, photonResult, googleResult] = results;
-          return mergePlaces(mergePlaces((tfnswResult?.value ?? []).map((place) => withPostcode(place, deps.suburbs)), photonResult?.value ?? [], 12), googleResult?.value ?? [], 16);
+          const others = mergePlaces((tfnswResult?.value ?? []).map((place) => withPostcode(place, deps.suburbs)), photonResult?.value ?? [], 12);
+          return googleFirst(googleResult?.value ?? [], others, 16);
         };
         // Both answers, however late, fill the cache for the next request.
         const settled = Promise.all(outcomes).then((results) => {
