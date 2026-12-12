@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { api, ApiRequestError, type Journey, type Place as FoundPlace, type SavingsResult, type TransitOption, type TripBriefing, type TripMode } from '../api';
 import { JourneyRide, type RideRequest } from './JourneyRide';
-import { farWords, instantPlaces, placeKind, SEARCH_DEBOUNCE_MS, searchPlaces, stationsFirst } from '../places';
+import { farWords, instantPlaces, placeKind, placesCredit, SEARCH_DEBOUNCE_MS, searchPlaces, stationsFirst } from '../places';
 import { Card, DemoTag, ErrorNote, Icon, Loading, Notices, PlaceIcon, ScreenTitle } from '../components';
 import { clock, duration, journeyLabel, money, priceText } from '../format';
 import { useTripFocus, useTripRequest } from '../mapFocus';
@@ -353,6 +353,7 @@ function PlaceField({ label, value, onPick, onHere, here = true }: { label: stri
           {typing && searching ? <p className="faint dir-note">{found?.length ? 'Looking for stations, streets and places near you…' : 'Searching…'}</p> : null}
           {typing && found && !found.length && !note && !local.length ? <p className="faint dir-note">No places found. Try a suburb, station, street address or the name of a place.</p> : null}
           {note ? <p className="faint dir-note">{note}</p> : null}
+          {typing && found?.some((place) => place.source === 'google') ? <p className="faint dir-note">{placesCredit(found)}</p> : null}
         </div>
       ) : null}
     </div>

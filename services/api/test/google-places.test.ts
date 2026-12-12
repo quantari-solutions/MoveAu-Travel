@@ -55,8 +55,8 @@ describe('Google Places for every kind of place', () => {
       ],
     };
     expect(placesFromGoogle(answer)).toEqual([
-      { name: 'Koala Living', address: 'Camden Valley Way, Casula NSW 2170', location: { lng: 150.9, lat: -33.95 }, kind: 'furniture_store' },
-      { name: 'Koala Living Auburn', address: '300 Parramatta Rd, Auburn NSW 2144', location: { lng: 151.03, lat: -33.85 }, kind: 'furniture_store' },
+      { name: 'Koala Living', address: 'Camden Valley Way, Casula NSW 2170', location: { lng: 150.9, lat: -33.95 }, kind: 'furniture_store', source: 'google' },
+      { name: 'Koala Living Auburn', address: '300 Parramatta Rd, Auburn NSW 2144', location: { lng: 151.03, lat: -33.85 }, kind: 'furniture_store', source: 'google' },
     ]);
   });
 

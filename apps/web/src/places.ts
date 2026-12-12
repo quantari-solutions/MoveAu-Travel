@@ -214,6 +214,11 @@ export function placeKind(place: Kinded): string {
   return others.length ? `${STOP_WORDS[mode] ?? 'Stop'} · also ${others.join(', ')}` : (STOP_WORDS[mode] ?? 'Stop');
 }
 
+/** The credit under a list of places: "Powered by Google" first whenever Google gave any of them, as Google's terms require. */
+export function placesCredit(places: ReadonlyArray<{ source?: string }> | null | undefined): string {
+  return places?.some((place) => place.source === 'google') ? 'Places: Powered by Google · Transport for NSW · © OpenStreetMap contributors' : 'Places: Transport for NSW · © OpenStreetMap contributors';
+}
+
 /** "Schofields, NSW 2762": the place's name with its address, as one line. */
 export function placeLine(place: Pick<Place, 'name' | 'address'>): string {
   return place.address ? `${place.name}, ${place.address}` : place.name;

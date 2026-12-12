@@ -36,7 +36,7 @@ import {
   type Tracker,
 } from '../nav';
 import { onBack, tap } from '../native';
-import { farWords, instantPlaces, placeKind, SEARCH_DEBOUNCE_MS, searchPlaces } from '../places';
+import { farWords, instantPlaces, placeKind, placesCredit, SEARCH_DEBOUNCE_MS, searchPlaces } from '../places';
 import { foodToSend, opalCardToSend, type Settings } from '../settings';
 import { useSpeech } from '../voice';
 import { useCommands, type Command, type CommandResult } from '../commands';
@@ -1028,7 +1028,7 @@ export function Directions({
           {searchNote ? <p className="faint dir-note">{searchNote}</p> : null}
           {!results && !searchNote ? <p className="faint dir-note">Search for an address, suburb, station or place in Australia.</p> : null}
         </div>
-        <p className="dir-credit faint">Places: Transport for NSW · © OpenStreetMap contributors</p>
+        <p className="dir-credit faint">{placesCredit(results)}</p>
       </div>
     );
   }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bestMatchFirst, kindLabel, matchScore, mergePlaces, placeIcon, placeKind, placeLine, stationsFirst, stopMode } from './places';
+import { bestMatchFirst, kindLabel, matchScore, mergePlaces, placeIcon, placeKind, placeLine, placesCredit, stationsFirst, stopMode } from './places';
 
 describe('place words', () => {
   it('writes a place the way other apps do', () => {
@@ -76,5 +76,13 @@ describe('stop icons', () => {
     expect(placeKind({ kind: 'stop', modes: ['bus'] })).toBe('Bus stop');
     expect(placeKind({ kind: 'ferry_terminal' })).toBe('Ferry wharf');
     expect(placeKind({ kind: 'suburb' })).toBe('Suburb');
+  });
+});
+
+describe('places credit', () => {
+  it('says Powered by Google whenever Google gave a place', () => {
+    expect(placesCredit([{ source: 'google' }, {}])).toMatch(/^Places: Powered by Google/);
+    expect(placesCredit([{}])).toBe('Places: Transport for NSW · © OpenStreetMap contributors');
+    expect(placesCredit(null)).toBe('Places: Transport for NSW · © OpenStreetMap contributors');
   });
 });

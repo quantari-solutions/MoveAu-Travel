@@ -280,6 +280,8 @@ export interface Place {
   stopId?: string | null;
   /** What stops at a station or stop ('train', 'metro', 'light_rail', 'ferry', 'bus', 'coach'), when Transport for NSW says. */
   modes?: string[];
+  /** 'google' for a place from Google Places: the list then says "Powered by Google". */
+  source?: 'google';
 }
 
 export interface ProblemReport {

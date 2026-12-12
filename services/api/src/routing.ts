@@ -71,6 +71,8 @@ export interface Place {
   stopId?: string;
   /** What stops at a station or stop ('train', 'metro', 'light_rail', 'ferry', 'bus', 'coach'), when Transport for NSW says. */
   modes?: string[];
+  /** 'google' for a place from Google Places, so the app can show "Powered by Google" as Google's terms require. */
+  source?: 'google';
 }
 
 // ---------------------------------------------------------------------------

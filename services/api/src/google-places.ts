@@ -81,7 +81,7 @@ export function placesFromGoogle(response: GooglePlacesResponse): Place[] {
     if (full && !/Australia$/i.test(full) && !/\b(NSW|VIC|QLD|WA|SA|TAS|ACT|NT)\b/.test(full)) continue;
     // "Koala Living, Camden Valley Way, Casula NSW 2170": the name is not repeated in the address.
     const address = full.replace(/,?\s*Australia$/i, '').replace(new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')},\\s*`, 'i'), '').trim();
-    places.push({ name, address, location: { lng: place.location.longitude, lat: place.location.latitude }, kind: place.primaryType ?? (place.types?.[0] ?? null) });
+    places.push({ name, address, location: { lng: place.location.longitude, lat: place.location.latitude }, kind: place.primaryType ?? (place.types?.[0] ?? null), source: 'google' });
   }
   return places;
 }
