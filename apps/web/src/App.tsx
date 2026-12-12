@@ -39,7 +39,6 @@ const fromHash = (): Tab => {
 startDiagnostics();
 /** The opening plays when the app starts fresh and again after 30+ minutes away; a quick switch does not replay it. */
 const introGate: IntroGate = { played: false, hiddenAt: null };
-const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 addCheck('location', () => getLocation().status);
 addCheck('location accuracy (m)', () => {
   const fix = getLocation().fix;
@@ -88,7 +87,7 @@ export function App() {
   const main = useRef<HTMLElement>(null);
   const updates = useUpdates();
   const [updateHidden, setUpdateHidden] = useState(false);
-  const [intro, setIntro] = useState(() => shouldPlay(introGate, Date.now(), reducedMotion()));
+  const [intro, setIntro] = useState(() => shouldPlay(introGate, Date.now()));
   const welcomeShown = useWelcome(intro);
   const now = useNow(15_000);
   const endIntro = useCallback(() => {
@@ -99,7 +98,7 @@ export function App() {
   useEffect(() => {
     const onVisible = () => {
       if (document.visibilityState === 'visible') {
-        if (shouldPlay(introGate, Date.now(), reducedMotion())) setIntro(true);
+        if (shouldPlay(introGate, Date.now())) setIntro(true);
         introGate.hiddenAt = null;
       } else introGate.hiddenAt = Date.now();
     };

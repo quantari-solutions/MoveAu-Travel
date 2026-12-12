@@ -75,9 +75,13 @@ export interface IntroGate {
   hiddenAt: number | null;
 }
 
-/** Plays when the app starts fresh, and again when it comes back after 30+ minutes away. Never on a quick switch. */
-export function shouldPlay(gate: IntroGate, now: number, reducedMotion = false): boolean {
-  if (reducedMotion) return false;
+/**
+ * Plays when the app starts fresh, and again when it comes back after 30+
+ * minutes away. Never on a quick switch. It plays whatever the device's
+ * motion setting says: the opening is the app's signature, it runs on its own
+ * clock rather than system animations, and a tap ends it at once.
+ */
+export function shouldPlay(gate: IntroGate, now: number): boolean {
   if (!gate.played) return true;
   return gate.hiddenAt !== null && now - gate.hiddenAt >= REPLAY_AFTER_MS;
 }

@@ -32,9 +32,8 @@ describe('the opening', () => {
     expect(end.veil).toBe(1);
   });
 
-  it('plays on a fresh start and after half an hour away, not on a quick switch or with reduced motion', () => {
+  it('plays on a fresh start and after half an hour away, not on a quick switch, whatever the motion setting', () => {
     expect(shouldPlay({ played: false, hiddenAt: null }, 0)).toBe(true);
-    expect(shouldPlay({ played: false, hiddenAt: null }, 0, true)).toBe(false);
     expect(shouldPlay({ played: true, hiddenAt: null }, 1_000_000)).toBe(false);
     expect(shouldPlay({ played: true, hiddenAt: 0 }, 5 * 60_000)).toBe(false);
     expect(shouldPlay({ played: true, hiddenAt: 0 }, 31 * 60_000)).toBe(true);
