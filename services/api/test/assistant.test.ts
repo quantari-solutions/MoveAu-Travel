@@ -18,11 +18,15 @@ const CLAUDE_ON = {
 
 let app: FastifyInstance;
 let store: MemoryStore;
+/** No upstream at all: a place the bundled list does not know stays unknown, whatever the network allows. */
+const noNetwork: typeof fetch = async () => {
+  throw new Error('no network in tests');
+};
 
 beforeAll(async () => {
   store = new MemoryStore({ now: () => NOW });
   await seedStore(store, NOW, { historyDays: 28 });
-  app = await buildServer({ config: loadConfig({ ADMIN_API_TOKEN: TOKEN }), store, now: () => NOW, assistantUnderstander: null });
+  app = await buildServer({ config: loadConfig({ ADMIN_API_TOKEN: TOKEN }), store, now: () => NOW, assistantUnderstander: null, fetch: noNetwork });
 });
 afterAll(async () => app.close());
 
@@ -49,7 +53,7 @@ async function claudeServer(understander: Understander, env: Record<string, stri
   const own = new MemoryStore({ now: () => NOW });
   // These questions ask about now, so a day of history is enough.
   await seedStore(own, NOW, { historyDays: 1 });
-  const server = await buildServer({ config: loadConfig({ ...CLAUDE_ON, ...env }), store: own, now: () => NOW, assistantUnderstander: understander });
+  const server = await buildServer({ config: loadConfig({ ...CLAUDE_ON, ...env }), store: own, now: () => NOW, assistantUnderstander: understander, fetch: noNetwork });
   return { server, store: own };
 }
 

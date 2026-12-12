@@ -20,7 +20,8 @@ beforeAll(async () => {
   await syncAllProviders(store);
   await seedStore(store, NOW, { historyDays: 14 });
   await new IngestionWorker({ store, config, now }).runAllOnce();
-  server = await buildServer({ config, store, storeNotices: notices, now });
+  // No upstream: the prototype has none either, so a place the bundled list does not know stays unknown on both sides.
+  server = await buildServer({ config, store, storeNotices: notices, now, fetch: async () => { throw new Error('no network in tests'); } });
   browser = new BrowserApi({ config, store, adapters: createAdapters(), now, storeNotices: notices });
 });
 afterAll(() => server.close());
