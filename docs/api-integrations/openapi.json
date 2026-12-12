@@ -2506,7 +2506,7 @@
     },
     "/api/v1/voice/status": {
       "get": {
-        "summary": "Whether a natural (neural) voice reads answers on this server, and which",
+        "summary": "Whether a natural (neural) voice reads answers on this server, and which; and whether cloud hearing transcribes what is said",
         "tags": [
           "voice"
         ],
@@ -2543,6 +2543,30 @@
             }
           }
         },
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/voice/hear": {
+      "post": {
+        "summary": "Transcribes a short recording of a spoken request (raw audio body: audio/webm, audio/mp4, audio/ogg, audio/wav or audio/mpeg). 503 with a reason when cloud hearing is off, so the app uses the phone’s own recogniser",
+        "tags": [
+          "voice"
+        ],
+        "description": "Send the recording as the body with its Content-Type, and its length in seconds in X-MoveAU-Audio-Seconds. The recording goes to the hearing service and nowhere else, and is not kept.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "header",
+            "name": "x-moveau-audio-seconds",
+            "required": false
+          }
+        ],
         "responses": {
           "200": {
             "description": "Default Response"

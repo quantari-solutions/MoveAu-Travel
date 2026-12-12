@@ -40,3 +40,23 @@ describe('quick voice commands', () => {
     expect(localCommand('')).toBeNull();
   });
 });
+
+describe('requests with more than one place', () => {
+  it('go to Ask MoveAU, never to a quick command', async () => {
+    const { isItinerary, localCommand } = await import('./commands');
+    expect(isItinerary('Take me to Chatkazz in Harris Park, then from there to Parramatta')).toBe(true);
+    expect(isItinerary('plan my trip to the city')).toBe(true);
+    expect(isItinerary('take me to Parramatta')).toBe(false);
+    expect(localCommand('Take me to Chatkazz in Harris Park and then to Parramatta')).toBeNull();
+    expect(localCommand('take me to Parramatta')).toEqual({ type: 'navigate-to', query: 'parramatta' });
+  });
+});
+
+describe('routine questions', () => {
+  it('are answered from the remembered plan, not sent anywhere', async () => {
+    const { localCommand } = await import('./commands');
+    expect(localCommand("What's my routine?")).toEqual({ type: 'routine' });
+    expect(localCommand('When do I need to leave tomorrow')).toEqual({ type: 'routine' });
+    expect(localCommand('what time should I wake up')).toEqual({ type: 'routine' });
+  });
+});

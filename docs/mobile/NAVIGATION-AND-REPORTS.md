@@ -244,3 +244,44 @@ Every search list (Drive search, Directions, Public Transport) shows a station o
 - The stations tried are where the journeys Transport for NSW found first board a train, metro, light rail or ferry after a walk or bus of eight minutes or more, and the stations of Park&Ride car parks on the way (a taxi needs no space). Each must be at least 1.2 km from the start and on the way. The best is the one that arrives soonest, or for "arrive by" the one that lets you leave latest.
 - The taxi fare depends on the operator and the time, so it is shown as unknown and the way's total reads "Opal fare + taxi?". A lift from someone is free.
 - Only with live Transport for NSW data; in sample-data mode the way says so.
+
+## History tab (12 Dec 2026)
+
+- The Nearby tab is gone. In its place, **History**: every trip planned and every drive started, newest first, grouped by day ("Today", "Yesterday", then the date). A trip is remembered when the Trips board plans it and when Directions finds a route; the last 300 are kept.
+- Tap a row to plan it again: a drive opens Directions, anything else the Trips board. The × on a row forgets that trip; **Clear history** forgets them all.
+- History stays on the phone (`moveau.history.v1`). Nothing of it is sent anywhere.
+
+## Trips with more than one place (12 Dec 2026)
+
+- Ask MoveAU, typed or spoken, now plans a day with several stops: "Take me to Chatkazz in Harris Park, then from there to Bondi Beach", "plan my trip: Westfield Parramatta, then Koala Living Castle Hill, then home". The words *then*, *and then*, *after that*, *from there*, *next I* and *plan my trip* split the legs.
+- Each place is found the same way the search bar finds it: Transport for NSW's stop finder, Google Places (restaurants, shops) and the bundled suburbs, nearest to you first. So a restaurant or a shop by name works, not only suburbs and stations.
+- The legs are planned one after another, each from the arrival of the one before (or backwards from an "arrive by" time). The answer reads "I've planned 2 legs. First …, then …". The first leg opens on the Public Transport tab; the **Next leg** button above the board moves to the next one. The Ask bar shows every leg as "Leg 1 of 2", "Leg 2 of 2".
+- Spoken requests with more than one place always go to Ask MoveAU, never to the quick "take me to" command, which would take the whole sentence as one place.
+- When the server's AI understanding is on (`ENABLE_AI_ASSISTANT` + `ANTHROPIC_API_KEY`) it reads the stops too; otherwise the built-in rules do. Both are limited to six stops.
+
+## Cloud hearing (12 Dec 2026)
+
+- When the server has it switched on, the microphone records your request and sends the recording to MoveAU's server, which hands it to a speech-to-text service (**ElevenLabs Scribe**, or Google Speech-to-Text) and returns the words. These services handle Australian and Indian accents far better than most phones' own recognisers, and give alternative readings for "Did you mean".
+- Recording stops by itself about 1.6 seconds after you stop talking (up to 28 seconds). "Working out what you said…" shows while the server listens.
+- If the server does not offer hearing, or fails, the phone's own recogniser is used, as before. Android now asks for the microphone (`RECORD_AUDIO`).
+- Privacy: the recording goes to the hearing service and nowhere else, is not kept, and the words are never logged (the log carries counts, bytes and seconds only). `GET /api/v1/voice/status` reports `hearing.available` and the reason when it is off.
+- Server setup: `ENABLE_SPOKEN_HEARING=true`, `SPOKEN_HEARING_PROVIDER=elevenlabs` (uses `ELEVENLABS_API_KEY`) or `google` (uses `GOOGLE_SPEECH_API_KEY`), `ENABLE_PAID_APIS=true` and a `MONTHLY_API_BUDGET_AUD` above 0. The month is capped at `SPOKEN_HEARING_MONTHLY_SECONDS` (default 36,000 = 10 hours). See `docs/deployment/RENDER.md`.
+
+## A more human voice (12 Dec 2026)
+
+- The ElevenLabs voice now uses the **Eleven v3** model (`SPOKEN_VOICE_MODEL`, default `eleven_v3`) with natural settings (stability 0.5, similarity 0.8, speaker boost). If the account's plan refuses the model, the server falls back to `eleven_multilingual_v2` by itself.
+- This needs the natural voice to be on at the server: `ENABLE_SPOKEN_VOICE=true`, `SPOKEN_VOICE_PROVIDER=elevenlabs`, `ELEVENLABS_API_KEY`. Until then the phone's own voice reads, which is the robotic one.
+
+## MoveAU as your reminder (12 Dec 2026)
+
+- Once My routine has home and work, MoveAU remembers the next morning's plan and shows it under the greeting: "Tomorrow: wake 7:00 am, leave 7:30 am, arrive 8:40 am.", then on the day "Leave for work at 7:30 am today…" and "Time to leave for work…".
+- When the app is opened from 15 minutes before wake-up time until 20 minutes after leaving time, it **says** the plan out loud ("Good morning. Leave at 7:30 am to be at work by 9:00 am. T1 from Schofields…"), once for waking and once for leaving per day. Turn Ask MoveAU's spoken answers to "Never" to keep it quiet.
+- Ask by voice "What's my routine?", "When do I need to leave?" or "What time should I wake up?" and MoveAU answers from the remembered plan, on the phone, without sending anything.
+- The phone's Wake up and Time to leave notifications still fire with the app closed when the routine's alerts are on.
+
+## Set up your profile by voice (12 Dec 2026)
+
+- Profile › **Set up by voice**: tap the microphone and describe yourself. "My name is Sam. I drive a white Mazda 3 on 95, 50 litre tank. Adult Opal. I'm vegetarian and love Indian. I work Monday to Friday, need to be at Parramatta by 9, home is Schofields, I catch the train and need 45 minutes to get ready."
+- MoveAU fills in the name, car and colour, fuel type, tank size and consumption, Opal card, diets, liked and avoided cuisines, meal budget, accessible parking, and the routine (days, arrival time, home, work, how you go, ready time). It reads back what it set and asks for what is still missing ("Tell me where home is…"). Tap **Save profile** to keep it.
+- Understanding runs on the phone with the same rules Ask MoveAU uses; your name, car and days never leave it. Only the names of home and work go to the place search. With cloud hearing on, the recording itself goes to the hearing service to become words.
+- Not yet tried on a real phone.

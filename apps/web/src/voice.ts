@@ -1,14 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { combineHeard } from '@moveau/assistant';
 import { isNative } from './native';
-import { api, speakAudio, type VoiceStatus } from './api';
+import { api, hearAudio, speakAudio, type VoiceStatus } from './api';
 import { pickVoice, rankVoices, sentences, useServerVoice, type RankedVoice, type VoiceInfo } from './voices';
 
 /**
- * Voice for Ask MoveAU. In the iOS and Android apps it uses the phone's own
- * speech recognition and text to speech; in a browser, the browser's. Nothing
- * here calls MoveAU's server. Some browsers (Chrome, Edge) and phones send the
- * recorded audio to their vendor's speech service to turn it into text.
+ * Voice for Ask MoveAU. Hearing: when the server has cloud hearing switched on,
+ * the request is recorded and sent to MoveAU's server, which hands it to the
+ * speech-to-text service and returns the words (nothing is kept). Otherwise
+ * the phone's own speech recognition in the apps, or the browser's. Some
+ * browsers (Chrome, Edge) and phones send the recorded audio to their vendor's
+ * speech service to turn it into text. Speaking: the server's natural voice
+ * when it is on, else the phone's or browser's own.
  */
 
 // The DOM library types the recognition events but not the recogniser itself.
@@ -155,10 +158,151 @@ function useNativeVoiceInput(onHeard: OnHeard): VoiceInput {
   return { supported: true, listening, interim, error, start, stop };
 }
 
-/** Listens for one spoken request and hands over what was heard. */
+/** A recording this quiet, for `CLOUD_PAUSE_MS` after speech, ends the request. Microphone level, 0 to 1. */
+const QUIET_LEVEL = 0.02;
+const CLOUD_PAUSE_MS = 1600;
+/** The longest a cloud recording may run; the server refuses longer ones. */
+const CLOUD_LIMIT_MS = 28_000;
+
+/** The recording format this browser can make that the hearing service reads, or null. */
+export function recordingType(): string | null {
+  if (typeof MediaRecorder === 'undefined') return null;
+  return ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4', 'audio/mpeg'].find((type) => MediaRecorder.isTypeSupported(type)) ?? null;
+}
+
+/** Whether cloud hearing can be used here: the server offers it and this browser can record. */
+export function cloudHearingReady(status: VoiceStatus | null, canRecord: boolean = recordingType() !== null, hasMedia: boolean = typeof navigator !== 'undefined' && !!navigator.mediaDevices?.getUserMedia): boolean {
+  return !!status?.hearing?.available && canRecord && hasMedia;
+}
+
+/**
+ * Cloud hearing: records the request with the microphone until a pause, sends
+ * the recording to MoveAU's server, which hands it to the speech service
+ * (ElevenLabs Scribe or Google), and gets the words back. Better with
+ * Australian and Indian accents than most phones' own recognisers. Only the
+ * recording goes; it is not kept. On any failure the caller falls back to the
+ * phone's recogniser.
+ */
+function useCloudVoiceInput(onHeard: OnHeard, onFailed: () => void): VoiceInput {
+  const [listening, setListening] = useState(false);
+  const [interim, setInterim] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const heardRef = useRef(onHeard);
+  heardRef.current = onHeard;
+  const failedRef = useRef(onFailed);
+  failedRef.current = onFailed;
+  const session = useRef<{ stop: () => void } | null>(null);
+
+  const stop = useCallback(() => session.current?.stop(), []);
+  const start = useCallback(() => {
+    void (async () => {
+      setError(null);
+      setInterim('');
+      const type = recordingType();
+      if (!type) {
+        failedRef.current();
+        return;
+      }
+      let stream: MediaStream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+      } catch {
+        setError(ERROR_TEXT['not-allowed'] ?? null);
+        return;
+      }
+      const recorder = new MediaRecorder(stream, { mimeType: type });
+      const chunks: Blob[] = [];
+      recorder.ondataavailable = (event) => event.data.size && chunks.push(event.data);
+      const started = Date.now();
+      let spoke = false;
+      let lastSound = started;
+      let ended = false;
+      // The microphone level, read a few times a second: speech, then a pause, ends the recording.
+      const AudioCtx = (window as unknown as { AudioContext?: typeof AudioContext; webkitAudioContext?: typeof AudioContext }).AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      const audio = AudioCtx ? new AudioCtx() : null;
+      let analyser: AnalyserNode | null = null;
+      if (audio) {
+        analyser = audio.createAnalyser();
+        analyser.fftSize = 512;
+        audio.createMediaStreamSource(stream).connect(analyser);
+      }
+      const samples = analyser ? new Uint8Array(analyser.fftSize) : null;
+      const level = () => {
+        if (!analyser || !samples) return 1;
+        analyser.getByteTimeDomainData(samples);
+        let sum = 0;
+        for (const sample of samples) sum += ((sample - 128) / 128) ** 2;
+        return Math.sqrt(sum / samples.length);
+      };
+      const finish = (send = true) => {
+        if (ended) return;
+        ended = true;
+        clearInterval(meter);
+        clearTimeout(limit);
+        session.current = null;
+        recorder.onstop = async () => {
+          stream.getTracks().forEach((track) => track.stop());
+          void audio?.close().catch(() => undefined);
+          hush(false);
+          const seconds = (Date.now() - started) / 1000;
+          if (!send || !chunks.length || !spoke) {
+            setListening(false);
+            setInterim('');
+            setError("I didn't hear anything. Tap the microphone and try again, or type.");
+            return;
+          }
+          setInterim('Working out what you said…');
+          try {
+            const heard = await hearAudio(new Blob(chunks, { type: recorder.mimeType || type }), seconds);
+            setListening(false);
+            setInterim('');
+            const guesses = clean([heard.text, ...heard.alternatives]);
+            if (guesses.length) heardRef.current(guesses);
+            else setError("I didn't catch any words. Tap the microphone and try again, or type.");
+          } catch {
+            // The server could not hear this time: the phone's own recogniser takes over from the next tap.
+            setListening(false);
+            setInterim('');
+            setError('Cloud hearing is not answering. Tap the microphone to try with your phone’s own recogniser, or type.');
+            failedRef.current();
+          }
+        };
+        if (recorder.state !== 'inactive') recorder.stop();
+        else void recorder.onstop?.(new Event('stop'));
+      };
+      const meter = setInterval(() => {
+        const now = Date.now();
+        if (level() > QUIET_LEVEL) {
+          spoke = true;
+          lastSound = now;
+          setInterim('Listening…');
+        } else if (spoke && now - lastSound > CLOUD_PAUSE_MS) finish();
+        else if (!spoke && now - started > SILENCE_MS) finish(false);
+      }, 100);
+      const limit = setTimeout(() => finish(), CLOUD_LIMIT_MS);
+      session.current = { stop: () => finish() };
+      hush(true);
+      setListening(true);
+      setInterim('Listening…');
+      recorder.start(250);
+    })();
+  }, []);
+  useEffect(() => () => session.current?.stop(), []);
+  return { supported: true, listening, interim, error, start, stop };
+}
+
+/**
+ * Listens for one spoken request and hands over what was heard. Cloud hearing
+ * is used when the server offers it and this browser or phone can record;
+ * otherwise, or after it fails, the phone's or browser's own recogniser.
+ */
 export function useVoiceInput(onHeard: OnHeard): VoiceInput {
+  const status = useServerVoiceStatus();
+  const [cloudFailed, setCloudFailed] = useState(false);
+  const cloud = useCloudVoiceInput(onHeard, () => setCloudFailed(true));
   const native = useNativeVoiceInput(onHeard);
   const web = useWebVoiceInput(onHeard);
+  if (!cloudFailed && cloudHearingReady(status)) return cloud;
   return isNative() ? native : web;
 }
 

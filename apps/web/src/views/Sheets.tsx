@@ -497,7 +497,7 @@ export function MeSheet({ fix, onClose, onNearby, onShare }: { fix: Fix | null; 
           Share live location
         </button>
         <button type="button" className="btn-outline" onClick={onNearby}>
-          What's near me
+          My history
         </button>
       </div>
     </div>

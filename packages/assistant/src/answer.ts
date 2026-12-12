@@ -1,7 +1,7 @@
 import { CUISINE_LABELS, DIET_LABELS, type FoodPreferences, type FuelType, type LngLat, type OpalCard, type ParkingFacility, type ParkingOccupancy, type TrafficIncident, type TrafficSegment } from '@moveau/shared-types';
 import type { TripBriefing, TripMode } from '@moveau/trips';
 import type { AssistantIntent, AssistantPriority, AssistantQuery, FoodStatement } from './parse';
-import { DEMO_HOME, resolvePlace, type Place } from './places';
+import { DEMO_HOME, resolvePlace, resolvePlaceExactly, type Place } from './places';
 import { describeTime, resolveLocalTime } from './time';
 
 /**
@@ -60,6 +60,8 @@ export interface AssistantAnswer {
     placeSource: 'named' | 'your_location' | 'demo_home' | null;
     origin: { name: string; location: LngLat } | null;
     originSource: 'named' | 'your_location' | 'demo_home' | null;
+    /** For a trip with more than one destination, the places after the first, in order. */
+    stops: Array<{ name: string; location: LngLat }>;
     fuelType: FuelType | null;
     litres: number | null;
     priority: AssistantPriority | null;
@@ -73,8 +75,10 @@ export interface AssistantAnswer {
   options: AssistantOption[];
   suggestions: string[];
   notices: string[];
-  /** The full trip briefing behind a trip answer. */
+  /** The full trip briefing behind a trip answer (the first leg of a trip with stops). */
   trip: TripBriefing | null;
+  /** Every leg of a trip with stops, first to last; null for a single trip. */
+  trips: TripBriefing[] | null;
   /** Eating preferences heard in the request, for the app to save on the device. */
   preferences: FoodStatement | null;
 }
@@ -207,7 +211,43 @@ function placeLabel(place: Place): string {
 }
 
 /** `speech`, when set, is a shorter, spoken version of the answer: the screen shows the detail. */
-type Outcome = Pick<AssistantAnswer, 'status' | 'answer' | 'best' | 'options'> & { notices?: string[]; suggestions?: string[]; trip?: TripBriefing; speech?: string };
+type Outcome = Pick<AssistantAnswer, 'status' | 'answer' | 'best' | 'options'> & { notices?: string[]; suggestions?: string[]; trip?: TripBriefing; trips?: TripBriefing[]; speech?: string };
+
+/** A place found by the server's place search (suburbs, stations, streets, businesses). */
+interface FoundPlace {
+  name: string;
+  address?: string;
+  location: LngLat;
+  kind?: string | null;
+}
+
+/**
+ * Finds a place by any name: the bundled stations and suburbs when the name is
+ * exactly one of them, else MoveAU's place search (Transport for NSW, Google
+ * Places when on, OpenStreetMap), which knows restaurants, shops, streets and
+ * every suburb, else the closest-sounding bundled place. Null when nothing
+ * matches: MoveAU never guesses a location.
+ */
+export async function findWhere(run: Pick<AssistantRun, 'call' | 'near'>, name: string | null | undefined): Promise<Where | null> {
+  if (!name || !name.trim()) return null;
+  const exact = resolvePlaceExactly(name);
+  if (exact) return { label: placeLabel(exact), name: exact.name, location: exact.location, source: 'named' };
+  try {
+    const near = run.near ? `&lng=${run.near.lng}&lat=${run.near.lat}` : '';
+    const found = await get<FoundPlace[]>(run as AssistantRun, `/places/search?q=${encodeURIComponent(name.trim())}${near}`);
+    if (found.ok && found.data.length) {
+      const wanted = name.trim().toLowerCase();
+      // The place named outright beats a loose match, and a station of that name beats a street of it.
+      const best = found.data.find((place) => place.name.toLowerCase() === wanted) ?? found.data.find((place) => place.name.toLowerCase().startsWith(wanted)) ?? found.data[0]!;
+      const label = best.kind === 'station' && !/station/i.test(best.name) ? `${best.name} Station` : best.name;
+      return { label, name: best.name, location: best.location, source: 'named' };
+    }
+  } catch {
+    // The search is a convenience: the bundled places still answer.
+  }
+  const close = resolvePlace(name);
+  return close ? { label: placeLabel(close), name: close.name, location: close.location, source: 'named' } : null;
+}
 
 // ---------------------------------------------------------------------------
 // Parking
@@ -510,6 +550,79 @@ async function answerTripVia(run: AssistantRun, from: Where, via: Where, to: Whe
   return { status: 'ANSWERED', answer: answer + heads, best: options[0]!, options, notices, trip: first.trip, speech: spoken.join(' ') };
 }
 
+/**
+ * A trip with more than one destination: "to Chatkazz in Harris Park, then
+ * from there to Parramatta". Each leg is planned from where the one before
+ * ends, leaving when it arrives (how long the traveller stays is theirs to
+ * decide). With an arrive-by time the last leg is planned to arrive by it and
+ * the earlier legs to be there in time; otherwise the first leg leaves now or
+ * at the time asked. Every leg comes from the server.
+ */
+async function answerItinerary(run: AssistantRun, from: Where, places: Where[], food: FoodPreferences | null): Promise<Outcome> {
+  const notices: string[] = [];
+  const at = askedTime(run, notices);
+  const timeKind = run.query.timeKind ?? 'depart';
+  const priority = run.query.priority;
+  const ends = [from, ...places];
+  const legs: Array<{ from: Where; to: Where; trip: TripBriefing; mode: TripMode }> = [];
+  const failure = (leg: string) => ({ status: 'NO_RESULTS' as const, answer: `I couldn't plan the leg ${leg}. Try a different place for that part.`, best: null, options: [], notices });
+  if (at !== null && timeKind === 'arrive') {
+    // Last leg first, each earlier one to arrive before the next leaves.
+    let by = at;
+    for (let index = ends.length - 1; index >= 1; index -= 1) {
+      const planned = await planLeg(run, ends[index - 1]!, ends[index]!, by, 'arrive', food);
+      if (!planned.ok) return planned.outcome;
+      const mode = pickMode(planned.trip, priority);
+      if (!mode?.journey) return failure(`from ${ends[index - 1]!.label} to ${ends[index]!.label}`);
+      legs.unshift({ from: ends[index - 1]!, to: ends[index]!, trip: planned.trip, mode });
+      notices.push(...planned.notices);
+      by = mode.journey.departAt;
+    }
+  } else {
+    let leave: number | null = at;
+    for (let index = 1; index < ends.length; index += 1) {
+      const planned = await planLeg(run, ends[index - 1]!, ends[index]!, leave, 'depart', food);
+      if (!planned.ok) return planned.outcome;
+      const mode = pickMode(planned.trip, priority);
+      if (!mode?.journey) return failure(`from ${ends[index - 1]!.label} to ${ends[index]!.label}`);
+      legs.push({ from: ends[index - 1]!, to: ends[index]!, trip: planned.trip, mode });
+      notices.push(...planned.notices);
+      leave = mode.journey.arriveAt;
+    }
+  }
+  const first = legs[0]!;
+  const last = legs[legs.length - 1]!;
+  const fromWords = from.label === 'you' ? 'where you are' : from.label;
+  const legWords = (leg: (typeof legs)[number], index: number) => {
+    const journey = leg.mode.journey!;
+    const start = index === 0 ? `Leave ${fromWords} at ${describeTime(journey.departAt, run.now)}` : `Then leave ${leg.from.label} at ${clockOf(journey.departAt, run.now)}`;
+    return `${start}: ${leg.mode.title}, ${minutesText(journey.totalMinutes)}, ${costText(leg.mode)}, reach ${leg.to.label} about ${clockOf(journey.arriveAt, run.now)}.`;
+  };
+  const cents = legs.map((leg) => leg.mode.journey!.cost.totalCents);
+  const cost = cents.every((value) => value !== null) ? money(cents.reduce((sum, value) => sum! + value!, 0)) : 'cost not fully known';
+  const totalMinutes = Math.round((last.mode.journey!.arriveAt - first.mode.journey!.departAt) / 60_000);
+  const route = `${fromWords} to ${places.map((place) => place.label).join(', then ')}`;
+  const answer = `From ${route}, in ${legs.length} legs. ${legs.map(legWords).join(' ')} ${minutesText(totalMinutes)} door to door if you move straight on, ${cost}.`;
+  const disruptions = legs.flatMap((leg) => leg.mode.disruptions);
+  const heads = disruptions.length ? ` Heads up: ${disruptions[0]!.title}${disruptions.length > 1 ? ` (and ${plural(disruptions.length - 1, 'more disruption')})` : ''}.` : '';
+  const options = legs.map((leg, index) => ({ kind: 'journey' as const, id: `leg-${index + 1}`, title: `${leg.from.name} → ${leg.to.name}: ${leg.mode.title}`, detail: tripDetail(leg.mode), location: null, synthetic: leg.mode.synthetic, best: index === 0 }));
+  const spokenLeg = (leg: (typeof legs)[number], index: number) => {
+    const journey = leg.mode.journey!;
+    const how = SPOKEN_MODE[leg.mode.kind].replace(/^to /, '');
+    return index === 0
+      ? `First, ${fromWords} to ${leg.to.name} by ${how}: about ${minutesText(journey.totalMinutes)}, leaving at ${describeTime(journey.departAt, run.now)}.`
+      : `Then ${leg.to.name} by ${how}: about ${minutesText(journey.totalMinutes)} from ${leg.from.name}.`;
+  };
+  const spoken = [
+    `I've planned ${legs.length} legs.`,
+    ...legs.map(spokenLeg),
+    `You'd be at ${last.to.name} about ${clockOf(last.mode.journey!.arriveAt, run.now)} if you go straight on${cost.startsWith('$') ? `, ${cost} all up` : ''}.`,
+    ...(disruptions.length ? [`Heads up: ${disruptions[0]!.title}.`] : []),
+    'The first leg is on the Public Transport tab; tap Next leg for the rest.',
+  ];
+  return { status: 'ANSWERED', answer: answer + heads, best: options[0]!, options, notices, trip: first.trip, trips: legs.map((leg) => leg.trip), speech: spoken.join(' ') };
+}
+
 async function answerTrip(run: AssistantRun, from: Where, to: Where, food: FoodPreferences | null): Promise<Outcome> {
   const notices: string[] = [];
   const at = askedTime(run, notices);
@@ -665,6 +778,7 @@ function summaryOf(run: AssistantRun, where: Where | null, origin: Where | null,
     if (origin) parts.push(`from ${label(origin)}`);
     if (where) parts.push(`to ${where.label}`);
     if (q.via) parts.push(`via ${resolvePlace(q.via.place) ? placeLabel(resolvePlace(q.via.place)!) : q.via.place}${q.via.minutes ? ` (${q.via.minutes} min break)` : ''}`);
+    for (const stop of q.stops ?? []) parts.push(`then ${stop}`);
   } else if (where) parts.push(where.source === 'your_location' ? 'near you' : `near ${label(where)}`);
   if (time) parts.push(q.intent === 'plan_trip' ? `${q.timeKind === 'depart' ? 'leave' : 'arrive by'} ${time}` : time);
   if (q.food) parts.push(describeFood(q.food));
@@ -677,28 +791,35 @@ function summaryOf(run: AssistantRun, where: Where | null, origin: Where | null,
  */
 export async function runAssistant(run: AssistantRun): Promise<AssistantAnswer> {
   const q = run.query;
-  const named = q.place ? resolvePlace(q.place) : null;
   const notices = [...(run.notices ?? [])];
+  const trip = q.intent === 'plan_trip';
+  // Every place named is looked up: the bundled list first, then the place search for restaurants, shops and any suburb.
+  const [foundPlace, foundOrigin, foundVia, ...foundStops] = await Promise.all([
+    q.place && q.intent !== 'unknown' && q.intent !== 'set_food_preferences' ? findWhere(run, q.place) : Promise.resolve(null),
+    trip && q.origin ? findWhere(run, q.origin) : Promise.resolve(null),
+    trip && q.via ? findWhere(run, q.via.place) : Promise.resolve(null),
+    ...(trip ? (q.stops ?? []).map((stop) => findWhere(run, stop)) : []),
+  ]);
+  const named = foundPlace ? ({ name: foundPlace.name, kind: /station$/i.test(foundPlace.label) ? 'station' : 'suburb', location: foundPlace.location, aliases: [] } as Place) : null;
   const demoHome = (why: string): Where => {
     notices.push(why);
     return { label: placeLabel(DEMO_HOME), name: DEMO_HOME.name, location: DEMO_HOME.location, source: 'demo_home' };
   };
   let where: Where | null = null;
   let origin: Where | null = null;
-  const trip = q.intent === 'plan_trip';
-  if (named) where = { label: placeLabel(named), name: named.name, location: named.location, source: 'named' };
+  if (foundPlace) where = foundPlace;
   else if (q.place || trip) where = null;
   else if (run.near) where = { label: 'you', name: 'your location', location: run.near, source: 'your_location' };
   else if (run.dataMode !== 'live' && (q.intent === 'find_parking' || q.intent === 'cheapest_fuel')) {
     where = demoHome(`No place was named and your location isn't shared, so I used ${placeLabel(DEMO_HOME)}, the demo home.`);
   }
-  const namedOrigin = trip && q.origin ? resolvePlace(q.origin) : null;
+  const namedOrigin = foundOrigin;
   if (trip && !q.place && !where && run.dataMode !== 'live') {
     const city = resolvePlace('Martin Place')!;
     where = { label: placeLabel(city), name: city.name, location: city.location, source: 'demo_home' };
     notices.push('No destination was named, so I used Martin Place, where the demo commute goes.');
   }
-  if (trip && namedOrigin) origin = { label: placeLabel(namedOrigin), name: namedOrigin.name, location: namedOrigin.location, source: 'named' };
+  if (trip && namedOrigin) origin = namedOrigin;
   else if (trip && !q.origin && run.near) origin = { label: 'you', name: 'Your location', location: run.near, source: 'your_location' };
   else if (trip && !q.origin && run.dataMode !== 'live') origin = demoHome(`No start was named and your location isn't shared, so I started from ${placeLabel(DEMO_HOME)}, the demo home.`);
   const timeText = q.time && (q.intent === 'find_parking' || trip) ? describeTime(resolveLocalTime(q.time, run.now).at, run.now) : null;
@@ -716,8 +837,11 @@ export async function runAssistant(run: AssistantRun): Promise<AssistantAnswer> 
     result = { status: 'UNKNOWN_PLACE', answer: `I don't know where "${q.place}" is yet. I know Sydney's Metro North West stations, some train stations, nearby suburbs and a few city centres.`, best: null, options: [] };
   } else if (trip && q.origin && !namedOrigin) {
     result = { status: 'UNKNOWN_PLACE', answer: `I don't know where "${q.origin}" is yet. Name a station or suburb to start from, or share your location.`, best: null, options: [] };
-  } else if (trip && q.via && !resolvePlace(q.via.place)) {
+  } else if (trip && q.via && !foundVia) {
     result = { status: 'UNKNOWN_PLACE', answer: `I don't know where "${q.via.place}" is yet, so I can't plan the stop there. Name a station or suburb on the way.`, best: null, options: [] };
+  } else if (trip && foundStops.some((stop) => stop === null)) {
+    const missing = (q.stops ?? [])[foundStops.findIndex((stop) => stop === null)];
+    result = { status: 'UNKNOWN_PLACE', answer: `I don't know where "${missing}" is yet. Name a station, suburb or place to go on to.`, best: null, options: [] };
   } else if (q.intent === 'find_parking') {
     result = where ? await answerParking(run, where) : needsPlace('parking');
   } else if (q.intent === 'cheapest_fuel') {
@@ -726,10 +850,9 @@ export async function runAssistant(run: AssistantRun): Promise<AssistantAnswer> 
     if (!where) result = { status: 'NEEDS_PLACE', answer: 'Where are you going? Name a station or suburb, for example "fastest way to Chatswood".', best: null, options: [] };
     else if (!origin) result = { status: 'NEEDS_PLACE', answer: `Where are you starting from? Say "from Kellyville to ${where.name}", or share your location.`, best: null, options: [] };
     else if (haversineMetres(origin.location, where.location) < 300) result = { status: 'NO_RESULTS', answer: `You're already at ${where.label}.`, best: null, options: [] };
-    else if (q.via) {
-      const stop = resolvePlace(q.via.place)!;
-      result = await answerTripVia(run, origin, { label: placeLabel(stop), name: stop.name, location: stop.location, source: 'named' }, where, q.via.minutes, food);
-    } else result = await answerTrip(run, origin, where, food);
+    else if (foundStops.length) result = await answerItinerary(run, origin, [where, ...(foundStops as Where[])], food);
+    else if (q.via) result = await answerTripVia(run, origin, foundVia!, where, q.via.minutes, food);
+    else result = await answerTrip(run, origin, where, food);
   } else {
     result = await answerTraffic(run, where && where.source !== 'demo_home' ? where : null);
   }
@@ -747,6 +870,7 @@ export async function runAssistant(run: AssistantRun): Promise<AssistantAnswer> 
       placeSource: where?.source ?? null,
       origin: origin ? { name: origin.name, location: origin.location } : null,
       originSource: origin?.source ?? null,
+      stops: trip ? (foundStops.filter((stop): stop is Where => stop !== null)).map((stop) => ({ name: stop.name, location: stop.location })) : [],
       fuelType: q.intent === 'cheapest_fuel' ? (q.fuelType ?? run.defaults.fuelType) : null,
       litres: q.intent === 'cheapest_fuel' ? (q.litres ?? run.defaults.litres) : null,
       priority: trip ? q.priority : null,
@@ -759,6 +883,7 @@ export async function runAssistant(run: AssistantRun): Promise<AssistantAnswer> 
     suggestions: result.suggestions ?? suggestionsFor(q.intent, named?.name ?? null),
     notices: [...new Set([...notices, ...(result.notices ?? [])])],
     trip: result.trip ?? null,
+    trips: result.trips ?? null,
     preferences: q.food,
   };
 }

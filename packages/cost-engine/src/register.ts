@@ -141,6 +141,11 @@ export const PRICING_REGISTER: PriceSchedule[] = [
     notes: 'Counts characters for the SPOKEN_VOICE_MONTHLY_CHARACTERS cap. Count-only row, verified as such on 2026-12-08: no price per character is claimed here, so no AUD amount is added to the budget. Check the provider\'s pricing page and set the cap to suit.',
   },
   {
+    sku: 'spoken-hearing-seconds', vendor: 'ElevenLabs / Google Cloud', billingUnit: 'second of audio transcribed by cloud hearing (count only)', currency: 'USD', period: 'month', baseFee: '0', perUnits: 1,
+    tiers: [{ upTo: null, unitPrice: '0' }], quotationRequired: false, sourceUrl: 'https://elevenlabs.io/pricing/api', verifiedOn: '2026-12-12',
+    notes: 'Counts seconds for the SPOKEN_HEARING_MONTHLY_SECONDS cap. Count-only row, verified as such on 2026-12-12: no price per second is claimed here, so no AUD amount is added to the budget. Public pages seen on 2026-12-12 listed ElevenLabs Scribe at about US$0.20 to US$0.22 an hour and Google Cloud Speech-to-Text V1 at about US$0.024 a minute after a free hour; neither page could be read whole, so check the provider\'s pricing page and set the cap to suit.',
+  },
+  {
     sku: 'planet-satellite-tasking', vendor: 'Planet', billingUnit: 'scene', currency: 'USD', period: 'once', baseFee: '0', perUnits: 1,
     tiers: [], quotationRequired: true, sourceUrl: 'https://www.planet.com/pricing/satellite-tasking/', verifiedOn: null,
     notes: 'Disabled by default. Tasking is per order, not a live feed. Quote required before any order.',

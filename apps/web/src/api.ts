@@ -355,7 +355,44 @@ export interface VoiceStatus {
   reason: string | null;
   provider: 'google' | 'elevenlabs' | null;
   voice: string | null;
+  model?: string | null;
   maxCharacters: number;
+  /** Whether the server turns recorded speech into text (cloud hearing), and its limits. */
+  hearing?: { available: boolean; reason: string | null; provider: 'elevenlabs' | 'google' | null; model: string | null; maxSeconds: number; maxBytes: number };
+}
+
+/** What the server heard in a recording: the words, then other readings of them. */
+export interface Heard {
+  text: string;
+  alternatives: string[];
+  provider: 'elevenlabs' | 'google';
+  model: string;
+}
+
+/**
+ * Cloud hearing: sends one recording of speech to the server, which hands it
+ * to the speech-to-text service, and gets the words back. Only the audio and
+ * its length go; nothing is stored. Throws when hearing is off or failed, so
+ * the phone's own recogniser can listen instead.
+ */
+export async function hearAudio(audio: Blob, seconds: number): Promise<Heard> {
+  const started = Date.now();
+  const path = '/voice/hear';
+  let response: Response;
+  try {
+    response = await fetch(apiUrl(path), { method: 'POST', headers: { 'Content-Type': audio.type || 'application/octet-stream', 'X-MoveAU-Audio-Seconds': String(Math.max(1, Math.round(seconds))) }, body: audio });
+  } catch {
+    recordRequest({ path, status: 0, ms: Date.now() - started, error: 'no answer' });
+    throw new ApiRequestError(0, SERVER_UNREACHABLE);
+  }
+  const body = (await response.json().catch(() => null)) as { data?: Heard; error?: { message?: string } } | null;
+  if (!response.ok || !body?.data) {
+    const message = body?.error?.message ?? `Request failed (${response.status}).`;
+    recordRequest({ path, status: response.status, ms: Date.now() - started, error: message });
+    throw new ApiRequestError(response.status, message);
+  }
+  recordRequest({ path, status: response.status, ms: Date.now() - started });
+  return body.data;
 }
 
 /** The natural voice reading `text`: MP3 bytes. Throws when the voice is off or failed, so the phone's own voice can read instead. */

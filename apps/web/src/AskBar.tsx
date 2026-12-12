@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import { mergeFood, readingsToOffer, understand, type Reading, type UnderstoodSlot } from '@moveau/assistant';
 import { api, type AssistantAnswer, type AssistantOption, type Envelope } from './api';
 import { DemoTag, Icon, Notices } from './components';
-import { openTrip, showOnMap } from './mapFocus';
+import { openTrips, showOnMap } from './mapFocus';
 import { currentPosition, LocationError } from './location';
 import { onBack, tap } from './native';
 import { foodToSend, opalCardToSend, type Settings } from './settings';
@@ -289,7 +289,7 @@ export function AskBar({ settings, update, go }: { settings: Settings; update: (
   };
   const onTrips = () => {
     close();
-    if (result?.data.trip) openTrip(result.data.trip);
+    if (result?.data.trip) openTrips(result.data.trips ?? [result.data.trip]);
     else go('trips');
   };
 
@@ -442,9 +442,14 @@ export function AskBar({ settings, update, go }: { settings: Settings; update: (
 
               {data.trip ? (
                 <>
-                  <TripView briefing={data.trip} compact />
+                  {(data.trips ?? [data.trip]).map((leg, index, all) => (
+                    <div key={index}>
+                      {all.length > 1 ? <p className="section-label">Leg {index + 1} of {all.length}: {leg.from.name} → {leg.to.name}</p> : null}
+                      <TripView briefing={leg} compact />
+                    </div>
+                  ))}
                   <button type="button" className="btn-primary block" onClick={onTrips}>
-                    Open in Public Transport
+                    {data.trips && data.trips.length > 1 ? 'Open the legs in Public Transport' : 'Open in Public Transport'}
                   </button>
                 </>
               ) : (

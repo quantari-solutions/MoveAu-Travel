@@ -6,6 +6,7 @@ import { Icon, PlaceIcon } from '../components';
 import { recordProblem } from '../diagnostics';
 import { age, dayTime, duration } from '../format';
 import { FoodItem } from '../TripView';
+import { rememberTrip } from '../recentTrips';
 import { alongRoute, driveCostText, thinPath } from '../ways';
 import { retryLocation, startLocation, useLocation } from '../location';
 import {
@@ -335,6 +336,8 @@ export function Directions({
         const answer = await api.directions({ from: begin, to: end.location, ...(via.length ? { via: via.map((stop) => stop.location) } : {}), mode: travel, alternatives: true, preference: travel === 'drive' ? preference : 'fastest' });
         setRoutes(answer.data.routes);
         setSelected(0);
+        // Remembered on this device only, for the History tab.
+        rememberTrip({ from: { name: from?.name ?? 'My location', location: from ? from.location : null }, to: { name: end.name, location: end.location }, at: Date.now(), kind: travel === 'drive' ? 'drive' : 'transit' });
       } catch (error) {
         setRoutes(null);
         const status = error instanceof ApiRequestError ? error.status : -1;

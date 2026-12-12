@@ -14,6 +14,7 @@ import { adminRoutes } from './routes/admin';
 import { assistantRoutes } from './routes/assistant';
 import { voiceRoutes } from './routes/voice';
 import { SpokenVoice } from './spoken-voice';
+import { MAX_HEARING_BYTES, SpokenHearing } from './spoken-hearing';
 import { GooglePlaces } from './google-places';
 import { costRoutes } from './routes/costs';
 import { fuelRoutes } from './routes/fuel';
@@ -66,6 +67,7 @@ export interface ServerOptions {
   accessibleParking?: AccessibleParking | null;
   /** The natural voice. Defaults to one built from the configuration (null without a key); tests pass their own. */
   spokenVoice?: SpokenVoice | null;
+  spokenHearing?: SpokenHearing | null;
   /** Google Places restaurant search; undefined builds one from the configuration, null leaves it out (tests). */
   googlePlaces?: GooglePlaces | null;
 }
@@ -92,6 +94,8 @@ export async function buildServer(options: ServerOptions): Promise<FastifyInstan
     ajv: { customOptions: { removeAdditional: false, coerceTypes: 'array', useDefaults: true, allErrors: false } },
   });
 
+  // Recordings for cloud hearing arrive as raw audio bodies; the route caps them at MAX_HEARING_BYTES.
+  app.addContentTypeParser(/^(?:audio\/.+|video\/webm|application\/octet-stream)$/i, { parseAs: 'buffer', bodyLimit: MAX_HEARING_BYTES }, (_request, body, done) => done(null, body));
   await app.register(cors, { origin: corsOrigins(options.config), methods: ['GET', 'POST'], maxAge: 600 });
   // Ask MoveAU reads other endpoints through inject(); those internal calls carry a per-process token and skip the per-IP limit.
   const internalToken = randomUUID();
@@ -177,7 +181,10 @@ export async function buildServer(options: ServerOptions): Promise<FastifyInstan
           return { status: response.statusCode, body: response.json() };
         },
       });
-      voiceRoutes(api, context, { voice: options.spokenVoice === undefined ? createSpokenVoice(options.config, upstreamFetch, (event) => app.log.info(event)) : options.spokenVoice });
+      voiceRoutes(api, context, {
+        voice: options.spokenVoice === undefined ? createSpokenVoice(options.config, upstreamFetch, (event) => app.log.info(event)) : options.spokenVoice,
+        hearing: options.spokenHearing === undefined ? createSpokenHearing(options.config, upstreamFetch, (event) => app.log.info(event)) : options.spokenHearing,
+      });
       await api.register(async (admin) => adminRoutes(admin, context));
     },
     { prefix: '/api/v1' },
@@ -206,5 +213,16 @@ export function createGooglePlaces(config: AppConfig, fetchImpl: typeof fetch, l
 export function createSpokenVoice(config: AppConfig, fetchImpl: typeof fetch, log: (event: Record<string, unknown>) => void): SpokenVoice | null {
   const apiKey = config.SPOKEN_VOICE_PROVIDER === 'google' ? config.GOOGLE_TTS_API_KEY : config.ELEVENLABS_API_KEY;
   if (!apiKey) return null;
-  return new SpokenVoice({ provider: config.SPOKEN_VOICE_PROVIDER, apiKey, voice: config.SPOKEN_VOICE_NAME, monthlyCharacters: config.SPOKEN_VOICE_MONTHLY_CHARACTERS, fetch: fetchImpl, log });
+  return new SpokenVoice({ provider: config.SPOKEN_VOICE_PROVIDER, apiKey, voice: config.SPOKEN_VOICE_NAME, model: config.SPOKEN_VOICE_MODEL, monthlyCharacters: config.SPOKEN_VOICE_MONTHLY_CHARACTERS, fetch: fetchImpl, log });
+}
+
+/** The key for cloud hearing: ElevenLabs', or Google's Speech-to-Text key, which can be the Text-to-Speech key with both APIs enabled on it. */
+export function hearingKey(config: AppConfig): string | null {
+  return (config.SPOKEN_HEARING_PROVIDER === 'google' ? config.GOOGLE_SPEECH_API_KEY || config.GOOGLE_TTS_API_KEY : config.ELEVENLABS_API_KEY) || null;
+}
+
+export function createSpokenHearing(config: AppConfig, fetchImpl: typeof fetch, log: (event: Record<string, unknown>) => void): SpokenHearing | null {
+  const apiKey = hearingKey(config);
+  if (!apiKey) return null;
+  return new SpokenHearing({ provider: config.SPOKEN_HEARING_PROVIDER, apiKey, model: config.SPOKEN_HEARING_MODEL, monthlySeconds: config.SPOKEN_HEARING_MONTHLY_SECONDS, fetch: fetchImpl, log });
 }

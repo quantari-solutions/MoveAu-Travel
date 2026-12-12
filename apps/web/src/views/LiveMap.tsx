@@ -905,9 +905,9 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
           <div className="card" role="status">
             <p className="section-label">Map</p>
             <h2 style={{ fontSize: 19, margin: '4px 0 8px' }}>This device cannot draw the map</h2>
-            <p className="muted">The map needs WebGL2, which is switched off or not supported here. Nearby parking, fuel and trips still work.</p>
-            <a className="btn-outline" href="#nearby" style={{ display: 'inline-block', marginTop: 12 }}>
-              Go to Nearby
+            <p className="muted">The map needs WebGL2, which is switched off or not supported here. Public transport trips and your history still work.</p>
+            <a className="btn-outline" href="#trips" style={{ display: 'inline-block', marginTop: 12 }}>
+              Go to Public Transport
             </a>
           </div>
         </div>
@@ -1112,7 +1112,7 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
               onClose={() => setSelected(null)}
               onNearby={() => {
                 setSelected(null);
-                location.hash = 'nearby';
+                location.hash = 'history';
               }}
             />
           )}

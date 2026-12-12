@@ -22,6 +22,8 @@ export interface SpokenVoiceOptions {
   voice?: string;
   /** Characters allowed per calendar month (UTC); 0 stops it. */
   monthlyCharacters: number;
+  /** ElevenLabs model: eleven_v3 (default, the most natural), eleven_multilingual_v2, eleven_turbo_v2_5, eleven_flash_v2_5. Google ignores it. */
+  model?: string;
   fetch: typeof fetch;
   now?: () => number;
   log?: (event: Record<string, unknown>) => void;
@@ -38,6 +40,15 @@ export const MAX_SPOKEN_CHARACTERS = 600;
 
 /** Australian English voices that sound natural: Google's Chirp 3 HD "Aoede"; ElevenLabs' premade "Rachel" (any voice id can be set). */
 export const DEFAULT_VOICE: Record<SpokenVoiceProvider, string> = { google: 'en-AU-Chirp3-HD-Aoede', elevenlabs: '21m00Tcm4TlvDq8ikWAM' };
+/** ElevenLabs' most natural, expressive model, and the one the server falls back to when an account cannot use it. */
+export const DEFAULT_ELEVENLABS_MODEL = 'eleven_v3';
+const FALLBACK_ELEVENLABS_MODEL = 'eleven_multilingual_v2';
+
+/** Voice settings that suit each ElevenLabs model: v3 takes stability only as Creative (0), Natural (0.5) or Robust (1). */
+export function elevenLabsSettings(model: string): Record<string, number | boolean> {
+  if (/^eleven_v3/.test(model)) return { stability: 0.5, similarity_boost: 0.8, use_speaker_boost: true };
+  return { stability: 0.45, similarity_boost: 0.8, style: 0.2, use_speaker_boost: true };
+}
 
 const CACHE_ENTRIES = 300;
 const CACHE_BYTES = 24 * 1024 * 1024;
@@ -60,11 +71,19 @@ export function trimForSpeech(text: string, max = MAX_SPOKEN_CHARACTERS): string
 
 export class SpokenVoice {
   private readonly cache = new Map<string, { audio: Buffer; contentType: string }>();
+  private elevenLabsModel: string;
   private cacheBytes = 0;
   private month = '';
   private charactersThisMonth = 0;
 
-  constructor(private readonly options: SpokenVoiceOptions) {}
+  constructor(private readonly options: SpokenVoiceOptions) {
+    this.elevenLabsModel = options.model?.trim() || DEFAULT_ELEVENLABS_MODEL;
+  }
+
+  /** The ElevenLabs model in use (after any fallback); Google has one voice model per voice name. */
+  get model(): string | null {
+    return this.options.provider === 'elevenlabs' ? this.elevenLabsModel : null;
+  }
 
   get provider(): SpokenVoiceProvider {
     return this.options.provider;
@@ -146,12 +165,19 @@ export class SpokenVoice {
   }
 
   private async elevenLabs(text: string): Promise<{ audio: Buffer; contentType: string }> {
+    const model = this.elevenLabsModel;
     const response = await this.options.fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(this.voice)}?output_format=mp3_44100_64`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'xi-api-key': this.options.apiKey, Accept: 'audio/mpeg' },
-      body: JSON.stringify({ text, model_id: 'eleven_multilingual_v2', voice_settings: { stability: 0.45, similarity_boost: 0.8, style: 0.2, use_speaker_boost: true } }),
+      body: JSON.stringify({ text, model_id: model, voice_settings: elevenLabsSettings(model) }),
       signal: AbortSignal.timeout(15_000),
     });
+    // An account that cannot use the model asked for gets the proven one, for this and every later sentence.
+    if ((response.status === 400 || response.status === 404 || response.status === 422) && model !== FALLBACK_ELEVENLABS_MODEL) {
+      this.options.log?.({ event: 'spoken-voice-model-fallback', from: model, to: FALLBACK_ELEVENLABS_MODEL, status: response.status });
+      this.elevenLabsModel = FALLBACK_ELEVENLABS_MODEL;
+      return this.elevenLabs(text);
+    }
     if (!response.ok) throw new SpokenVoiceError(response.status === 429 ? 503 : 502, `ElevenLabsHttp${response.status}`, 'The natural voice did not answer.');
     const audio = Buffer.from(await response.arrayBuffer());
     if (!audio.length) throw new SpokenVoiceError(502, 'ElevenLabsNoAudio', 'The natural voice sent no audio.');

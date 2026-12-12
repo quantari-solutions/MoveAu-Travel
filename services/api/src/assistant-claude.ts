@@ -29,6 +29,7 @@ export const UnderstandingSchema = z.object({
   place: z.string().nullable(),
   origin: z.string().nullable(),
   via: z.object({ place: z.string(), minutes: z.number().int() }).nullable(),
+  stops: z.array(z.string()),
   timeKind: z.enum(['depart', 'arrive']).nullable(),
   food: z
     .object({
@@ -62,6 +63,7 @@ place: the station, suburb or city the request is about; for plan_trip, the dest
 
 origin: for plan_trip, where the trip starts, written the same way as place. Null when not said ("from here" or "from home" is null).
 via: for plan_trip, a place to stop at on the way, written the same way as place, with minutes the break there (0 for "via" with no break): "a 10 minute break at Seven Hills" is {"place": "Seven Hills", "minutes": 10}. Null when no stop is named.
+stops: for plan_trip, the places to go on to after the destination, in order, when the request names more than one destination: "to Chatkazz in Harris Park, then from there to Parramatta, and after that Penrith" has place "Chatkazz in Harris Park" and stops ["Parramatta", "Penrith"]. A restaurant, shop or business is written with its name and suburb as said ("Koala Living Castle Hill"); MoveAU looks it up. An empty list otherwise.
 timeKind: for plan_trip with a time, "arrive" for arriving by then and "depart" for leaving then. "When do I need to leave to reach X at 10" is arrive. Null without a time.
 food: eating preferences said in the request, or null. diets lists only requirements they state (vegetarian, vegan, halal, kosher, gluten_free). likes and avoid list cuisines: ${CUISINES.join(', ')}. maxPriceLevel is 1 to 4 when they mention a budget (cheap eats is 2), otherwise null. Never guess preferences that were not said.
 
@@ -109,5 +111,6 @@ export function cleanQuery(parsed: z.infer<typeof UnderstandingSchema>): Assista
     : null;
   const trip = parsed.intent === 'plan_trip';
   const via = trip && parsed.via && parsed.via.place.trim() && parsed.via.minutes >= 0 && parsed.via.minutes <= 600 ? { place: parsed.via.place.trim(), minutes: parsed.via.minutes } : null;
-  return { ...parsed, place: parsed.place?.trim() || null, origin: trip ? parsed.origin?.trim() || null : null, via, timeKind: trip && time ? parsed.timeKind : null, food, litres, time };
+  const stops = trip ? parsed.stops.map((stop) => stop.trim()).filter((stop) => stop.length >= 2 && stop.length <= 80).slice(0, 6) : [];
+  return { ...parsed, place: parsed.place?.trim() || null, origin: trip ? parsed.origin?.trim() || null : null, via, stops, timeKind: trip && time ? parsed.timeKind : null, food, litres, time };
 }

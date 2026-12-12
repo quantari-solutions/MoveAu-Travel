@@ -4088,6 +4088,11 @@ button.row:active {
   font-variant-numeric: tabular-nums;
   font-weight: 500;
 }
+.update-strip.welcome .morning-line {
+  display: block;
+  font-size: 0.86em;
+  margin-top: 2px;
+}
 .update-strip.welcome .clock {
   font-variant-numeric: tabular-nums;
   font-weight: 500;
@@ -4356,4 +4361,64 @@ button.row:active {
   margin: 8px 0 0;
   color: #fbbf24;
   font-weight: 600;
+}
+
+/* History: every trip, latest first, with a forget button per row. */
+.history-row {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+}
+.history-row .history-cell {
+  flex: 1;
+  min-width: 0;
+}
+.history-forget {
+  flex: none;
+  align-self: center;
+}
+.history-clear {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  justify-content: center;
+  padding: 8px 0 24px;
+}
+
+/* A trip with stops: the next leg waits above the board. */
+.next-leg {
+  margin: 0 0 12px;
+}
+
+/* Profile: set up by voice. */
+.profile-voice {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+.profile-mic {
+  width: 48px;
+  height: 48px;
+}
+.profile-mic svg {
+  width: 24px;
+  height: 24px;
+}
+.profile-mic:disabled {
+  opacity: 0.5;
+}
+.profile-voice-text {
+  flex: 1;
+  min-width: 0;
+}
+.profile-voice-text p {
+  margin: 0 0 6px;
+}
+.profile-voice-live {
+  color: var(--accent-text);
+  font-weight: 600;
+}
+.profile-voice-reply {
+  font-weight: 500;
 }

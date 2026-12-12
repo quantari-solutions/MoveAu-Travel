@@ -268,7 +268,9 @@ describe('answers come only from MoveAU data', () => {
       recommended: 'public_transport', fastest: 'public_transport', cheapest: 'public_transport', recommendation: '', disruptions: [], fuel: null, food: null, parking: { closest: null, cheapest: null, options: [], note: null }, notices: [], synthetic: false,
     });
     const bodies: Array<{ from: { name: string }; to: { name: string }; at?: string; timeKind?: string }> = [];
-    const call: ApiCaller = async (_method, _path, body) => {
+    const call: ApiCaller = async (_method, path, body) => {
+      // Known stations are not searched for; anything else would be.
+      if (path.startsWith('/places/search')) return { status: 200, body: { data: [], meta: { notices: [] } } };
       const asked = body as (typeof bodies)[number];
       bodies.push(asked);
       // Seven Hills to Parramatta: the planner's last train arriving by 10:00 leaves at 9:35. Schofields to Seven Hills, arriving by 9:25: leaves 9:02.
@@ -301,6 +303,43 @@ describe('answers come only from MoveAU data', () => {
     await run('fastest way to Martin Place', call, { near: { lng: 151.0, lat: -33.73 }, opalCard: 'adult' });
     expect(bodies[0]).toMatchObject({ opalCard: 'concession' });
     expect(bodies[1]).not.toHaveProperty('opalCard');
+  });
+
+  it('finds a restaurant or any suburb through the place search, and plans a trip with stops leg by leg', async () => {
+    const minute = 60_000;
+    const journey = (departAt: number, arriveAt: number) => ({ departAt, arriveAt, totalMinutes: Math.round((arriveAt - departAt) / minute), legs: [], cost: { totalCents: 400, knownSubtotalCents: 400, unknownRequired: [], items: [] } });
+    const briefing = (from: string, to: string, departAt: number) => ({
+      from: { name: from }, to: { name: to }, at: new Date(departAt).toISOString(), timeKind: 'depart', straightKm: 10,
+      modes: [{ kind: 'public_transport', title: 'Train', available: true, reason: null, journey: journey(departAt + 5 * minute, departAt + 35 * minute), lines: ['T1'], disruptions: [], basis: 'live', synthetic: false }],
+      recommended: 'public_transport', fastest: 'public_transport', cheapest: 'public_transport', recommendation: '', disruptions: [], fuel: null, food: null, parking: { closest: null, cheapest: null, options: [], note: null }, notices: [], synthetic: false,
+    });
+    const asked: string[] = [];
+    const bodies: Array<{ from: { name: string }; to: { name: string }; at?: string; timeKind?: string }> = [];
+    const call: ApiCaller = async (_method, path, body) => {
+      asked.push(path);
+      if (path.startsWith('/places/search')) {
+        const q = decodeURIComponent(path.split('q=')[1]!.split('&')[0]!);
+        const data = /chatkazz/i.test(q) ? [{ name: 'Chatkazz Harris Park', address: '14 Station St E, Harris Park NSW', location: { lng: 151.009, lat: -33.823 }, kind: 'indian_restaurant', source: 'google' }] : /bondi/i.test(q) ? [{ name: 'Bondi Beach', address: 'NSW 2026', location: { lng: 151.2744, lat: -33.8915 }, kind: 'suburb' }] : [];
+        return { status: 200, body: { data, meta: { notices: ['Powered by Google.'] } } };
+      }
+      const trip = body as (typeof bodies)[number];
+      bodies.push(trip);
+      return { status: 200, body: { data: briefing(trip.from.name, trip.to.name, trip.at ? Date.parse(trip.at) : NOW), meta: { notices: [] } } };
+    };
+    const answer = await run('I want to go to Chatkazz in Harris Park, then from there to Bondi', call, { near: { lng: 151.0, lat: -33.73 } });
+    expect(answer.status).toBe('ANSWERED');
+    expect(asked.filter((path) => path.startsWith('/places/search'))).toHaveLength(2);
+    expect(bodies.map((body) => `${body.from.name}>${body.to.name}`)).toEqual(['Your location>Chatkazz Harris Park', 'Chatkazz Harris Park>Bondi Beach']);
+    // The second leg leaves when the first arrives.
+    expect(bodies[1]!.at).toBe(new Date(NOW + 35 * minute).toISOString());
+    expect(answer.understood.place).toMatchObject({ name: 'Chatkazz Harris Park' });
+    expect(answer.understood.stops).toEqual([{ name: 'Bondi Beach', location: { lng: 151.2744, lat: -33.8915 } }]);
+    expect(answer.trips).toHaveLength(2);
+    expect(answer.trip).toBe(answer.trips![0]);
+    expect(answer.options.map((option) => option.id)).toEqual(['leg-1', 'leg-2']);
+    expect(answer.speech).toContain("I've planned 2 legs.");
+    expect(answer.speech).toContain('Then Bondi Beach by public transport');
+    expect(answer.answer).toContain('$8.00');
   });
 
   it('answers an unknown place honestly', async () => {

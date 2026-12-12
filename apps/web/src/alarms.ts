@@ -9,6 +9,7 @@
  */
 import { api, type TripBriefing } from './api';
 import { isNative } from './native';
+import { rememberMorning } from './morning';
 import { morningPlan, nextArrival, planWords, type MorningPlan } from './routine';
 import { opalCardToSend, type Routine, type Settings } from './settings';
 
@@ -80,11 +81,14 @@ export async function scheduleAlerts(plan: MorningPlan | null, now = Date.now())
 /** Plans the next morning and sets the phone's alerts for it; the plan comes back for the screen. */
 export async function refreshMorning(settings: Settings, now = Date.now()): Promise<MorningPlan | null> {
   const routine = settings.routine;
-  if (!routine || !routine.alerts) {
+  if (!routine || !routine.home || !routine.work) {
+    rememberMorning(null);
     await scheduleAlerts(null, now);
     return null;
   }
+  // The plan is remembered either way, so MoveAU can speak it and answer "when do I leave"; the phone's alerts only when asked.
   const planned = await planNextMorning(routine, settings, now);
-  await scheduleAlerts(planned?.plan ?? null, now);
+  rememberMorning(planned?.plan ?? null);
+  await scheduleAlerts(routine.alerts ? (planned?.plan ?? null) : null, now);
   return planned?.plan ?? null;
 }

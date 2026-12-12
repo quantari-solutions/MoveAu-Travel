@@ -39,10 +39,42 @@ export function useMapFocus(): [MapFocus | null, () => void] {
 let pendingTrip: TripBriefing | null = null;
 const tripListeners = new Set<() => void>();
 
+/** The legs still to show after the one on the board, for a trip with stops. */
+let laterLegs: TripBriefing[] = [];
+const legListeners = new Set<() => void>();
+
 export function openTrip(briefing: TripBriefing): void {
   pendingTrip = briefing;
   tripListeners.forEach((listener) => listener());
   location.hash = 'trips';
+}
+
+/** A trip with stops: the first leg goes on the board and the rest wait behind "Next leg". */
+export function openTrips(briefings: TripBriefing[]): void {
+  const [first, ...rest] = briefings;
+  if (!first) return;
+  laterLegs = rest;
+  legListeners.forEach((listener) => listener());
+  openTrip(first);
+}
+
+/** The legs waiting after the one on the board, and a way to put the next one on it. */
+export function useLaterLegs(): [TripBriefing[], () => void] {
+  const legs = useSyncExternalStore(
+    (listener) => {
+      legListeners.add(listener);
+      return () => legListeners.delete(listener);
+    },
+    () => laterLegs,
+  );
+  const next = useCallback(() => {
+    const [first, ...rest] = laterLegs;
+    if (!first) return;
+    laterLegs = rest;
+    legListeners.forEach((listener) => listener());
+    openTrip(first);
+  }, []);
+  return [legs, next];
 }
 
 export function useTripFocus(): [TripBriefing | null, () => void] {
@@ -81,6 +113,35 @@ export function useTripRequest(): [Place | null, () => void] {
   const clear = useCallback(() => {
     pendingTripTo = null;
     tripToListeners.forEach((listener) => listener());
+  }, []);
+  return [wanted, clear];
+}
+
+/** A trip from the History tab (both ends known, or "my location" by name) for the Trips tab to plan again. */
+export interface JourneyRequest {
+  from: { name: string; location: LngLat | null; stopId?: string | null };
+  to: { name: string; location: LngLat | null; stopId?: string | null };
+}
+let pendingJourney: JourneyRequest | null = null;
+const journeyListeners = new Set<() => void>();
+
+export function requestJourney(journey: JourneyRequest): void {
+  pendingJourney = journey;
+  journeyListeners.forEach((listener) => listener());
+  location.hash = 'trips';
+}
+
+export function useJourneyRequest(): [JourneyRequest | null, () => void] {
+  const wanted = useSyncExternalStore(
+    (listener) => {
+      journeyListeners.add(listener);
+      return () => journeyListeners.delete(listener);
+    },
+    () => pendingJourney,
+  );
+  const clear = useCallback(() => {
+    pendingJourney = null;
+    journeyListeners.forEach((listener) => listener());
   }, []);
   return [wanted, clear];
 }

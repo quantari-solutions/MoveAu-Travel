@@ -12,6 +12,7 @@ import { CAR_COLOURS } from '../carBody';
 import { useApi } from '../settings';
 import { NavigationCard, ReportCard, UpdatesCard } from './Support';
 import { RoutineCard } from './RoutineCard';
+import { ProfileVoiceCard } from './ProfileVoice';
 
 const STATUS_TONE: Record<string, string> = { CONNECTED: 'good', LIVE: 'good', DEMO: '', CONFIGURED: '', ERROR: 'bad', MISSING_CREDENTIALS: 'bad', DISABLED: 'neutral', NOT_IMPLEMENTED: 'neutral', BUILT_NOT_ENABLED: 'neutral', PLANNED: 'neutral', NONE: 'neutral' };
 const statusTag = (status: string) => <span className={`tag ${STATUS_TONE[status] ?? 'neutral'}`}>{status.replaceAll('_', ' ').toLowerCase()}</span>;
@@ -513,7 +514,7 @@ function YouCard({ settings, update }: { settings: Settings; update: (patch: Par
         <NumberField label="Tank size (litres)" value={settings.litres} min={5} max={200} step={1} fallback={50} onChange={(litres) => update({ litres })} />
         <NumberField label="Consumption (L/100 km)" value={settings.consumption} min={2} max={40} step={0.1} fallback={8} onChange={(consumption) => update({ consumption })} />
       </div>
-      <p className="faint" style={{ marginTop: 10 }}>Nearby and the Drive tab use this: the cheapest fuel for your car, what a full tank costs, and the fuel a route burns. It stays on this phone.</p>
+      <p className="faint" style={{ marginTop: 10 }}>The Drive tab uses this: the cheapest fuel for your car, what a full tank costs, and the fuel a route burns. It stays on this phone.</p>
       <label className="switch-row" style={{ marginTop: 14 }}>
         <span>
           <strong>Accessible parking first</strong>
@@ -562,6 +563,7 @@ export function Profile({ settings, update }: { settings: Settings; update: (pat
       </ScreenTitle>
       {tab === 'preferences' ? (
         <>
+          <ProfileVoiceCard settings={draft} update={patch} />
           <YouCard settings={draft} update={patch} />
           <RoutineCard settings={draft} update={patch} />
           <FoodCard settings={draft} update={patch} />

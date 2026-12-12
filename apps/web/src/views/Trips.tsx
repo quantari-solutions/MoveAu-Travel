@@ -4,7 +4,7 @@ import { JourneyRide, type RideRequest } from './JourneyRide';
 import { farWords, instantPlaces, placeKind, placesCredit, rankPlaces, SEARCH_DEBOUNCE_MS, searchPlaces } from '../places';
 import { Card, DemoTag, ErrorNote, Icon, Loading, Notices, PlaceIcon, ScreenTitle } from '../components';
 import { clock, duration, journeyLabel, money, priceText } from '../format';
-import { useTripFocus, useTripRequest } from '../mapFocus';
+import { useJourneyRequest, useLaterLegs, useTripFocus, useTripRequest } from '../mapFocus';
 import { currentPosition, getLocation, LocationError, startLocation, useLocation } from '../location';
 import { tap } from '../native';
 import { onRefresh, trackRefresh } from '../refresh';
@@ -408,6 +408,8 @@ function PlanTrip({ settings, theme }: { settings: Settings; theme: 'dark' | 'li
   const [note, setNote] = useState<string | null>(null);
   const [focus, clearFocus] = useTripFocus();
   const [wanted, clearWanted] = useTripRequest();
+  const [journey, clearJourney] = useJourneyRequest();
+  const [laterLegs, nextLeg] = useLaterLegs();
   const [recent, setRecent] = useState<RecentTrip[]>(() => readRecentTrips());
   const latest = useRef(0);
   // The ends of the trip on the board, kept for Refresh once the fields have gone blank.
@@ -420,7 +422,7 @@ function PlanTrip({ settings, theme }: { settings: Settings; theme: 'dark' | 'li
       setError(null);
       const food = foodToSend(settings);
       // Remembered on this device only, so the trip is one tap away next time.
-      setRecent(rememberTrip({ from: { name: start.name, location: start.name === HERE ? null : start.location, stopId: start.stopId ?? null }, to: { name: end.name, location: end.name === HERE ? null : end.location, stopId: end.stopId ?? null }, at: Date.now() }));
+      setRecent(rememberTrip({ from: { name: start.name, location: start.name === HERE ? null : start.location, stopId: start.stopId ?? null }, to: { name: end.name, location: end.name === HERE ? null : end.location, stopId: end.stopId ?? null }, at: Date.now(), kind: 'transit' }));
       try {
         const end_ = (spot: Spot) => ({ name: spot.name, location: spot.location, ...(spot.stopId ? { stopId: spot.stopId } : {}) });
         const response = await api.planTrip({
@@ -493,6 +495,13 @@ function PlanTrip({ settings, theme }: { settings: Settings; theme: 'dark' | 'li
     setTo(end);
     void plan(start, end);
   };
+
+  // A trip from the History tab is planned as it was, "my location" found afresh.
+  useEffect(() => {
+    if (!journey) return;
+    clearJourney();
+    pickRecent({ from: journey.from, to: journey.to, at: Date.now() });
+  }, [journey]);
 
   const pickHere = (which: 'from' | 'to') => async () => {
     const set = which === 'from' ? setFrom : setTo;
@@ -587,6 +596,12 @@ function PlanTrip({ settings, theme }: { settings: Settings; theme: 'dark' | 'li
       ) : null}
       {error ? <p className="notice error" role="alert">{error}</p> : null}
       {loading && !briefing ? <Loading what="trains, Metro, buses, light rail and ferries" /> : null}
+      {briefing && laterLegs.length ? (
+        <button type="button" className="btn-primary block next-leg" onClick={() => { tap(); nextLeg(); }}>
+          Next leg: {laterLegs[0]!.from.name} → {laterLegs[0]!.to.name}
+          <span className="faint"> · {laterLegs.length} more {laterLegs.length === 1 ? 'leg' : 'legs'}</span>
+        </button>
+      ) : null}
       {briefing ? (
         <Board
           briefing={briefing}
@@ -633,7 +648,7 @@ function Commute() {
   );
 }
 
-/** Fuel savings is not public transport: the calculator lives on Nearby, under the fuel prices. */
+/** Fuel savings is not public transport: the calculator is kept for the Drive tab's fuel sheet. */
 const SECTIONS = [
   ['plan', 'Plan a trip'],
   ['commute', 'Commute costs'],

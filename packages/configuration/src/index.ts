@@ -152,6 +152,25 @@ export const envSchema = z.object({
   SPOKEN_VOICE_NAME: z.string().trim().default(''),
   /** Characters read by the paid voice per calendar month (UTC); 0 stops it. */
   SPOKEN_VOICE_MONTHLY_CHARACTERS: nonNegativeInt(300_000),
+  /** ElevenLabs model for the voice. eleven_v3 is its most natural and expressive; the server falls back to eleven_multilingual_v2 when the account cannot use it. */
+  SPOKEN_VOICE_MODEL: z.string().trim().default('eleven_v3'),
+
+  /**
+   * Cloud hearing: what the traveller says to the microphone is transcribed
+   * by ElevenLabs Scribe or Google Cloud Speech-to-Text, which understand
+   * Australian accents and place names far better than the phones' own
+   * recognisers. Off by default; it also needs ENABLE_PAID_APIS, a budget and
+   * the provider's key. Without it the phone's own recogniser listens. Only the
+   * recording goes to the service, never a location or an account.
+   */
+  ENABLE_SPOKEN_HEARING: bool(false),
+  SPOKEN_HEARING_PROVIDER: z.enum(['elevenlabs', 'google']).default('elevenlabs'),
+  /** ElevenLabs: scribe_v2 (falls back to scribe_v1 when the account cannot use it). Google: latest_short or default. */
+  SPOKEN_HEARING_MODEL: z.string().trim().default(''),
+  /** Google Cloud Speech-to-Text key; when empty, GOOGLE_TTS_API_KEY is used (one key with both APIs enabled). */
+  GOOGLE_SPEECH_API_KEY: optionalSecret,
+  /** Seconds of audio transcribed per calendar month (UTC); 0 stops it. 36,000 is ten hours. */
+  SPOKEN_HEARING_MONTHLY_SECONDS: nonNegativeInt(36_000),
 
   /**
    * Routes and turn-by-turn directions for driving, walking and cycling, from a

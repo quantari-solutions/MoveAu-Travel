@@ -71,11 +71,11 @@ export const AI_ASSISTANT_DESCRIPTOR: ProviderDescriptor = {
 };
 
 export const SPOKEN_VOICE_DESCRIPTOR: ProviderDescriptor = {
-  id: 'spoken-voice', name: 'Natural voice (Google Cloud Text-to-Speech or ElevenLabs)', kind: 'commercial', jurisdictions: [...JURISDICTIONS], capabilities: ['ai.language'],
-  credentialEnvVars: ['GOOGLE_TTS_API_KEY', 'ELEVENLABS_API_KEY'], enableFlag: 'ENABLE_SPOKEN_VOICE', paid: true,
+  id: 'spoken-voice', name: 'Natural voice and cloud hearing (Google Cloud Text-to-Speech and Speech-to-Text, or ElevenLabs)', kind: 'commercial', jurisdictions: [...JURISDICTIONS], capabilities: ['ai.language'],
+  credentialEnvVars: ['GOOGLE_TTS_API_KEY', 'GOOGLE_SPEECH_API_KEY', 'ELEVENLABS_API_KEY'], enableFlag: 'ENABLE_SPOKEN_VOICE', paid: true,
   docsUrl: 'https://cloud.google.com/text-to-speech/docs', pricingUrl: 'https://cloud.google.com/text-to-speech/pricing',
   licence: null, attribution: null, refreshSeconds: null, quota: null, verification: 'UNVERIFIED',
-  notes: 'Reads answers aloud in a human-sounding neural voice. Only the words of the answer are sent. Off by default; the phone\'s own voice reads instead.',
+  notes: 'Reads answers aloud in a human-sounding neural voice, and (ENABLE_SPOKEN_HEARING) transcribes what is said to the microphone. Only the words of the answer, or the recording, are sent. Off by default; the phone\'s own voice and recogniser work instead.',
 };
 
 export const GOOGLE_PLACES_DESCRIPTOR: ProviderDescriptor = {
@@ -103,6 +103,16 @@ export function spokenVoiceStatus(config: AppConfig): { status: ProviderStatus; 
   if (config.MONTHLY_API_BUDGET_AUD <= 0) return { status: 'DISABLED', reason: 'MONTHLY_API_BUDGET_AUD is 0. A budget must be approved first.' };
   if (config.SPOKEN_VOICE_MONTHLY_CHARACTERS === 0) return { status: 'DISABLED', reason: 'SPOKEN_VOICE_MONTHLY_CHARACTERS is 0.' };
   return { status: 'CONNECTED', reason: `${config.SPOKEN_VOICE_PROVIDER === 'google' ? 'Google Cloud Text-to-Speech' : 'ElevenLabs'} is configured. Connection is confirmed on the first successful request.` };
+}
+
+export function spokenHearingStatus(config: AppConfig): { status: ProviderStatus; reason: string } {
+  if (!config.ENABLE_SPOKEN_HEARING) return { status: 'DISABLED', reason: 'ENABLE_SPOKEN_HEARING is false. The phone\'s own recogniser listens.' };
+  const key = config.SPOKEN_HEARING_PROVIDER === 'google' ? config.GOOGLE_SPEECH_API_KEY || config.GOOGLE_TTS_API_KEY : config.ELEVENLABS_API_KEY;
+  if (!key) return { status: 'MISSING_CREDENTIALS', reason: `ENABLE_SPOKEN_HEARING is on but ${config.SPOKEN_HEARING_PROVIDER === 'google' ? 'GOOGLE_SPEECH_API_KEY (or GOOGLE_TTS_API_KEY)' : 'ELEVENLABS_API_KEY'} is missing.` };
+  if (!config.ENABLE_PAID_APIS) return { status: 'DISABLED', reason: 'ENABLE_PAID_APIS is false.' };
+  if (config.MONTHLY_API_BUDGET_AUD <= 0) return { status: 'DISABLED', reason: 'MONTHLY_API_BUDGET_AUD is 0. A budget must be approved first.' };
+  if (config.SPOKEN_HEARING_MONTHLY_SECONDS === 0) return { status: 'DISABLED', reason: 'SPOKEN_HEARING_MONTHLY_SECONDS is 0.' };
+  return { status: 'CONNECTED', reason: `${config.SPOKEN_HEARING_PROVIDER === 'google' ? 'Google Cloud Speech-to-Text' : 'ElevenLabs Scribe'} is configured. Connection is confirmed on the first successful request.` };
 }
 
 export function aiAssistantStatus(config: AppConfig): { status: ProviderStatus; reason: string } {

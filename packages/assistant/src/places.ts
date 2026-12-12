@@ -155,6 +155,14 @@ export function placePhrase(text: string): string | null {
   return phrase.replace(/\b[a-z]/g, (letter) => letter.toUpperCase());
 }
 
+/** A known place whose name or alias is exactly these words (a trailing "station" or "metro" allowed): never a place merely mentioned inside a longer name. */
+export function resolvePlaceExactly(name: string | null | undefined): Place | null {
+  if (!name || !name.trim()) return null;
+  const words = normalise(name).trim().replace(/^(?:the )?/, '');
+  const bare = words.replace(/ (?:station|metro)$/, '');
+  return PLACES.find((place) => namesOf(place).some((known) => known === words || known === bare)) ?? null;
+}
+
 /** Resolves a place name given by the language model or typed by the user. */
 export function resolvePlace(name: string | null | undefined): Place | null {
   if (!name || !name.trim()) return null;

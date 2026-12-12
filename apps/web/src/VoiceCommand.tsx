@@ -5,11 +5,12 @@ import { localCommand, sendCommand } from './commands';
 import { Icon } from './components';
 import { recordProblem } from './diagnostics';
 import { useLocation } from './location';
-import { requestDirections } from './mapFocus';
+import { openTrips, requestDirections } from './mapFocus';
 import { tap } from './native';
 import { farWords, searchPlaces } from './places';
 import { foodToSend, opalCardToSend, type Settings } from './settings';
 import type { Travel } from './ways';
+import { morningPlan, routineAnswer } from './morning';
 import { useSpeech, useVoiceInput } from './voice';
 
 /**
@@ -84,7 +85,22 @@ export function VoiceCommand({ settings, update, navigating }: { settings: Setti
           const favourite = current.favouriteCuisine && merged.avoid.includes(current.favouriteCuisine) ? null : current.favouriteCuisine;
           update({ food: { ...merged, likes: merged.likes.filter((cuisine) => cuisine !== favourite) }, favouriteCuisine: favourite });
         }
-        if (data.understood.intent === 'plan_trip' && data.understood.place && data.understood.placeSource === 'named') {
+        // A planned trip goes on the Public Transport board, every leg of it; a drive is directions on the map.
+        if (data.understood.intent === 'plan_trip' && data.trip && data.status === 'ANSWERED') {
+          const driving = /\b(drive|driving|by car|in the car|take the car)\b/i.test(heard) && !data.trips;
+          const place = data.understood.place;
+          if (driving && place) {
+            say(`${data.speech} Starting directions to ${place.name}.`, heard);
+            const target = { name: place.name, address: '', location: place.location, kind: 'place' };
+            requestDirections(target);
+            sendCommand({ type: 'navigate', to: target });
+            return;
+          }
+          say(data.speech, heard);
+          openTrips(data.trips ?? [data.trip]);
+          return;
+        }
+        if (data.understood.intent === 'plan_trip' && data.understood.place && data.understood.placeSource === 'named' && data.status !== 'ANSWERED') {
           const place = data.understood.place;
           say(`${data.speech} Starting directions to ${place.name}.`, heard);
           const target = { name: place.name, address: '', location: place.location, kind: 'place' };
@@ -112,6 +128,7 @@ export function VoiceCommand({ settings, update, navigating }: { settings: Setti
       const command = localCommand(heard);
       if (!command) return void ask(heard);
       if (command.type === 'navigate-to') return void goTo(command.query, heard, command.travel);
+      if (command.type === 'routine') return say(routineAnswer(morningPlan(), Date.now(), !!settingsRef.current.routine?.home), heard);
       const result = sendCommand(command);
       if (result instanceof Promise) {
         setToast({ heard, said: null, busy: true });

@@ -139,6 +139,7 @@ const ICONS: Record<string, ReactNode> = {
   mute: <path d="M4 9v6h4l5 4V5L8 9zm11 0 5 6m0-6-5 6" />,
   ride: <path d="M12 3 4 7.5v9L12 21l8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9" />,
   nearby: <path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11zm0-8.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z" />,
+  history: <path d="M3 12a9 9 0 1 0 3-6.7M3 4v5h5M12 7v5l3.5 2" />,
 };
 
 export function Icon({ name }: { name: keyof typeof ICONS | string }) {

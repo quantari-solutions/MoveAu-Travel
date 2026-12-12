@@ -25,7 +25,8 @@ export type Command =
   | { type: 'switch' }
   | { type: 'keep' }
   | { type: 'food' }
-  | { type: 'fuel' };
+  | { type: 'fuel' }
+  | { type: 'routine' };
 
 /** A screen's answer: `true` when it acted; a string to say; or a promise of one, for an answer that needs a search first. */
 export type CommandResult = true | string | Promise<string>;
@@ -81,9 +82,21 @@ const travelIn = (text: string): Travel | undefined => TRAVEL_WORDS.find(([patte
  * Ask MoveAU. Kept short and literal: a phrase that is not clearly one of
  * these is better answered than guessed.
  */
+/**
+ * A request with more than one place to go, or one that asks for a plan:
+ * "to Chatkazz in Harris Park, then from there to Parramatta", "plan my
+ * trip…". These are for Ask MoveAU, which plans every leg; a quick command
+ * would take the whole sentence as one place name.
+ */
+export function isItinerary(said: string): boolean {
+  const text = said.toLowerCase();
+  return /\b(?:and then|then|after that|afterwards|after which|from there|next (?:i|we))\b/.test(text) || /\b(?:plan (?:my|the|a) (?:trip|day|journey|route)|plan (?:it|this)|my itinerary)\b/.test(text);
+}
+
 export function localCommand(said: string): Command | null {
   const text = said.toLowerCase().replace(/[.,!?]+/g, ' ').replace(/\s+/g, ' ').trim();
   if (!text) return null;
+  if (isItinerary(text)) return null;
   const to = /^(?:(?:please |hey |ok |okay )?(?:can you |could you )?)(?:(?:take|get|bring|drive|navigate|direct|guide) (?:me|us)(?: back)? to|(?:directions|navigate|navigation|route|go|head|travel) to|let'?s go to|i want to go to|i need to get to)\s+(.+)$/.exec(text);
   if (to) {
     const rest = to[1]!.replace(/\s+(?:by|on|via|using)\s+(?:public transport|transit|train|metro|bus|ferry|light rail|tram|car|foot|bike|bicycle)\s*$/, (match) => {
@@ -97,6 +110,8 @@ export function localCommand(said: string): Command | null {
   // "Find me an Indian restaurant on the way", "add a stop at Woolworths": before the food and fuel phrases, which would only list what is coming up.
   const wanted = alongQuery(text);
   if (wanted) return { type: 'along', query: wanted };
+  // "What's my routine", "when do I need to leave", "when should I wake up": answered from the remembered morning plan.
+  if (/\b(?:my routine|what(?:'s| is) (?:my|the) (?:routine|plan for (?:tomorrow|the morning)))\b|\bwhen (?:do|should|must) i (?:need to |have to )?(?:leave|wake|get up|be up|head off)\b|\bwhat time (?:do|should) i (?:need to |have to )?(?:leave|wake|get up)\b/.test(text)) return { type: 'routine' };
   if (/\b(end|stop|cancel|finish|exit)\b.*\b(navigation|navigating|directions|guidance|the trip|the route|route)\b|^(?:stop|end|cancel) ?(?:it|now|please)?$/.test(text)) return { type: 'end' };
   if (/\b(mute|be quiet|stop talking|quiet please|silence)\b/.test(text)) return { type: 'mute' };
   if (/\b(unmute|talk to me|speak to me|voice on|start talking)\b/.test(text)) return { type: 'unmute' };

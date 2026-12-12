@@ -13,17 +13,19 @@ import { modeName } from './transitLines';
 import { startNative, tap } from './native';
 import { useApi, useSaved, useSettings } from './settings';
 import { refreshMorning } from './alarms';
+import { planLine, reminderDue, useMorningPlan } from './morning';
+import { useSpeech } from './voice';
 import { onRefresh, refreshAll, useJustRefreshed, useRefresh } from './refresh';
 import { checkForUpdate, installUpdate, useUpdateChecks, useUpdates } from './updates';
 import { LiveMap } from './views/LiveMap';
-import { Nearby } from './views/Nearby';
+import { History } from './views/History';
 import { Profile } from './views/Profile';
 import { Saved } from './views/Saved';
 import { Trips } from './views/Trips';
 
 const TABS = [
   { id: 'map', label: 'Drive', icon: 'map' },
-  { id: 'nearby', label: 'Nearby', icon: 'nearby' },
+  { id: 'history', label: 'History', icon: 'history' },
   { id: 'trips', label: 'Public Transport', icon: 'trips' },
   { id: 'saved', label: 'Saved', icon: 'saved' },
   { id: 'profile', label: 'Profile', icon: 'profile' },
@@ -33,7 +35,7 @@ type Tab = (typeof TABS)[number]['id'];
 // Plain names (#map) so links survive hosts that only pass a simple hash; older #/map and #home links still work.
 const fromHash = (): Tab => {
   const id = location.hash.replace(/^#\/?/, '');
-  if (id === 'home') return 'nearby';
+  if (id === 'home' || id === 'nearby') return 'history';
   return (TABS.find((tab) => tab.id === id)?.id ?? 'map') as Tab;
 };
 
@@ -136,8 +138,17 @@ export function App() {
   useEffect(() => setAutomaticReports(settings.autoReports), [settings.autoReports]);
   // The morning plan is made again, from live times, each time the app opens and whenever the routine changes.
   const routineKey = JSON.stringify(settings.routine);
+  const morning = useMorningPlan();
+  const morningLine = planLine(morning, now);
+  // MoveAU is the traveller's reminder: around wake-up and leaving time it says the plan out loud, once.
+  const reminderVoice = useSpeech(settings.voice);
+  const speakAnswers = settings.speakAnswers;
   useEffect(() => {
-    const plan = () => void refreshMorning(settings).catch(() => undefined);
+    const plan = () => void refreshMorning(settings).then((planned) => {
+      if (speakAnswers === 'never' || document.visibilityState !== 'visible') return;
+      const words = reminderDue(planned, Date.now());
+      if (words) reminderVoice.speak(words);
+    }).catch(() => undefined);
     plan();
     const onVisible = () => {
       if (document.visibilityState === 'visible') plan();
@@ -222,7 +233,10 @@ export function App() {
       ) : null}
       {welcomeShown ? (
         <div className="update-strip welcome" role="status" aria-live="polite">
-          <span>{welcome(now, settings.name)}</span>
+          <span>
+            {welcome(now, settings.name)}
+            {morningLine ? <span className="faint morning-line"> {morningLine}</span> : null}
+          </span>
           <span className="faint clock">{clockTime(now)}</span>
         </div>
       ) : null}
@@ -248,7 +262,7 @@ export function App() {
 
       <main className="main" id="main" ref={main}>
         {tab === 'map' ? <LiveMap settings={settings} onSettings={update} theme={settings.mapStyle === 'dark' ? theme : 'light'} savedToggle={toggleSaved} isSaved={isSaved} onBoard={onBoard} /> : null}
-        {tab === 'nearby' ? <Nearby settings={settings} go={go} /> : null}
+        {tab === 'history' ? <History /> : null}
         {tab === 'trips' ? <Trips settings={settings} live={mode !== 'demo'} theme={settings.mapStyle === 'dark' ? theme : 'light'} /> : null}
         {tab === 'saved' ? <Saved saved={saved} toggle={toggleSaved} isSaved={isSaved} go={go} /> : null}
         {tab === 'profile' ? <Profile settings={settings} update={update} /> : null}
