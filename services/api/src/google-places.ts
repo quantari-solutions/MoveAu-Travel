@@ -86,11 +86,45 @@ export function placesFromGoogle(response: GooglePlacesResponse): Place[] {
   return places;
 }
 
+/** The key as Google expects it: no surrounding spaces or quotes, no "key=" prefix. */
+export function cleanKey(key: string): string {
+  return key.trim().replace(/^key\s*=\s*/i, '').replace(/^["'`]+|["'`]+$/g, '').trim();
+}
+
+/**
+ * Why Google refused, safe to log: its status ("INVALID_ARGUMENT"), its reason
+ * ("API_KEY_INVALID") and its message cut short, with the words typed and
+ * anything that looks like a key taken out.
+ */
+export function googleErrorReason(text: string, q: string): { googleStatus?: string; reason?: string; message?: string } {
+  let error: { status?: unknown; message?: unknown; details?: Array<{ reason?: unknown }> } | undefined;
+  try {
+    error = (JSON.parse(text) as { error?: typeof error }).error;
+  } catch {
+    return {};
+  }
+  if (!error) return {};
+  const reason = error.details?.find((detail) => typeof detail.reason === 'string')?.reason as string | undefined;
+  let message = typeof error.message === 'string' ? error.message : '';
+  if (q.trim()) message = message.split(q.trim()).join('…');
+  message = message.replace(/AIza[0-9A-Za-z_-]{10,}/g, '[key]').slice(0, 200);
+  return {
+    ...(typeof error.status === 'string' ? { googleStatus: error.status } : {}),
+    ...(reason ? { reason } : {}),
+    ...(message ? { message } : {}),
+  };
+}
+
 export class GooglePlaces {
   private month = '';
   private searchesThisMonth = 0;
 
-  constructor(private readonly options: GooglePlacesOptions) {}
+  private readonly options: GooglePlacesOptions;
+
+  constructor(options: GooglePlacesOptions) {
+    // A key pasted with quotes or spaces around it is rejected by Google as invalid (HTTP 400).
+    this.options = { ...options, apiKey: cleanKey(options.apiKey) };
+  }
 
   /** How much of the month's allowance is used; for the status endpoint and tests. */
   usage(): { month: string; searches: number; limit: number } {
@@ -144,7 +178,8 @@ export class GooglePlaces {
     // A call that reached Google is billed whatever it answered.
     this.searchesThisMonth += 1;
     if (!response.ok) {
-      this.options.log?.({ event: 'google-places', ok: false, code: 'HttpError', status: response.status, ms: (this.options.now ?? Date.now)() - started });
+      const why = googleErrorReason(await response.text().catch(() => ''), q);
+      this.options.log?.({ event: 'google-places', ok: false, code: 'HttpError', status: response.status, ...why, ms: (this.options.now ?? Date.now)() - started });
       throw new GooglePlacesError(502, 'HttpError', `Google Places could not answer (HTTP ${response.status}).`);
     }
     const answer = (await response.json()) as GooglePlacesResponse;

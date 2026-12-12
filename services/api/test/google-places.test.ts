@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { eateriesFromGoogle, GooglePlaces, GooglePlacesError, kindWords, placesFromGoogle } from '../src/google-places';
+import { cleanKey, eateriesFromGoogle, googleErrorReason, GooglePlaces, GooglePlacesError, kindWords, placesFromGoogle } from '../src/google-places';
 
 const ANSWER = {
   places: [
@@ -71,5 +71,19 @@ describe('Google Places for every kind of place', () => {
     expect(found.map((place) => place.name)).toEqual(['Chatkazz', 'Chatkazz Bella Vista', 'Chatkazz Grocer']);
     await expect(google.places('chatkazz', null)).rejects.toBeInstanceOf(GooglePlacesError);
     expect(calls).toHaveLength(1);
+  });
+});
+
+describe('when Google refuses', () => {
+  it('logs why, without the words typed or the key', () => {
+    const body = JSON.stringify({ error: { code: 400, status: 'INVALID_ARGUMENT', message: 'API key not valid. Please pass a valid API key. koala living AIzaSyA1234567890abcdef', details: [{ '@type': 'type.googleapis.com/google.rpc.ErrorInfo', reason: 'API_KEY_INVALID' }] } });
+    expect(googleErrorReason(body, 'koala living')).toEqual({ googleStatus: 'INVALID_ARGUMENT', reason: 'API_KEY_INVALID', message: 'API key not valid. Please pass a valid API key. … [key]' });
+    expect(googleErrorReason('not json', 'x')).toEqual({});
+  });
+
+  it('cleans a key pasted with quotes or spaces', () => {
+    expect(cleanKey('  "AIzaABC"  ')).toBe('AIzaABC');
+    expect(cleanKey('key=AIzaABC')).toBe('AIzaABC');
+    expect(cleanKey('AIzaABC')).toBe('AIzaABC');
   });
 });
