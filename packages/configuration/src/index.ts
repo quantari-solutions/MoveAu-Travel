@@ -190,6 +190,14 @@ export const envSchema = z.object({
   ENABLE_GOOGLE_PLACES: bool(true),
   /** Google Places searches per calendar month (UTC); 0 stops it. Google's free allowance is 5,000 Text Search Pro calls a month (read 10 December 2026). */
   GOOGLE_PLACES_MONTHLY_SEARCHES: nonNegativeInt(4000),
+  /**
+   * How many of those searches a month may also ask Google for ratings, so
+   * restaurants can carry Excellent, Good or Moderate. A search with ratings
+   * is Google's dearer "Text Search Enterprise" answer (1,000 a month free,
+   * then about USD 35 per 1,000, as published 12 Dec 2026). The default stays
+   * under the free 1,000; 0 never asks for ratings.
+   */
+  GOOGLE_RATINGS_MONTHLY_SEARCHES: nonNegativeInt(900),
   /** One or more Overpass servers, separated by commas; the next is tried when one fails. */
   OVERPASS_URL: z.string().trim().min(1).default('https://overpass-api.de/api/interpreter,https://overpass.kumi.systems/api/interpreter,https://overpass.private.coffee/api/interpreter'),
 

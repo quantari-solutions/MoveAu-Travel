@@ -213,3 +213,27 @@ Every search list (Drive search, Directions, Public Transport) shows a station o
 - MoveAU's own voice is held while the microphone is open, so spoken directions are not picked up as a command.
 - With Directions open, the microphone is the first button on the right, above the route panel.
 - Not checked yet on a real iPhone. The browser check used a stand-in recogniser.
+
+## Search results in the order you scan them (12 Dec 2026)
+
+- First the places actually named for what you typed (the whole name, or its start), then places where every typed word starts a word of the name or address.
+- Within those, **driving** (the map's search) puts the business or place first, then stations, then suburbs; **public transport** (Trips tab and the routine's Home and Work) puts stations and stops first, then suburbs, then places. The nearest comes first within a kind.
+- A provider's loose guess that matches nothing typed ("Koala" bringing Kogarah) is dropped whenever anything matched; it is shown only when nothing else is.
+- Clearing the search with Safari's own clear button now clears the results too.
+
+## Ratings on places to eat (12 Dec 2026)
+
+- A restaurant, cafe or other business from Google shows Google's rating as a word: **Excellent** above 4.8, **Good** from 4.0 to 4.8, **Moderate** below 4, with the stars and how many people rated it. Nothing is shown when Google gave no rating; MoveAU never invents one.
+- Ratings come from Google's dearer answer, so the server asks for them only within `GOOGLE_RATINGS_MONTHLY_SEARCHES` a month (default 900, under Google's 1,000 free), then carries on without them.
+
+## My routine: the morning plan (12 Dec 2026)
+
+- Profile › **My routine**: the days you work (tap the letters), the time to be at work, how long you need to get ready, Home, Work, and how you go (best way, public transport or drive).
+- From those MoveAU plans the next working morning from the live Transport for NSW planner: **wake** (leave less the ready time), **leave**, the ride ("T9 Train from Epping 8:10 am, arrive Town Hall 8:41 am") and **arrive**, taking the latest service that still arrives 5 minutes early. Driving uses the road time plus 5 minutes.
+- On iPhone and Android the phone sets a **Wake up** and a **Time to leave** notification for that plan, which fire with MoveAU closed. The plan and the alerts are remade each time the app opens and whenever the routine changes. In a browser the plan is shown only.
+- The routine stays on the phone. Only Home and Work positions and the arrival time go to the server, as one trip to plan; the days and the names of the places never do.
+- Not yet: a mixed route by taxi or lift to a station (planned), and the alerts have not been tried on a real phone.
+
+## The map's buttons (12 Dec 2026)
+
+- The yellow Directions button is gone: the search bar opens Directions. The right-hand stack is share, map style and locate.

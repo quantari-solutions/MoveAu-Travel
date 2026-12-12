@@ -39,9 +39,31 @@ describe('Google Places restaurant search', () => {
     expect(JSON.parse(calls[0]!.init.body as string)).toEqual({ textQuery: 'chatkazz', regionCode: 'AU', languageCode: 'en-AU', pageSize: 12, locationBias: { circle: { center: { latitude: -33.69, longitude: 150.92 }, radius: 50_000 } } });
     await places.search('honest', null);
     expect(JSON.parse(calls[1]!.init.body as string)).not.toHaveProperty('locationBias');
-    expect(places.usage()).toEqual({ month: '2026-12', searches: 2, limit: 2 });
+    expect(places.usage()).toEqual({ month: '2026-12', searches: 2, limit: 2, ratingSearches: 0, ratingLimit: 0 });
     await expect(places.search('again', null)).rejects.toMatchObject({ code: 'MonthlyCapReached' } satisfies Partial<GooglePlacesError>);
     expect(calls).toHaveLength(2);
+  });
+});
+
+describe('ratings', () => {
+  it('asks for ratings while the rating allowance lasts, then carries on without them', async () => {
+    const calls: Array<{ init: RequestInit }> = [];
+    const fetchImpl = (async (_url: string | URL | Request, init?: RequestInit) => {
+      calls.push({ init: init! });
+      return Response.json({ places: [{ ...ANSWER.places[0]!, rating: 4.9, userRatingCount: 1204 }, { ...ANSWER.places[1]!, rating: 4.2 }] });
+    }) as typeof fetch;
+    const places = new GooglePlaces({ apiKey: 'k', monthlySearches: 5, monthlyRatingSearches: 1, fetch: fetchImpl, now: () => Date.parse('2026-12-12T08:00:00Z') });
+    const first = await places.search('chatkazz', null);
+    expect((calls[0]!.init.headers as Record<string, string>)['X-Goog-FieldMask']).toContain(',places.rating,places.userRatingCount');
+    expect(first[0]).toMatchObject({ name: 'Chatkazz', rating: 4.9, ratings: 1204 });
+    expect(first[1]).toMatchObject({ rating: 4.2, ratings: 0 });
+    await places.places('chatkazz', null);
+    expect((calls[1]!.init.headers as Record<string, string>)['X-Goog-FieldMask']).not.toContain('rating');
+    expect(places.usage()).toEqual({ month: '2026-12', searches: 2, limit: 5, ratingSearches: 1, ratingLimit: 1 });
+  });
+
+  it('never invents a rating', () => {
+    expect(placesFromGoogle({ places: [{ id: 'x', displayName: { text: 'Shop' }, formattedAddress: 'Epping NSW', location: { latitude: -33.7, longitude: 151.0 } }] })[0]).not.toHaveProperty('rating');
   });
 });
 

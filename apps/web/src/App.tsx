@@ -12,6 +12,7 @@ import { useOnBoard } from './onboard';
 import { modeName } from './transitLines';
 import { startNative, tap } from './native';
 import { useApi, useSaved, useSettings } from './settings';
+import { refreshMorning } from './alarms';
 import { onRefresh, refreshAll, useJustRefreshed, useRefresh } from './refresh';
 import { checkForUpdate, installUpdate, useUpdateChecks, useUpdates } from './updates';
 import { LiveMap } from './views/LiveMap';
@@ -133,6 +134,17 @@ export function App() {
     return () => document.removeEventListener('visibilitychange', onVisible);
   }, []);
   useEffect(() => setAutomaticReports(settings.autoReports), [settings.autoReports]);
+  // The morning plan is made again, from live times, each time the app opens and whenever the routine changes.
+  const routineKey = JSON.stringify(settings.routine);
+  useEffect(() => {
+    const plan = () => void refreshMorning(settings).catch(() => undefined);
+    plan();
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') plan();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [routineKey]);
   // Refresh also looks for a new version of the app.
   useEffect(() => onRefresh(() => void checkForUpdate()), []);
   const refresh = useRefresh();

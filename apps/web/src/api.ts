@@ -30,6 +30,9 @@ export interface Eatery {
   address: string;
   location: { lng: number; lat: number };
   kind: string;
+  /** Google's average rating (1 to 5) and how many people gave one; only when Google gave them. */
+  rating?: number;
+  ratings?: number;
 }
 
 export interface FoodSuggestions {
@@ -282,6 +285,9 @@ export interface Place {
   stopId?: string | null;
   /** What stops at a station or stop ('train', 'metro', 'light_rail', 'ferry', 'bus', 'coach'), when Transport for NSW says. */
   modes?: string[];
+  /** Google's average rating (1 to 5) and how many people gave one; only when Google gave them. */
+  rating?: number;
+  ratings?: number;
   /** 'google' for a place from Google Places: the list then says "Powered by Google". */
   source?: 'google';
 }

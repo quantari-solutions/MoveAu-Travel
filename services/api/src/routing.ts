@@ -85,6 +85,9 @@ export interface Place {
   modes?: string[];
   /** 'google' for a place from Google Places, so the app can show "Powered by Google" as Google's terms require. */
   source?: 'google';
+  /** Google's average rating (1 to 5) and how many people gave one; only when Google was asked for them. */
+  rating?: number;
+  ratings?: number;
 }
 
 // ---------------------------------------------------------------------------
@@ -350,6 +353,9 @@ export interface Eatery {
   address: string;
   location: LngLat;
   kind: string;
+  /** Google's average rating (1 to 5) and how many people gave one; only when Google was asked for them. */
+  rating?: number;
+  ratings?: number;
 }
 
 /** Restaurants, cafes and the like from a Photon answer, Australian ones only; a place with no name is nobody's favourite. */

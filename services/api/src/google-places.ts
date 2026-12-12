@@ -35,6 +35,15 @@ interface GooglePlace {
   location?: { latitude: number; longitude: number };
   primaryType?: string;
   types?: string[];
+  /** Google's average rating, 1 to 5, and how many people gave one. Only when asked for. */
+  rating?: number;
+  userRatingCount?: number;
+}
+
+/** Google's rating as the app shows it; absent when Google gave none. Never invented. */
+export function ratingOf(place: GooglePlace): { rating: number; ratings: number } | null {
+  if (typeof place.rating !== 'number' || !(place.rating > 0)) return null;
+  return { rating: place.rating, ratings: typeof place.userRatingCount === 'number' ? place.userRatingCount : 0 };
 }
 
 export interface GooglePlacesResponse {
@@ -51,6 +60,11 @@ export interface GooglePlacesOptions {
   apiKey: string;
   /** Searches per calendar month (UTC); 0 stops it. */
   monthlySearches: number;
+  /**
+   * Of those, how many may ask for ratings too (Google's dearer "Enterprise"
+   * answer); 0 never asks. Once used up, searches carry on without ratings.
+   */
+  monthlyRatingSearches?: number;
   fetch: typeof fetch;
   now?: () => number;
   log?: (event: Record<string, unknown>) => void;
@@ -66,7 +80,8 @@ export function eateriesFromGoogle(response: GooglePlacesResponse): Eatery[] {
     if (!types.some((type) => EATERY_TYPES.has(type)) && !(place.primaryType && EATERY_TYPES.has(place.primaryType))) continue;
     const address = (place.formattedAddress ?? '').replace(/,?\s*Australia$/i, '').trim();
     if (!/\b(NSW|VIC|QLD|WA|SA|TAS|ACT|NT)\b/.test(address) && place.formattedAddress && !/Australia$/i.test(place.formattedAddress)) continue;
-    eateries.push({ id: `g:${place.id}`, name, address, location: { lng: place.location.longitude, lat: place.location.latitude }, kind: place.primaryType ?? 'restaurant' });
+    const rated = ratingOf(place);
+    eateries.push({ id: `g:${place.id}`, name, address, location: { lng: place.location.longitude, lat: place.location.latitude }, kind: place.primaryType ?? 'restaurant', ...(rated ?? {}) });
   }
   return eateries;
 }
@@ -81,7 +96,8 @@ export function placesFromGoogle(response: GooglePlacesResponse): Place[] {
     if (full && !/Australia$/i.test(full) && !/\b(NSW|VIC|QLD|WA|SA|TAS|ACT|NT)\b/.test(full)) continue;
     // "Koala Living, Camden Valley Way, Casula NSW 2170": the name is not repeated in the address.
     const address = full.replace(/,?\s*Australia$/i, '').replace(new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')},\\s*`, 'i'), '').trim();
-    places.push({ name, address, location: { lng: place.location.longitude, lat: place.location.latitude }, kind: place.primaryType ?? (place.types?.[0] ?? null), source: 'google' });
+    const rated = ratingOf(place);
+    places.push({ name, address, location: { lng: place.location.longitude, lat: place.location.latitude }, kind: place.primaryType ?? (place.types?.[0] ?? null), source: 'google', ...(rated ?? {}) });
   }
   return places;
 }
@@ -118,6 +134,7 @@ export function googleErrorReason(text: string, q: string): { googleStatus?: str
 export class GooglePlaces {
   private month = '';
   private searchesThisMonth = 0;
+  private ratingSearchesThisMonth = 0;
 
   private readonly options: GooglePlacesOptions;
 
@@ -127,9 +144,9 @@ export class GooglePlaces {
   }
 
   /** How much of the month's allowance is used; for the status endpoint and tests. */
-  usage(): { month: string; searches: number; limit: number } {
+  usage(): { month: string; searches: number; limit: number; ratingSearches: number; ratingLimit: number } {
     this.rollMonth();
-    return { month: this.month, searches: this.searchesThisMonth, limit: this.options.monthlySearches };
+    return { month: this.month, searches: this.searchesThisMonth, limit: this.options.monthlySearches, ratingSearches: this.ratingSearchesThisMonth, ratingLimit: this.options.monthlyRatingSearches ?? 0 };
   }
 
   private rollMonth(): void {
@@ -137,6 +154,7 @@ export class GooglePlaces {
     if (month !== this.month) {
       this.month = month;
       this.searchesThisMonth = 0;
+      this.ratingSearchesThisMonth = 0;
     }
   }
 
@@ -156,6 +174,8 @@ export class GooglePlaces {
       throw new GooglePlacesError(503, 'MonthlyCapReached', 'This month’s allowance for restaurant search is used up.');
     }
     const started = (this.options.now ?? Date.now)();
+    // Ratings come from Google's dearer answer: asked for only while this month's allowance for them lasts.
+    const withRatings = this.ratingSearchesThisMonth < (this.options.monthlyRatingSearches ?? 0);
     const body: Record<string, unknown> = { textQuery: q, regionCode: 'AU', languageCode: 'en-AU', pageSize: 12 };
     // A bias, not a fence: a Melbourne restaurant is still found from Sydney, after the nearer ones.
     if (near) body.locationBias = { circle: { center: { latitude: near.lat, longitude: near.lng }, radius: 50_000 } };
@@ -166,7 +186,7 @@ export class GooglePlaces {
         headers: {
           'Content-Type': 'application/json',
           'X-Goog-Api-Key': this.options.apiKey,
-          'X-Goog-FieldMask': 'places.id,places.displayName,places.formattedAddress,places.location,places.primaryType,places.types',
+          'X-Goog-FieldMask': `places.id,places.displayName,places.formattedAddress,places.location,places.primaryType,places.types${withRatings ? ',places.rating,places.userRatingCount' : ''}`,
         },
         body: JSON.stringify(body),
         signal: AbortSignal.timeout(8_000),
@@ -177,6 +197,7 @@ export class GooglePlaces {
     }
     // A call that reached Google is billed whatever it answered.
     this.searchesThisMonth += 1;
+    if (withRatings) this.ratingSearchesThisMonth += 1;
     if (!response.ok) {
       const why = googleErrorReason(await response.text().catch(() => ''), q);
       this.options.log?.({ event: 'google-places', ok: false, code: 'HttpError', status: response.status, ...why, ms: (this.options.now ?? Date.now)() - started });
@@ -184,7 +205,7 @@ export class GooglePlaces {
     }
     const answer = (await response.json()) as GooglePlacesResponse;
     // Counts only: the words typed are never logged.
-    this.options.log?.({ event: 'google-places', ok: true, results: answer.places?.length ?? 0, ms: (this.options.now ?? Date.now)() - started });
+    this.options.log?.({ event: 'google-places', ok: true, results: answer.places?.length ?? 0, ratings: withRatings, ms: (this.options.now ?? Date.now)() - started });
     return answer;
   }
 }

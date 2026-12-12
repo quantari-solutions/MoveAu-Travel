@@ -16,7 +16,7 @@ const GOOGLE_PLACES_NOTICE = 'Places: Powered by Google, Transport for NSW, © O
 /** Google is asked once the words are long enough to name a business; two letters would spend the allowance on nothing. */
 const GOOGLE_MIN_CHARS = 3;
 const EATERIES_NOTICE = 'Places to eat: © OpenStreetMap contributors (Photon). No ratings or prices.';
-const GOOGLE_EATERIES_NOTICE = 'Places to eat: Powered by Google. No ratings or prices are shown.';
+const GOOGLE_EATERIES_NOTICE = 'Places to eat: Powered by Google. Ratings are Google\'s, when it gives one; no prices are shown.';
 const GOOGLE_PLACES_SKU = 'google-places-text-search-pro';
 const utcDate = (now: number) => new Date(now).toISOString().slice(0, 10);
 /** How long place search waits for the outside services before answering with what it has (suburbs answer at once). */

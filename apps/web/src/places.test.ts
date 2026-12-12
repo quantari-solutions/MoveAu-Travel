@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { bestMatchFirst, kindLabel, matchScore, mergePlaces, placeIcon, placeKind, placeLine, placesCredit, stationsFirst, stopMode } from './places';
+import type { Place } from './api';
+import { bestMatchFirst, rankPlaces, ratingLine, ratingWord, kindLabel, matchScore, mergePlaces, placeIcon, placeKind, placeLine, placesCredit, stationsFirst, stopMode } from './places';
 
 describe('place words', () => {
   it('writes a place the way other apps do', () => {
@@ -84,5 +85,45 @@ describe('places credit', () => {
     expect(placesCredit([{ source: 'google' }, {}])).toMatch(/^Places: Powered by Google/);
     expect(placesCredit([{}])).toBe('Places: Transport for NSW · © OpenStreetMap contributors');
     expect(placesCredit(null)).toBe('Places: Transport for NSW · © OpenStreetMap contributors');
+  });
+});
+
+describe('ratingWord', () => {
+  it('reads Google ratings as Excellent, Good or Moderate, and nothing without one', () => {
+    expect(ratingWord({ rating: 4.9 })).toBe('Excellent');
+    expect(ratingWord({ rating: 4.85 })).toBe('Excellent');
+    expect(ratingWord({ rating: 4.8 })).toBe('Good');
+    expect(ratingWord({ rating: 4.0 })).toBe('Good');
+    expect(ratingWord({ rating: 3.9 })).toBe('Moderate');
+    expect(ratingWord({})).toBeNull();
+    expect(ratingWord({ rating: 0 })).toBeNull();
+    expect(ratingLine({ rating: 4.9, ratings: 1204 })).toBe('Excellent · 4.9 ★ (1,204)');
+    expect(ratingLine({ kind: 'cafe' } as { rating?: number })).toBe('');
+  });
+});
+
+describe('rankPlaces', () => {
+  const P = (name: string, kind: string | null, lng: number, extra: Partial<Place> = {}): Place => ({ name, address: 'NSW', location: { lng, lat: -33.8 }, kind, ...extra });
+  const results = [
+    P('Kogarah', 'suburb', 151.13),
+    P('Koala Living Marsden Park', 'furniture_store', 150.84, { source: 'google' }),
+    P('Koala Park Sanctuary', 'zoo', 151.0, { source: 'google' }),
+    P('Koala Way', 'street', 150.85),
+  ];
+  it('drops the provider\'s loose guesses when anything matched, and keeps them when nothing did', () => {
+    expect(rankPlaces(results, 'Koala', null, 'drive').map((p) => p.name)).toEqual(['Koala Living Marsden Park', 'Koala Park Sanctuary', 'Koala Way']);
+    expect(rankPlaces([results[0]!], 'Koala', null, 'drive').map((p) => p.name)).toEqual(['Kogarah']);
+    expect(rankPlaces(results, '', null, 'drive')).toBe(results);
+  });
+  it('puts the business typed first when driving, and the station first for public transport', () => {
+    const mixed = [P('Epping', 'suburb', 151.08), P('Epping Hotel', 'bar', 151.08, { source: 'google' }), P('Epping Station', 'station', 151.08, { stopId: '1', modes: ['train'] })];
+    expect(rankPlaces(mixed, 'Epping', null, 'drive').map((p) => p.name)).toEqual(['Epping Hotel', 'Epping Station', 'Epping']);
+    expect(rankPlaces(mixed, 'Epping', null, 'transit').map((p) => p.name)).toEqual(['Epping Station', 'Epping', 'Epping Hotel']);
+    // The whole name typed beats a name that only starts with it, whatever the kind.
+    expect(rankPlaces(mixed, 'Epping Station', null, 'drive')[0]!.name).toBe('Epping Station');
+  });
+  it('orders the same kind nearest first when the position is known', () => {
+    const near = { lng: 150.84, lat: -33.8 };
+    expect(rankPlaces([results[2]!, results[1]!], 'Koala', near, 'drive')[0]!.name).toBe('Koala Living Marsden Park');
   });
 });

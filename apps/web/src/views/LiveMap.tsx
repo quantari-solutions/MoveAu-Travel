@@ -990,11 +990,6 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
           <button type="button" className={`fab glass locate ${follow}`} aria-label={followLabel} title={followLabel} aria-pressed={follow !== 'off'} onClick={locate}>
             <Icon name={follow === 'compass' ? 'compass' : 'locate'} />
           </button>
-          {!directionsOpen ? (
-            <button type="button" className="fab primary" aria-label="Directions" title="Directions" onClick={openDirections}>
-              <Icon name="directions" />
-            </button>
-          ) : null}
         </div>
       ) : (
         <VoiceCommand settings={settings} update={onSettings} navigating />

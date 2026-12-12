@@ -283,7 +283,7 @@ describe('directions and place search endpoints', () => {
       const response = await paid.inject({ method: 'GET', url: '/api/v1/food/search?q=honest&lng=150.92&lat=-33.69' });
       expect(response.statusCode).toBe(200);
       expect(response.json().data).toEqual([{ id: 'g:ChIJ9', name: 'Honest', address: 'Bella Vista NSW 2153', location: { lng: 150.95, lat: -33.73 }, kind: 'indian_restaurant' }]);
-      expect(response.json().meta.notices).toContain('Places to eat: Powered by Google. No ratings or prices are shown.');
+      expect(response.json().meta.notices).toContain('Places to eat: Powered by Google. Ratings are Google\'s, when it gives one; no prices are shown.');
       expect(calls.some((url) => url.includes('photon') || url.includes('/api/?'))).toBe(false);
       // Google down: OpenStreetMap answers, and the paid call is recorded as a failure.
       calls.length = 0;

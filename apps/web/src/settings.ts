@@ -41,13 +41,44 @@ export interface Settings {
   opalCard: OpalCard;
   /** Show accessible (disabled) bays first in parking lists and on the map, for a Mobility Parking Scheme permit holder. Kept on this device, never sent. */
   accessibleParking: boolean;
+  /**
+   * The traveller's work routine, for the morning plan: which days, when to be
+   * at work, where home and work are, and how long getting ready takes. Kept on
+   * this device; only the two places and the arrival time are sent, as a trip
+   * to plan, never the days or the name of either place.
+   */
+  routine: Routine | null;
 }
+
+export interface RoutinePlace {
+  name: string;
+  location: { lng: number; lat: number };
+  stopId?: string | null;
+}
+
+export interface Routine {
+  /** Days at work: 1 Monday to 7 Sunday. */
+  days: number[];
+  /** When to be at work, "08:30", in the phone's time zone. */
+  arriveBy: string;
+  home: RoutinePlace | null;
+  work: RoutinePlace | null;
+  /** Minutes between waking and leaving the house. */
+  readyMinutes: number;
+  /** How to get there: whatever MoveAU recommends, or always public transport or the car. */
+  mode: 'auto' | 'public_transport' | 'drive';
+  /** Wake-up and leave-now alerts on the phone. */
+  alerts: boolean;
+}
+
+export const DEFAULT_ROUTINE: Routine = { days: [1, 2, 3, 4, 5], arriveBy: '09:00', home: null, work: null, readyMinutes: 45, mode: 'auto', alerts: true };
 
 export const NO_FOOD_PREFERENCES: FoodPreferences = { diets: [], likes: [], avoid: [], maxPriceLevel: null };
 const DEFAULTS: Settings = {
   theme: 'dark', name: '', car: '', fuelType: 'U91', consumption: 8, litres: 50, speakAnswers: 'voice', voice: null, food: NO_FOOD_PREFERENCES, mealBudget: null, favouriteCuisine: null, suggestFood: true, autoReports: true, navVoice: true, mapStyle: 'light', carColour: 'red',
   transitModes: ['train', 'metro', 'bus', 'ferry', 'light_rail', 'coach', 'replacement_bus'],
   opalCard: 'adult',
+  routine: null,
   accessibleParking: false,
 };
 

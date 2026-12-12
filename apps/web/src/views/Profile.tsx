@@ -11,6 +11,7 @@ import { suggestCars } from '../cars';
 import { CAR_COLOURS } from '../carBody';
 import { useApi } from '../settings';
 import { NavigationCard, ReportCard, UpdatesCard } from './Support';
+import { RoutineCard } from './RoutineCard';
 
 const STATUS_TONE: Record<string, string> = { CONNECTED: 'good', LIVE: 'good', DEMO: '', CONFIGURED: '', ERROR: 'bad', MISSING_CREDENTIALS: 'bad', DISABLED: 'neutral', NOT_IMPLEMENTED: 'neutral', BUILT_NOT_ENABLED: 'neutral', PLANNED: 'neutral', NONE: 'neutral' };
 const statusTag = (status: string) => <span className={`tag ${STATUS_TONE[status] ?? 'neutral'}`}>{status.replaceAll('_', ' ').toLowerCase()}</span>;
@@ -562,6 +563,7 @@ export function Profile({ settings, update }: { settings: Settings; update: (pat
       {tab === 'preferences' ? (
         <>
           <YouCard settings={draft} update={patch} />
+          <RoutineCard settings={draft} update={patch} />
           <FoodCard settings={draft} update={patch} />
           <OpalCardCard settings={draft} update={patch} />
           <UpdatesCard />

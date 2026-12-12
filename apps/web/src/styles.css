@@ -4276,3 +4276,84 @@ button.row:active {
 .nav-next-stop {
   display: block;
 }
+
+/* Google's rating as MoveAU reads it: Excellent, Good or Moderate. Shown only when Google gave one. */
+.rating-badge {
+  display: inline-block;
+  margin-top: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 16px;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text);
+}
+.rating-badge.excellent { background: rgba(34, 197, 94, 0.18); color: #86efac; }
+.rating-badge.good { background: rgba(245, 197, 66, 0.18); color: #fde68a; }
+.rating-badge.moderate { background: rgba(255, 255, 255, 0.1); color: #cbd5e1; }
+[data-theme='light'] .rating-badge.excellent { color: #166534; }
+[data-theme='light'] .rating-badge.good { color: #854d0e; }
+[data-theme='light'] .rating-badge.moderate { color: #475569; }
+
+/* My routine: work days as a row of letters, then the morning plan as a timeline. */
+.routine-days {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.routine-day {
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: transparent;
+  color: var(--text);
+  font-weight: 700;
+}
+.routine-day.on {
+  background: var(--accent-text);
+  color: #111;
+  border-color: var(--accent-text);
+}
+.routine-days-words {
+  margin-left: 6px;
+}
+.routine-places {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+}
+.routine-plan {
+  margin-top: 14px;
+  padding: 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.05);
+}
+.routine-plan-day {
+  margin: 0 0 8px;
+}
+.routine-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.routine-steps li {
+  display: grid;
+  grid-template-columns: 72px 1fr;
+  gap: 10px;
+  align-items: start;
+}
+.routine-time {
+  font-weight: 700;
+  color: var(--accent-text);
+  font-variant-numeric: tabular-nums;
+}
+.routine-warn {
+  margin: 8px 0 0;
+  color: #fbbf24;
+  font-weight: 600;
+}

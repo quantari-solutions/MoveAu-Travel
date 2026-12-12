@@ -5,6 +5,7 @@ import { age } from '../format';
 import { useLocation } from '../location';
 import { requestDirections, showOnMap } from '../mapFocus';
 import { tap } from '../native';
+import { ratingLine, ratingWord } from '../places';
 import type { SavedItem } from '../settings';
 import { useApi } from '../settings';
 
@@ -102,6 +103,7 @@ function RestaurantFinder({ isSaved, toggle }: { isSaved: (id: string) => boolea
                 <div className="cell-main">
                   <div className="cell-title">{eatery.name}</div>
                   <div className="cell-sub">{[kindWords(eatery.kind), eatery.address].filter(Boolean).join(' · ')}</div>
+                  {ratingWord(eatery) ? <div className={`rating-badge ${ratingWord(eatery)!.toLowerCase()}`}>{ratingLine(eatery)}</div> : null}
                 </div>
                 <button
                   type="button"
@@ -121,7 +123,7 @@ function RestaurantFinder({ isSaved, toggle }: { isSaved: (id: string) => boolea
         </ul>
       ) : null}
       <p className="faint">
-        {results?.some((eatery) => eatery.id.startsWith('g:')) ? 'Places to eat: Powered by Google. ' : 'Places to eat: © OpenStreetMap contributors. '}
+        {results?.some((eatery) => eatery.id.startsWith('g:')) ? 'Places to eat: Powered by Google. Ratings are Google\'s. ' : 'Places to eat: © OpenStreetMap contributors. '}
         No ratings or prices. Only the name you type goes to the server; your favourites stay on this phone.
       </p>
     </div>

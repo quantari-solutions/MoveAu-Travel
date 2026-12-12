@@ -225,10 +225,62 @@ export function placeLine(place: Pick<Place, 'name' | 'address'>): string {
 }
 
 const PLACE_RANK: Record<string, number> = { station: 0, halt: 0, ferry_terminal: 0, tram_stop: 1, stop: 1, bus_stop: 1, suburb: 3 };
+
+/** What kind of result a place is for ranking: a station or stop, a suburb, or a named place (business, landmark, address, street). */
+export function placeGroup(place: { kind: string | null; modes?: string[] | null; stopId?: string | null }): 'stop' | 'suburb' | 'place' {
+  if (place.kind === 'suburb') return 'suburb';
+  if (place.stopId || stopMode(place) || (place.kind !== null && PLACE_RANK[place.kind] !== undefined && PLACE_RANK[place.kind]! < 3)) return 'stop';
+  return 'place';
+}
+
+/** Driving: the business or place typed first, then stations, then suburbs. Public transport: stations and stops first, then suburbs, then places. */
+const GROUP_ORDER: Record<'drive' | 'transit', Record<'stop' | 'suburb' | 'place', number>> = {
+  drive: { place: 0, stop: 1, suburb: 2 },
+  transit: { stop: 0, suburb: 1, place: 2 },
+};
+
+/**
+ * Results in the order a traveller scans them. First the places actually
+ * named for what was typed (the whole name or its start), then those where
+ * every typed word starts a word of the name or address; within each, the
+ * kinds the mode calls for (driving: the business typed; public transport:
+ * the station), nearest first. Results that match nothing typed are the
+ * provider's loose guesses ("Koala" bringing Kogarah) and are dropped
+ * whenever anything matched; they stay only when nothing did.
+ */
+export function rankPlaces<T extends Place>(places: T[], query: string, near: Near = null, travel: 'drive' | 'transit' = 'drive'): T[] {
+  if (!query.trim()) return places;
+  const scored = places.map((place, index) => ({ place, index, score: matchScore(place, query), group: GROUP_ORDER[travel][placeGroup(place)], metres: metresTo(place, near) ?? 0 }));
+  const matched = scored.filter((entry) => entry.score > 0);
+  const kept = matched.length ? matched : scored;
+  return kept
+    .sort((a, b) => Math.min(2, b.score) - Math.min(2, a.score) || a.group - b.group || (near ? a.metres - b.metres : 0) || a.index - b.index)
+    .map(({ place }) => place);
+}
 /** Stations first, then stops, then streets and places, then suburbs: on the Trips tab "Sch" means Schofields Station before the suburb. */
 export function stationsFirst<T extends { kind: string | null }>(places: T[]): T[] {
   return places
     .map((place, index) => ({ place, index }))
     .sort((a, b) => (PLACE_RANK[a.place.kind ?? ''] ?? 2) - (PLACE_RANK[b.place.kind ?? ''] ?? 2) || a.index - b.index)
     .map(({ place }) => place);
+}
+
+/**
+ * MoveAU's word for a Google rating: Excellent above 4.8, Good from 4.0 to
+ * 4.8, Moderate below 4. Null when Google gave no rating: nothing is invented.
+ */
+export function ratingWord(place: { rating?: number; ratings?: number }): 'Excellent' | 'Good' | 'Moderate' | null {
+  const rating = place.rating;
+  if (typeof rating !== 'number' || !(rating > 0)) return null;
+  if (rating > 4.8) return 'Excellent';
+  if (rating >= 4) return 'Good';
+  return 'Moderate';
+}
+
+/** "Excellent · 4.9 ★ (1,204)" for a result row; empty when Google gave no rating. */
+export function ratingLine(place: { rating?: number; ratings?: number }): string {
+  const word = ratingWord(place);
+  if (!word) return '';
+  const count = place.ratings ? ` (${place.ratings.toLocaleString('en-AU')})` : '';
+  return `${word} · ${place.rating!.toFixed(1)} ★${count}`;
 }

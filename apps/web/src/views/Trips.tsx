@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { api, ApiRequestError, type Journey, type Place as FoundPlace, type SavingsResult, type TransitOption, type TripBriefing, type TripMode } from '../api';
 import { JourneyRide, type RideRequest } from './JourneyRide';
-import { farWords, instantPlaces, placeKind, placesCredit, SEARCH_DEBOUNCE_MS, searchPlaces, stationsFirst } from '../places';
+import { farWords, instantPlaces, placeKind, placesCredit, rankPlaces, SEARCH_DEBOUNCE_MS, searchPlaces } from '../places';
 import { Card, DemoTag, ErrorNote, Icon, Loading, Notices, PlaceIcon, ScreenTitle } from '../components';
 import { clock, duration, journeyLabel, money, priceText } from '../format';
 import { useTripFocus, useTripRequest } from '../mapFocus';
@@ -162,7 +162,7 @@ export function SavingsCalculator({ settings }: { settings: Settings }) {
   );
 }
 
-interface Spot {
+export interface Spot {
   name: string;
   location: { lng: number; lat: number };
   /** Transport for NSW's stop id when the traveller picked a station or stop. */
@@ -197,7 +197,7 @@ interface Suggestion {
  * and OpenStreetMap on the MoveAU server, nearest first. What is typed is
  * not stored or logged.
  */
-function PlaceField({ label, value, onPick, onHere, here = true }: { label: string; value: Spot | null; onPick: (spot: Spot) => void; onHere: () => void; /** Whether "My location" is offered: only where a trip starts, never where it ends. */ here?: boolean }) {
+export function PlaceField({ label, value, onPick, onHere, here = true }: { label: string; value: Spot | null; onPick: (spot: Spot) => void; onHere: () => void; /** Whether "My location" is offered: only where a trip starts, never where it ends. */ here?: boolean }) {
   const [text, setText] = useState(value?.name ?? '');
   const [open, setOpen] = useState(false);
   const [found, setFound] = useState<FoundPlace[] | null>(null);
@@ -212,6 +212,14 @@ function PlaceField({ label, value, onPick, onHere, here = true }: { label: stri
   useEffect(() => {
     if (!open) setText(value?.name ?? '');
   }, [value?.name, open]);
+  // Safari's own clear button in a search field fires "search", not a change React sees: the suggestions must go too.
+  useEffect(() => {
+    const field = input.current;
+    if (!field) return;
+    const onSearch = () => setText(field.value);
+    field.addEventListener('search', onSearch);
+    return () => field.removeEventListener('search', onSearch);
+  }, []);
 
   const query = text.trim();
   const typing = open && query.length > 0 && query !== (value?.name ?? '');
@@ -259,7 +267,7 @@ function PlaceField({ label, value, onPick, onHere, here = true }: { label: stri
   // Every suburb, station, street and place comes from the server (suburbs answer at once, with their postcode); nothing is made up locally.
   const local: Suggestion[] = [];
   // This tab plans everything but driving, so stations and wharves come first, then bus and light rail stops, then other places, and a suburb last.
-  const remote: Suggestion[] = (typing ? stationsFirst(found ?? []) : []).map((place) => ({ key: `found:${place.name}|${place.location.lng},${place.location.lat}`, name: place.name, address: place.address, detail: [placeKind(place), farWords(place, fix)].filter(Boolean).join(' · '), location: place.location, stopId: place.stopId ?? null, place }));
+  const remote: Suggestion[] = (typing ? rankPlaces(found ?? [], query, fix, 'transit') : []).map((place) => ({ key: `found:${place.name}|${place.location.lng},${place.location.lat}`, name: place.name, address: place.address, detail: [placeKind(place), farWords(place, fix)].filter(Boolean).join(' · '), location: place.location, stopId: place.stopId ?? null, place }));
   const hereItem: Suggestion[] = here && (!typing || 'my location'.startsWith(lower)) ? [{ key: 'here', name: HERE, detail: fix ? 'Where you are now' : 'Uses your phone’s location', location: null, here: true }] : [];
   const suggestions = [...hereItem, ...local, ...remote].slice(0, 12);
 

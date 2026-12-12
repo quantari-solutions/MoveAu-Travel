@@ -199,7 +199,7 @@ export async function buildServer(options: ServerOptions): Promise<FastifyInstan
 /** Google Places restaurant search from the configuration: null until its key is set. The gate on each request decides whether it is used. */
 export function createGooglePlaces(config: AppConfig, fetchImpl: typeof fetch, log: (event: Record<string, unknown>) => void): GooglePlaces | null {
   if (!config.GOOGLE_MAPS_API_KEY) return null;
-  return new GooglePlaces({ apiKey: config.GOOGLE_MAPS_API_KEY, monthlySearches: config.GOOGLE_PLACES_MONTHLY_SEARCHES, fetch: fetchImpl, log });
+  return new GooglePlaces({ apiKey: config.GOOGLE_MAPS_API_KEY, monthlySearches: config.GOOGLE_PLACES_MONTHLY_SEARCHES, monthlyRatingSearches: config.GOOGLE_RATINGS_MONTHLY_SEARCHES, fetch: fetchImpl, log });
 }
 
 /** The natural voice from the configuration: null until its key is set. The gate on each request decides whether it is used. */

@@ -36,7 +36,7 @@ import {
   type Tracker,
 } from '../nav';
 import { onBack, tap } from '../native';
-import { farWords, instantPlaces, placeKind, placesCredit, SEARCH_DEBOUNCE_MS, searchPlaces } from '../places';
+import { farWords, instantPlaces, placeKind, placesCredit, rankPlaces, ratingLine, ratingWord, SEARCH_DEBOUNCE_MS, searchPlaces } from '../places';
 import { foodToSend, opalCardToSend, type Settings } from '../settings';
 import { useSpeech } from '../voice';
 import { bestStopAlong, insertByRoute, MAX_STOPS, moveStop, pointAlong, spokenQuery, stopLetter, stopsReached } from '../stops';
@@ -278,7 +278,8 @@ export function Directions({
       searchPlaces(q, fix)
         .then((found) => {
           if (cancelled) return;
-          setResults(found);
+          // Driving: the business or place typed comes first, then stations, then suburbs.
+          setResults(rankPlaces(found, q, fix, mode === 'drive' ? 'drive' : 'transit'));
           setSearchNote(found.length ? null : 'No places found in Australia. Try a street address, suburb or the name of a place.');
         })
         .catch((error: Error) => {
@@ -294,6 +295,15 @@ export function Directions({
     };
     // The position ranks results: the search runs again once the phone first says where it is, not on every fix after.
   }, [query, fix !== null]);
+
+  // Safari's own clear button in a search field fires "search", not a change React sees: the results must go too.
+  useEffect(() => {
+    const field = input.current;
+    if (!field) return;
+    const onSearch = () => setQuery(field.value);
+    field.addEventListener('search', onSearch);
+    return () => field.removeEventListener('search', onSearch);
+  }, [stage]);
 
   // Searching starts the phone's location if it is not already being followed, so the nearest places rank first.
   useEffect(() => {
@@ -1149,6 +1159,7 @@ export function Directions({
               <span>
                 <span className="place-line"><strong>{place.name}</strong>{place.address ? `, ${place.address}` : ''}</span>
                 <span className="faint">{[placeKind(place), farWords(place, fix)].filter(Boolean).join(' · ')}</span>
+                {ratingWord(place) ? <span className={`rating-badge ${ratingWord(place)!.toLowerCase()}`}>{ratingLine(place)}</span> : null}
               </span>
             </button>
           ))}
