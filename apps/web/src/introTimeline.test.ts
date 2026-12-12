@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bell, frameAt, INTRO_MS, seg, shouldPlay } from './introTimeline';
+import { bell, BRAND_AT, frameAt, INTRO_MS, seg, shouldPlay } from './introTimeline';
 
 describe('the opening', () => {
   it('eases each part in at its time and holds it', () => {
@@ -12,19 +12,20 @@ describe('the opening', () => {
 
   it('follows the Signature timeline: glow first, then the mark, the title, the line, the tagline, one swell, then the fade', () => {
     const start = frameAt(0);
-    expect(start).toMatchObject({ glow: 0, mark: 0, title: 0, line: 0, tag: 0, veil: 1, out: 1 });
-    const early = frameAt(1_200);
+    expect(start).toMatchObject({ glow: 0, mark: 0, title: 0, line: 0, tag: 0, veil: 1, out: 1, scene: 0 });
+    expect(frameAt(1_000).veil).toBe(0);
+    const early = frameAt(BRAND_AT + 1_200);
     expect(early.glow).toBeGreaterThan(0.5);
     expect(early.mark).toBeGreaterThan(0.5);
     expect(early.title).toBe(0);
     expect(early.veil).toBe(0);
-    const mid = frameAt(3_300);
+    const mid = frameAt(BRAND_AT + 3_300);
     expect(mid.eyebrow).toBe(1);
     expect(mid.title).toBeGreaterThan(0.5);
     expect(mid.tag).toBe(0);
     expect(mid.sheen).toBeGreaterThan(0.99);
-    const full = frameAt(5_050);
-    expect(full).toMatchObject({ mark: 1, title: 1, line: 1, tag: 1, scene: 1, out: 1 });
+    const full = frameAt(BRAND_AT + 5_050);
+    expect(full).toMatchObject({ mark: 1, title: 1, line: 1, tag: 1, out: 1 });
     expect(full.swell).toBeCloseTo(1, 5);
     expect(full.glow).toBeCloseTo(1.6, 5);
     const end = frameAt(INTRO_MS);

@@ -1,16 +1,18 @@
 import { useEffect, useRef } from 'react';
+import { drawJourney } from './introDraw';
 import { frameAt, INTRO_MS } from './introTimeline';
 
 /**
- * The MoveAU opening: the Quantari Signature card as TheatreSync plays it
- * (pure black, a breathing gold glow, the mark with a light sweeping across
- * it, the title blooming in, the line, the tagline, one swell, a fade), with
- * MoveAU's own scene in three dimensions behind it: a road grid laid flat to
- * the horizon that the camera glides over, a gold route drawing itself
- * towards the viewer, and embers rising. Drawn by the phone's graphics chip:
- * each frame only moves things (transform) or changes transparency
- * (opacity). Driven by the screen's own clock, not CSS animations, so it
- * plays in full with battery saver or "remove animations" on. A tap ends it.
+ * The MoveAU opening. First the journey, a small world in three dimensions
+ * drawn fresh every frame at the screen's own pixel density: a traveller
+ * gets into a car, boards a train, a metro, a light rail and a ferry, and
+ * steps off at a suburb by the water in the rain. Then the Quantari
+ * Signature card as TheatreSync plays it (a breathing gold glow, the mark
+ * with a light sweeping across it, the title blooming in, the line, the
+ * tagline, one swell, a fade) with embers rising. Driven by the screen's own
+ * clock (requestAnimationFrame, so 60 frames a second on a 60 Hz screen and
+ * more on faster ones), not CSS animations, so it plays in full with battery
+ * saver or "remove animations" on. A tap ends it.
  */
 export function Intro({ onDone }: { onDone: () => void }) {
   const root = useRef<HTMLDivElement>(null);
@@ -22,8 +24,7 @@ export function Intro({ onDone }: { onDone: () => void }) {
     const q = <T extends HTMLElement>(name: string) => el.querySelector<T>(`[data-i="${name}"]`)!;
     const glow = q('glow');
     const halo = q('halo');
-    const scene = q('scene');
-    const grid = q('grid');
+    const journey = q<HTMLCanvasElement>('journey');
     const mark = q('mark');
     const sheen = q('sheen');
     const eyebrow = q('eyebrow');
@@ -33,12 +34,8 @@ export function Intro({ onDone }: { onDone: () => void }) {
     const tag = q('tag');
     const veil = q('veil');
     const column = q('column');
-    const route = q<SVGPathElement & HTMLElement>('route');
-    const dot = q('dot');
     const fx = q<HTMLCanvasElement>('fx');
     const ctx = fx.getContext('2d');
-    const routeLength = (route as unknown as SVGPathElement).getTotalLength();
-    (route as unknown as SVGPathElement).style.strokeDasharray = `${routeLength}`;
 
     // Embers: one soft sprite drawn many times (cheap).
     const sprite = document.createElement('canvas');
@@ -59,9 +56,12 @@ export function Intro({ onDone }: { onDone: () => void }) {
     const embers = Array.from({ length: 70 }, () => ({ x: rnd(), life: 2_500 + rnd() * 4_000, phase: rnd(), rise: 0.35 + rnd() * 0.5, sway: 10 + rnd() * 50, r: 1.4 + rnd() * 2.6, flicker: 3 + rnd() * 9, fp: rnd() * Math.PI * 2 }));
 
     const size = () => {
-      const scale = Math.min(2, window.devicePixelRatio || 1);
+      // Full pixel density (up to 3×), so the journey is as sharp as the screen.
+      const scale = Math.min(3, window.devicePixelRatio || 1);
       fx.width = Math.round(el.clientWidth * scale);
       fx.height = Math.round(el.clientHeight * scale);
+      journey.width = fx.width;
+      journey.height = fx.height;
     };
     size();
     addEventListener('resize', size);
@@ -89,14 +89,8 @@ export function Intro({ onDone }: { onDone: () => void }) {
       glow.style.opacity = Math.min(1, f.glow * (0.7 + 0.3 * breath) * f.out).toFixed(3);
       glow.style.transform = `translate(${(30 * Math.sin(w)).toFixed(1)}px,${(12 * Math.sin(w * 2 + 0.7)).toFixed(1)}px) scale(${(0.97 + 0.06 * breath + 0.1 * f.swell).toFixed(3)})`;
       halo.style.opacity = Math.min(1, f.bloom * (0.6 + 0.4 * breath) * (1 + 0.8 * f.swell) * f.out).toFixed(3);
-      // The camera glides forward and settles; the grid rolls towards the viewer.
-      scene.style.opacity = (f.scene * f.out).toFixed(3);
-      scene.style.transform = `perspective(900px) rotateX(${(62 - 4 * f.scene).toFixed(2)}deg) translateZ(${(-320 + 320 * f.scene).toFixed(1)}px) translateY(${(60 * (1 - f.scene)).toFixed(1)}px)`;
-      grid.style.transform = `translateY(${((t / 18) % 80).toFixed(1)}px)`;
-      (route as unknown as SVGPathElement).style.strokeDashoffset = `${(routeLength * (1 - f.scene)).toFixed(1)}`;
-      const at = (route as unknown as SVGPathElement).getPointAtLength(routeLength * f.scene);
-      dot.style.transform = `translate(${at.x.toFixed(1)}px,${at.y.toFixed(1)}px) scale(${(0.8 + 0.4 * breath).toFixed(3)})`;
-      dot.style.opacity = (f.scene > 0.02 ? f.out : 0).toFixed(3);
+      // The journey, then the card over it.
+      drawJourney(journey, t, f.scene);
       // The mark turns into place in three dimensions, then a light sweeps across it.
       mark.style.opacity = (f.mark * f.out).toFixed(3);
       mark.style.transform = `perspective(700px) rotateY(${(-55 * (1 - f.mark)).toFixed(2)}deg) rotateX(${(18 * (1 - f.mark)).toFixed(2)}deg) translateZ(${(-120 * (1 - f.mark)).toFixed(1)}px) scale(${(0.9 + 0.1 * f.mark + 0.04 * f.swell).toFixed(3)})`;
@@ -152,20 +146,7 @@ export function Intro({ onDone }: { onDone: () => void }) {
       }}
     >
       <div className="intro-glow" data-i="glow" />
-      <div className="intro-scene" data-i="scene">
-        <div className="intro-grid" data-i="grid" />
-        <svg className="intro-route" viewBox="0 0 400 600" aria-hidden="true">
-          <defs>
-            <linearGradient id="intro-route-gold" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0" stopColor="#f0c44c" stopOpacity="0.15" />
-              <stop offset="0.6" stopColor="#f0c44c" />
-              <stop offset="1" stopColor="#ffe9a8" />
-            </linearGradient>
-          </defs>
-          <path data-i="route" d="M 200 0 C 205 120, 120 170, 110 260 S 260 360, 240 450 S 190 560, 200 600" fill="none" stroke="url(#intro-route-gold)" strokeWidth="6" strokeLinecap="round" />
-          <circle data-i="dot" r="6" fill="#fff4cc" style={{ filter: 'drop-shadow(0 0 10px #f0c44c)' }} />
-        </svg>
-      </div>
+      <canvas className="intro-journey" data-i="journey" aria-hidden="true" />
       <canvas className="intro-fx" data-i="fx" aria-hidden="true" />
       <div className="intro-column" data-i="column">
         <div className="intro-mark" data-i="mark">

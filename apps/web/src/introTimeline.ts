@@ -4,8 +4,14 @@
  * when it plays. Pure functions, so the timeline can be tested.
  */
 
-/** Total length, ms. Slow on purpose: the glow leads, the title blooms, one swell, then the fade. */
-export const INTRO_MS = 6_600;
+/**
+ * Total length, ms: the journey (car, train, metro, light rail, ferry, the
+ * suburb by the water) runs first, then the Signature card blooms over it.
+ * A tap ends it at any time.
+ */
+export const INTRO_MS = 15_200;
+/** When the Signature card begins, after the ferry has docked. */
+export const BRAND_AT = 8_600;
 /** Away from the app this long and the opening plays again when it comes back (TheatreSync's rule). */
 export const REPLAY_AFTER_MS = 30 * 60_000;
 
@@ -40,7 +46,7 @@ export interface IntroFrame {
   tag: number;
   /** One slow swell of the whole glow. */
   swell: number;
-  /** The scene: the road grid and route drawing in, 0 to 1. */
+  /** The journey scene's own visibility, 0 to 1 (it gives way to the card at the end). */
   scene: number;
   /** 1 while visible, falling to 0 at the end. */
   out: number;
@@ -48,23 +54,30 @@ export interface IntroFrame {
   veil: number;
 }
 
-/** Where everything is at time `t` (ms). Timeline as TheatreSync's: glow 0–1.8 s, mark 0.3–1.8 s, sheen 1.4–3.3 s, eyebrow 2.3 s, title 2.7–3.9 s, bloom 2.9–4.6 s, line 3.5–4.9 s, tagline 3.9 s, swell peaking at 5.05 s, fade 5.7–6.6 s. */
+/**
+ * Where everything is at time `t` (ms). The journey plays from 0.4 s to
+ * 10 s. The card follows TheatreSync's Signature timing from BRAND_AT: glow
+ * +0–1.8 s, mark +0.3–1.8 s, sheen +1.4–3.3 s, eyebrow +2.3 s, title
+ * +2.7–3.9 s, bloom +2.9–4.6 s, line +3.5–4.9 s, tagline +3.9 s, swell
+ * peaking at +5.05 s, fade +5.7–6.6 s.
+ */
 export function frameAt(t: number): IntroFrame {
-  const swell = bell(t, 4_300, 1_500);
-  const out = 1 - seg(t, 5_700, 900);
+  const b = t - BRAND_AT;
+  const swell = bell(b, 4_300, 1_500);
+  const out = 1 - seg(b, 5_700, 900);
   return {
-    glow: seg(t, 0, 1_800) * (1 + 0.6 * swell),
-    mark: seg(t, 300, 1_500, soft),
-    sheen: (t - 1_400) / 1_900,
-    eyebrow: seg(t, 2_300, 900, soft),
-    title: seg(t, 2_700, 1_200, soft),
-    bloom: seg(t, 2_900, 1_700),
-    line: seg(t, 3_500, 1_400),
-    tag: seg(t, 3_900, 900, soft),
+    glow: seg(b, 0, 1_800) * (1 + 0.6 * swell),
+    mark: seg(b, 300, 1_500, soft),
+    sheen: (b - 1_400) / 1_900,
+    eyebrow: seg(b, 2_300, 900, soft),
+    title: seg(b, 2_700, 1_200, soft),
+    bloom: seg(b, 2_900, 1_700),
+    line: seg(b, 3_500, 1_400),
+    tag: seg(b, 3_900, 900, soft),
     swell,
-    scene: seg(t, 200, 2_600),
+    scene: Math.min(seg(t, 0, 900), 1 - 0.55 * seg(b, 300, 1_500)) * out,
     out,
-    veil: Math.max(1 - seg(t, 0, 900), seg(t, 5_700, 900)),
+    veil: Math.max(1 - seg(t, 0, 900), seg(b, 5_700, 900)),
   };
 }
 
