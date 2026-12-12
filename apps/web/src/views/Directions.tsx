@@ -728,7 +728,7 @@ export function Directions({
             if (navigating) {
               const along = progressRef.current?.snap.metresAlong ?? 0;
               const coming = (nav.current?.food ?? []).filter((item) => item.metresAlong > along).slice(0, 3);
-              if (!coming.length) return mode === 'drive' ? 'No places to eat are left on this route. Try Nearby when you stop.' : 'Places to eat are listed at your destination.';
+              if (!coming.length) return mode === 'drive' ? 'No places to eat are left on this route. Ask me for food when you stop.' : 'Places to eat are listed at your destination.';
               return `Coming up: ${coming.map((item) => `${item.pick.place.name} in ${shortDistance(item.metresAlong - along)}`).join('. ')}.`;
             }
             const picks = onTheWay;
@@ -738,7 +738,7 @@ export function Directions({
           case 'along':
             return addAlong(command.query);
           case 'fuel':
-            return fuelPrice !== null ? `Fuel is about ${(fuelPrice / 100).toFixed(2)} dollars a litre around here. Open Nearby for the cheapest stations.` : 'Open Nearby for the cheapest fuel stations around you.';
+            return fuelPrice !== null ? `Fuel is about ${(fuelPrice / 100).toFixed(2)} dollars a litre around here. Ask me for the cheapest fuel to see the stations around you.` : 'Ask me for the cheapest fuel to see the stations around you.';
           default:
             return 'I did not get that.';
         }
