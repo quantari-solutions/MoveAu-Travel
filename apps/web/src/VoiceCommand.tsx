@@ -113,6 +113,13 @@ export function VoiceCommand({ settings, update, navigating }: { settings: Setti
       if (!command) return void ask(heard);
       if (command.type === 'navigate-to') return void goTo(command.query, heard, command.travel);
       const result = sendCommand(command);
+      if (result instanceof Promise) {
+        setToast({ heard, said: null, busy: true });
+        void result.then((text) => say(text, heard), () => say("I couldn't search just now. Try again in a moment.", heard));
+        return;
+      }
+      // "Find an Indian restaurant" with no trip on screen: directions to the nearest one.
+      if (command.type === 'along' && result === null) return void goTo(command.query, heard);
       if (result === true) {
         setToast({ heard, said: null, busy: false });
         return;

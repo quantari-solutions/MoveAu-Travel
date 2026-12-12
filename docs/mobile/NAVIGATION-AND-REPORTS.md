@@ -198,3 +198,18 @@ Every search list (Drive search, Directions, Public Transport) shows a station o
 - **What the contact sees:** the link opens `https://moveau-api.onrender.com/#share/<id>` in any browser, no app needed: a map with your dot, "Live now" or "Last seen 4 min ago", how accurate it is, your speed when moving, and when sharing ends. When you stop or the time runs out it says "Sharing has ended" and the dot goes.
 - **Privacy:** only position, accuracy, heading and speed are sent; no name, contact, car or profile detail. The server keeps just the latest position, in memory (never the database), and deletes it at once when you stop or the time is up. The link is 128 random bits; only your phone holds the token that can update or stop it. The id sits after `#`, so it never reaches a server log, and the API logs the path as `/share/:id`.
 - **Limits (honest):** sharing sends while MoveAU is open on screen; with the app closed or the phone locked, contacts see when you were last seen. A server restart (the free Render server sleeps when idle and restarts on deploys) ends every share; contacts then see "Sharing has ended". Background sending and picking contacts inside MoveAU are not built.
+
+## Stops on a drive (12 Dec 2026)
+
+- In Directions, when driving, **+ Add stop** opens the search with quick kinds (Petrol, Restaurants, Coffee, Supermarket, EV charging). Up to 8 stops. Each stop shows its letter (A, B, …) on the list and on the map, and can be moved up or down or removed.
+- The route goes through the stops in order (Valhalla `break` locations). The panel shows **Total trip: time (distance) with N stops**. While navigating, the bar shows **Next stop**, and on arrival MoveAU says "You've reached X. Next stop, Y."
+- With stops, only one route is offered: the routing server gives no alternatives through via points.
+- By voice: "On the way, find me an Indian restaurant", "I need petrol on the way" or "Add a stop at Woolworths". MoveAU searches ahead along the route (about 3 km and 15 km ahead), picks the match closest to the route that is still ahead, adds it as a stop in route order, and says how far off the route it is. With no route yet, it goes to the nearest match. "Find somewhere for coffee" with no route words stays a food question.
+
+## Voice on iPhone Safari (12 Dec 2026)
+
+- Safari's recogniser returns nothing in continuous mode, so on iPhone and iPad MoveAU listens for one sentence and lets Safari end it at the pause.
+- If nothing is heard for 8 seconds, listening stops and MoveAU says "I didn't hear anything. Tap the microphone and speak straight after the tone, or type." It no longer stays stuck on "Listening…".
+- MoveAU's own voice is held while the microphone is open, so spoken directions are not picked up as a command.
+- With Directions open, the microphone is the first button on the right, above the route panel.
+- Not checked yet on a real iPhone. The browser check used a stand-in recogniser.

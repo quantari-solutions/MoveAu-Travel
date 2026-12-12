@@ -131,6 +131,32 @@ describe('routing helpers', () => {
     expect(route.steps.at(-1)).toMatchObject({ startIndex: 3, endIndex: 4 });
   });
 
+  it('goes through stops: each leg ends at its stop, which is not called the destination', () => {
+    const second = { shape: encode([LINE[3]!, [151.01, -33.805]]), maneuvers: [{ type: 1, instruction: 'Drive north.', time: 30, length: 0.556, begin_shape_index: 0, end_shape_index: 1 }, { type: 4, instruction: 'You have arrived at your destination.', verbal_pre_transition_instruction: 'You have arrived at your destination.', time: 0, length: 0, begin_shape_index: 1, end_shape_index: 1 }], summary: { length: 0.556, time: 30 } };
+    const first = { ...TRIP.legs[0]!, summary: { length: 1.482, time: 105 } };
+    const route = routeFromTrip({ legs: [first, second], summary: { length: 2.038, time: 135 } }, 'drive');
+    expect(route.legs).toEqual([
+      { distanceMetres: 1482, durationSeconds: 105, endMetres: 1482 },
+      { distanceMetres: 556, durationSeconds: 30, endMetres: 2038 },
+    ]);
+    // The first leg's arrival is the stop; only the last says destination.
+    expect(route.steps.filter((step) => /destination/.test(step.instruction))).toHaveLength(1);
+    expect(route.steps.find((step) => step.instruction === 'Arrive at your stop.')).toMatchObject({ spokenBefore: 'You have reached your stop.', type: 4 });
+    // A route without stops carries no legs.
+    expect(routeFromTrip(TRIP, 'drive').legs).toBeUndefined();
+  });
+
+  it('asks Valhalla to stop at each stop in order, with no alternatives', () => {
+    const request = valhallaRequest({ lng: 151, lat: -33.8 }, { lng: 151.1, lat: -33.9 }, 'drive', 2, { via: [{ lng: 151.02, lat: -33.82 }, { lng: 151.05, lat: -33.85 }] });
+    expect(request.locations).toEqual([
+      { lat: -33.8, lon: 151 },
+      { lat: -33.82, lon: 151.02, type: 'break' },
+      { lat: -33.85, lon: 151.05, type: 'break' },
+      { lat: -33.9, lon: 151.1 },
+    ]);
+    expect(request).not.toHaveProperty('alternates');
+  });
+
   it('asks Valhalla for the right costing and only drivers get alternatives', () => {
     expect(valhallaRequest({ lng: 151, lat: -33.8 }, { lng: 151.1, lat: -33.9 }, 'walk', 0)).toEqual({
       locations: [

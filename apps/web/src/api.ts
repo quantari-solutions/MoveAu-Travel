@@ -269,6 +269,8 @@ export interface Route {
   cameras: RouteCamera[];
   /** Roads on the route where mobile speed cameras operate (drivers only). */
   cameraRoads: RouteCameraRoad[];
+  /** One per leg when the route goes through stops: its length, time, and where along the route it ends (the stop). */
+  legs?: Array<{ distanceMetres: number; durationSeconds: number; endMetres: number }>;
 }
 
 export interface Place {
@@ -408,7 +410,7 @@ export const api = {
   assistant: (body: { text: string; near?: { lng: number; lat: number }; defaults?: { fuelType: FuelType; litres: number; consumption: number }; food?: import('@moveau/shared-types').FoodPreferences; suggestFood?: boolean; opalCard?: import('@moveau/shared-types').OpalCard }) =>
     request<AssistantAnswer>('/assistant/query', { method: 'POST', body: JSON.stringify(body) }),
   /** Routes from A to B with turn-by-turn steps, the live incidents and the cameras on the way. `avoid` keeps the route away from closures. */
-  directions: (body: { from: { lng: number; lat: number }; to: { lng: number; lat: number }; mode: TravelMode; alternatives?: boolean; preference?: RoutePreference; avoid?: Array<{ lng: number; lat: number }> }) =>
+  directions: (body: { from: { lng: number; lat: number }; to: { lng: number; lat: number }; via?: Array<{ lng: number; lat: number }>; mode: TravelMode; alternatives?: boolean; preference?: RoutePreference; avoid?: Array<{ lng: number; lat: number }> }) =>
     request<{ routes: Route[] }>('/directions', { method: 'POST', body: JSON.stringify(body) }),
   /** Three places to eat on the way (a driving route's shape) and three near the destination. Preferences are sent only with the request. */
   foodSuggest: (body: { along?: Array<{ lng: number; lat: number }>; near?: { lng: number; lat: number }; at?: string; minutes?: number; food?: import('@moveau/shared-types').FoodPreferences }) =>

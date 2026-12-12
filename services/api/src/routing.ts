@@ -59,6 +59,18 @@ export interface Route {
   cameras: RouteCamera[];
   /** Stretches of this route on roads where TfNSW says mobile speed cameras operate. */
   cameraRoads: RouteCameraRoad[];
+  /**
+   * One entry per leg when the route goes through stops (from → stop A → stop B → to):
+   * each leg's length and time, and how far along the whole route it ends. Absent for a route with no stops.
+   */
+  legs?: RouteLeg[];
+}
+
+export interface RouteLeg {
+  distanceMetres: number;
+  durationSeconds: number;
+  /** Distance from the start of the route to the end of this leg (the stop). */
+  endMetres: number;
 }
 
 export interface Place {
@@ -190,7 +202,7 @@ interface ValhallaManeuver {
 }
 
 interface ValhallaTrip {
-  legs: Array<{ maneuvers: ValhallaManeuver[]; shape: string }>;
+  legs: Array<{ maneuvers: ValhallaManeuver[]; shape: string; summary?: { length: number; time: number } }>;
   summary: { length: number; time: number };
   units?: string;
 }
@@ -207,21 +219,21 @@ export interface RouteOptions {
   preference?: RoutePreference;
   /** Points the route must keep away from, e.g. live road closures ahead (Valhalla's exclude_locations). */
   avoid?: LngLat[];
+  /** Stops to make on the way, in order. Valhalla does not offer alternative routes through stops. */
+  via?: LngLat[];
 }
 
 /** The Valhalla request for a route from A to B. Lengths come back in kilometres. */
 export function valhallaRequest(from: LngLat, to: LngLat, mode: TravelMode, alternates: number, options: RouteOptions = {}): Record<string, unknown> {
   const costing = COSTING[mode];
   return {
-    locations: [
-      { lat: from.lat, lon: from.lng },
-      { lat: to.lat, lon: to.lng },
-    ],
+    // Each stop is a "break": the route stops there, and the guidance for that leg ends there.
+    locations: [{ lat: from.lat, lon: from.lng }, ...(options.via ?? []).map((point) => ({ lat: point.lat, lon: point.lng, type: 'break' })), { lat: to.lat, lon: to.lng }],
     costing,
     ...(options.preference === 'shortest' ? { costing_options: { [costing]: { shortest: true } } } : {}),
     ...(options.avoid?.length ? { exclude_locations: options.avoid.slice(0, 20).map((point) => ({ lat: point.lat, lon: point.lng })) } : {}),
     directions_options: { units: 'kilometers', language: 'en-US' },
-    ...(alternates > 0 ? { alternates } : {}),
+    ...(alternates > 0 && !options.via?.length ? { alternates } : {}),
   };
 }
 
@@ -236,11 +248,35 @@ export function cumulativeAlong(line: Array<[number, number]>): number[] {
 export function routeFromTrip(trip: ValhallaTrip, mode: TravelMode): Omit<Route, 'incidents' | 'cameras' | 'cameraRoads'> {
   const geometry: Array<[number, number]> = [];
   const steps: RouteStep[] = [];
-  for (const leg of trip.legs) {
+  const legs: RouteLeg[] = [];
+  let travelled = 0;
+  trip.legs.forEach((leg, legIndex) => {
     const offset = geometry.length === 0 ? 0 : geometry.length - 1;
     const points = decodePolyline(leg.shape, 6);
     geometry.push(...(geometry.length === 0 ? points : points.slice(1)));
+    const lastLeg = legIndex === trip.legs.length - 1;
+    let legMetres = 0;
+    let legSeconds = 0;
     for (const maneuver of leg.maneuvers) {
+      legMetres += maneuver.length * 1000;
+      legSeconds += maneuver.time;
+      // The end of a leg before the last is a stop, not the destination: the app names the stop when it gets there.
+      const stopHere = !lastLeg && (maneuver.type === 4 || maneuver.type === 5 || maneuver.type === 6);
+      if (stopHere) {
+        steps.push({
+          instruction: 'Arrive at your stop.',
+          spokenBefore: 'You have reached your stop.',
+          spokenAlert: null,
+          spokenAfter: null,
+          type: maneuver.type,
+          streetNames: maneuver.street_names ?? [],
+          distanceMetres: Math.round(maneuver.length * 1000),
+          durationSeconds: Math.round(maneuver.time),
+          startIndex: maneuver.begin_shape_index + offset,
+          endIndex: maneuver.end_shape_index + offset,
+        });
+        continue;
+      }
       steps.push({
         instruction: maneuver.instruction,
         spokenBefore: maneuver.verbal_pre_transition_instruction ?? null,
@@ -254,8 +290,11 @@ export function routeFromTrip(trip: ValhallaTrip, mode: TravelMode): Omit<Route,
         endIndex: maneuver.end_shape_index + offset,
       });
     }
-  }
-  return { mode, distanceMetres: Math.round(trip.summary.length * 1000), durationSeconds: Math.round(trip.summary.time), geometry, steps };
+    const distanceMetres = Math.round((leg.summary?.length ?? legMetres / 1000) * 1000);
+    travelled += distanceMetres;
+    legs.push({ distanceMetres, durationSeconds: Math.round(leg.summary?.time ?? legSeconds), endMetres: travelled });
+  });
+  return { mode, distanceMetres: Math.round(trip.summary.length * 1000), durationSeconds: Math.round(trip.summary.time), geometry, steps, ...(legs.length > 1 ? { legs } : {}) };
 }
 
 // ---------------------------------------------------------------------------

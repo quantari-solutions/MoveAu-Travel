@@ -39,6 +39,26 @@ const GUESSES = 5;
 const PAUSE_MS = 2200;
 /** The longest a request may run. */
 const LIMIT_MS = 30_000;
+/** With nothing heard at all after this long, listening ends and says so, rather than waiting on "Listening…". */
+const SILENCE_MS = 8_000;
+
+/**
+ * Safari on iPhone and iPad: its recogniser often hands back nothing when asked
+ * to keep listening through pauses, so there it listens for one phrase and ends
+ * at the first pause by itself. (iPads report themselves as Macs with touch.)
+ */
+export function isAppleTouch(agent: string = typeof navigator === 'undefined' ? '' : navigator.userAgent, touchPoints: number = typeof navigator === 'undefined' ? 0 : navigator.maxTouchPoints): boolean {
+  return /iPhone|iPad|iPod/.test(agent) || (/Macintosh/.test(agent) && touchPoints > 1);
+}
+
+/** True while the microphone is listening: spoken announcements wait, so the phone does not hear itself. */
+let hushed = false;
+const quieters = new Set<() => void>();
+/** Stops every voice that is reading and keeps them quiet while listening. */
+export function hush(on: boolean): void {
+  hushed = on;
+  if (on) quieters.forEach((quiet) => quiet());
+}
 
 const ERROR_TEXT: Partial<Record<SpeechRecognitionErrorCode, string>> = {
   'not-allowed': 'Microphone access was refused. Allow the microphone for this site in your browser, or type your question.',
@@ -114,15 +134,18 @@ function useNativeVoiceInput(onHeard: OnHeard): VoiceInput {
           if (stopRecogniser) await SpeechRecognition.stop().catch(() => undefined);
           await Promise.all(handles.map((handle) => handle.remove()));
           session.current = null;
+          hush(false);
           setListening(false);
           setInterim('');
           if (guesses.length) heardRef.current(guesses);
           else setError("I didn't hear anything. Tap the microphone and try again, or type.");
         };
         session.current = { stop: () => finish() };
+        hush(true);
         setListening(true);
         await SpeechRecognition.start({ language: LISTEN_LANGUAGE, maxResults: GUESSES, partialResults: true, popup: false });
       } catch {
+        hush(false);
         setListening(false);
         setError('Speech input could not start. Type your question instead.');
       }
@@ -157,13 +180,20 @@ function useWebVoiceInput(onHeard: OnHeard): VoiceInput {
     active.current?.abort();
     const recogniser = new Recognition();
     recogniser.lang = LISTEN_LANGUAGE;
-    // Keep listening through short pauses; MoveAU ends the request after a longer one.
-    recogniser.continuous = true;
+    // Keep listening through short pauses; MoveAU ends the request after a longer one. Not on iPhone Safari, which then hears nothing.
+    const apple = isAppleTouch();
+    recogniser.continuous = !apple;
     recogniser.interimResults = true;
     recogniser.maxAlternatives = GUESSES;
     let guesses: string[] = [];
     let pause: ReturnType<typeof setTimeout> | undefined;
+    let heardAnything = false;
+    let failed = false;
     const limit = setTimeout(() => recogniser.stop(), LIMIT_MS);
+    // Nothing at all heard: stop, and say so, instead of leaving "Listening…" on screen.
+    const silence = setTimeout(() => {
+      if (!heardAnything) recogniser.stop();
+    }, SILENCE_MS);
     recogniser.onresult = (event) => {
       const stretches: string[][] = [];
       for (let index = 0; index < event.results.length; index += 1) {
@@ -173,30 +203,40 @@ function useWebVoiceInput(onHeard: OnHeard): VoiceInput {
         stretches.push(options);
       }
       guesses = clean(combineHeard(stretches, GUESSES));
+      if (guesses.length) heardAnything = true;
       setInterim(guesses[0] ?? '');
       clearTimeout(pause);
-      pause = setTimeout(() => recogniser.stop(), PAUSE_MS);
+      // iPhone Safari ends by itself at the pause; elsewhere MoveAU does.
+      if (!apple) pause = setTimeout(() => recogniser.stop(), PAUSE_MS);
     };
     recogniser.onerror = (event) => {
-      if (event.error !== 'aborted') setError(ERROR_TEXT[event.error] ?? 'Speech input stopped unexpectedly. Type your question instead.');
+      if (event.error === 'aborted') return;
+      failed = true;
+      setError(ERROR_TEXT[event.error] ?? 'Speech input stopped unexpectedly. Type your question instead.');
     };
     recogniser.onend = () => {
       clearTimeout(pause);
       clearTimeout(limit);
+      clearTimeout(silence);
+      hush(false);
       setListening(false);
       setInterim('');
       const current = active.current === recogniser;
       if (current) active.current = null;
       if (current && guesses.length) heardRef.current(guesses);
+      else if (current && !failed) setError("I didn't hear anything. Tap the microphone and speak straight after the tone, or type.");
     };
     active.current = recogniser;
     setError(null);
     setInterim('');
     try {
+      hush(true);
       recogniser.start();
       setListening(true);
     } catch {
+      hush(false);
       clearTimeout(limit);
+      clearTimeout(silence);
       setError('Speech input could not start. Type your question instead.');
     }
   }, [Recognition]);
@@ -339,6 +379,15 @@ export function useSpeech(preferredVoice: string | null = null): VoiceOutput {
     if (!supported || native) return;
     return () => speechSynthesis.cancel();
   }, [supported, native]);
+  // Quietened when the microphone starts listening.
+  const cancelRef = useRef<() => void>(() => undefined);
+  useEffect(() => {
+    const quiet = () => cancelRef.current();
+    quieters.add(quiet);
+    return () => {
+      quieters.delete(quiet);
+    };
+  }, []);
 
   const cancel = useCallback(() => {
     if (!supported) return;
@@ -354,7 +403,8 @@ export function useSpeech(preferredVoice: string | null = null): VoiceOutput {
 
   const speak = useCallback(
     (text: string, using?: RankedVoice | null) => {
-      if (!supported || !text) return;
+      // While the microphone listens, nothing is read aloud: the phone would hear itself.
+      if (!supported || !text || hushed) return;
       const chosen = using ?? voiceRef.current;
       const mine = ++turn.current;
       const done = () => {
@@ -435,5 +485,6 @@ export function useSpeech(preferredVoice: string | null = null): VoiceOutput {
     },
     [supported, native],
   );
+  cancelRef.current = cancel;
   return { supported, speaking, natural, voice, voices, speak, cancel };
 }

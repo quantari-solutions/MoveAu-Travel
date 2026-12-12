@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import type { Place, RoutePreference } from './api';
+import { alongQuery } from './stops';
 import type { Travel } from './ways';
 
 /**
@@ -11,6 +12,8 @@ import type { Travel } from './ways';
 export type Command =
   | { type: 'navigate'; to: Place; travel?: Travel }
   | { type: 'navigate-to'; query: string; travel?: Travel }
+  /** Find something along the route and add it as a stop: "find me an Indian restaurant on the way". */
+  | { type: 'along'; query: string }
   | { type: 'mode'; travel: Travel }
   | { type: 'preference'; preference: RoutePreference }
   | { type: 'start' }
@@ -24,8 +27,8 @@ export type Command =
   | { type: 'food' }
   | { type: 'fuel' };
 
-/** A screen's answer: `true` when it acted; a string when it could not, said to the traveller. */
-export type CommandResult = true | string;
+/** A screen's answer: `true` when it acted; a string to say; or a promise of one, for an answer that needs a search first. */
+export type CommandResult = true | string | Promise<string>;
 type Handler = (command: Command) => CommandResult | void;
 
 const handlers = new Set<Handler>();
@@ -37,10 +40,11 @@ export function sendCommand(command: Command): CommandResult | null {
   let answer: CommandResult | null = null;
   for (const handler of handlers) {
     const result = handler(command);
-    if (result === true) return true;
+    if (result === true || result instanceof Promise) return result;
     if (typeof result === 'string' && answer === null) answer = result;
   }
-  if (answer === null) pending = { command, at: Date.now() };
+  // "Find … on the way" belongs to the trip on screen now; it never waits for a later one.
+  if (answer === null && command.type !== 'along') pending = { command, at: Date.now() };
   return answer;
 }
 
@@ -90,6 +94,9 @@ export function localCommand(said: string): Command | null {
     const how = travel ? (travel[1] === 'car' ? 'drive' : travel[1] === 'foot' ? 'walk' : travel[1] === 'bike' || travel[1] === 'bicycle' ? 'cycle' : 'transit') : undefined;
     return query ? { type: 'navigate-to', query, ...(how ? { travel: how } : {}) } : null;
   }
+  // "Find me an Indian restaurant on the way", "add a stop at Woolworths": before the food and fuel phrases, which would only list what is coming up.
+  const wanted = alongQuery(text);
+  if (wanted) return { type: 'along', query: wanted };
   if (/\b(end|stop|cancel|finish|exit)\b.*\b(navigation|navigating|directions|guidance|the trip|the route|route)\b|^(?:stop|end|cancel) ?(?:it|now|please)?$/.test(text)) return { type: 'end' };
   if (/\b(mute|be quiet|stop talking|quiet please|silence)\b/.test(text)) return { type: 'mute' };
   if (/\b(unmute|talk to me|speak to me|voice on|start talking)\b/.test(text)) return { type: 'unmute' };

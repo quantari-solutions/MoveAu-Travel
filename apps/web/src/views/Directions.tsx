@@ -39,6 +39,7 @@ import { onBack, tap } from '../native';
 import { farWords, instantPlaces, placeKind, placesCredit, SEARCH_DEBOUNCE_MS, searchPlaces } from '../places';
 import { foodToSend, opalCardToSend, type Settings } from '../settings';
 import { useSpeech } from '../voice';
+import { bestStopAlong, insertByRoute, MAX_STOPS, moveStop, pointAlong, spokenQuery, stopLetter, stopsReached } from '../stops';
 import { useCommands, type Command, type CommandResult } from '../commands';
 import { requestTrip } from '../mapFocus';
 
@@ -62,6 +63,15 @@ const SOURCE = 'moveau-route';
 const LAYERS = ['route-alt', 'route-casing', 'route-main'];
 /** How close an incident must be to the line to count as on the route. */
 const NEAR_ROUTE = { drive: 150, walk: 60, cycle: 60 } as const;
+
+/** Quick kinds of stop, as in other maps apps' "add stop" screen. */
+const STOP_KINDS = [
+  { label: 'Petrol', query: 'petrol station', icon: 'fuel' },
+  { label: 'Restaurants', query: 'restaurant', icon: 'food' },
+  { label: 'Coffee', query: 'coffee', icon: 'food' },
+  { label: 'Supermarket', query: 'supermarket', icon: 'saved' },
+  { label: 'EV charging', query: 'EV charging station', icon: 'update' },
+] as const;
 
 const minutes = (seconds: number) => duration(Math.max(1, Math.round(seconds / 60)));
 
@@ -182,7 +192,12 @@ export function Directions({
   const [stage, setStage] = useState<Stage>(initialDestination ? 'preview' : 'search');
   const [to, setTo] = useState<Place | null>(initialDestination);
   const [from, setFrom] = useState<Place | null>(null);
-  const [editing, setEditing] = useState<'to' | 'from'>('to');
+  const [editing, setEditing] = useState<'to' | 'from' | 'stop'>('to');
+  /** Stops on the way, in order, not yet reached. */
+  const [stops, setStops] = useState<Place[]>([]);
+  const stopsRef = useRef(stops);
+  stopsRef.current = stops;
+  const stopKey = stops.map((stop) => `${stop.location.lng},${stop.location.lat}`).join(';');
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<Place[] | null>(null);
   const [searchNote, setSearchNote] = useState<string | null>(null);
@@ -222,7 +237,8 @@ export function Directions({
   );
   const input = useRef<HTMLInputElement>(null);
   const panel = useRef<HTMLDivElement>(null);
-  const nav = useRef<{ tracker: Tracker; announcer: Announcer; lastReroute: number; heard: Set<string>; warned: Set<string>; along: number[]; cameras: RouteCamera[]; cameraRoads: Route['cameraRoads']; checking: boolean; food: Array<{ pick: FoodPick; metresAlong: number }>; fed: Set<string> } | null>(null);
+  const nav = useRef<{ tracker: Tracker; announcer: Announcer; lastReroute: number; heard: Set<string>; warned: Set<string>; along: number[]; cameras: RouteCamera[]; cameraRoads: Route['cameraRoads']; checking: boolean; food: Array<{ pick: FoodPick; metresAlong: number }>; fed: Set<string>; legStops: Place[]; reached: number } | null>(null);
+  const stopMarkers = useRef<Marker[]>([]);
   const destinationMarker = useRef<Marker | null>(null);
   const origin = useRef<{ lng: number; lat: number } | null>(null);
   const route = routes?.[selected] ?? null;
@@ -287,7 +303,10 @@ export function Directions({
   const choose = (place: Place) => {
     tap();
     if (editing === 'from') setFrom(place);
-    else setTo(place);
+    else if (editing === 'stop') {
+      setStops((current) => [...current, place].slice(0, MAX_STOPS));
+      setEditing('to');
+    } else setTo(place);
     setQuery('');
     setResults(null);
     setStage('preview');
@@ -298,12 +317,12 @@ export function Directions({
   const haveStart = start !== null;
   const [retry, setRetry] = useState(0);
   const loadRoutes = useCallback(
-    async (begin: { lng: number; lat: number }, end: Place, travel: TravelMode) => {
+    async (begin: { lng: number; lat: number }, end: Place, travel: TravelMode, via: Place[] = []) => {
       setLoading(true);
       setRouteNote(null);
       origin.current = begin;
       try {
-        const answer = await api.directions({ from: begin, to: end.location, mode: travel, alternatives: true, preference: travel === 'drive' ? preference : 'fastest' });
+        const answer = await api.directions({ from: begin, to: end.location, ...(via.length ? { via: via.map((stop) => stop.location) } : {}), mode: travel, alternatives: true, preference: travel === 'drive' ? preference : 'fastest' });
         setRoutes(answer.data.routes);
         setSelected(0);
       } catch (error) {
@@ -328,9 +347,9 @@ export function Directions({
   );
   useEffect(() => {
     if (stage !== 'preview' || !to || !haveStart) return;
-    void loadRoutes(start!, to, mode);
+    void loadRoutes(start!, to, mode, stopsRef.current);
     // A new position does not reload the preview; the route starts where the traveller was when it was asked for.
-  }, [stage, to, from, mode, haveStart, retry, loadRoutes]);
+  }, [stage, to, from, mode, haveStart, retry, loadRoutes, stopKey]);
 
   useEffect(() => {
     try {
@@ -433,6 +452,21 @@ export function Directions({
     destinationMarker.current.setLngLat([to.location.lng, to.location.lat]).addTo(map);
   }, [map, to]);
 
+  // Stops on the map, lettered A, B… in the order they are made.
+  useEffect(() => {
+    stopMarkers.current.forEach((marker) => marker.remove());
+    stopMarkers.current = [];
+    if (!map) return;
+    stops.forEach((stop, index) => {
+      const element = document.createElement('div');
+      element.className = 'stop-pin';
+      element.textContent = stopLetter(index);
+      element.setAttribute('role', 'img');
+      element.setAttribute('aria-label', `Stop ${stopLetter(index)}: ${stop.name}`);
+      stopMarkers.current.push(new Marker({ element }).setLngLat([stop.location.lng, stop.location.lat]).addTo(map));
+    });
+  }, [map, stopKey]);
+
   // Fit the routes on screen in the preview.
   useEffect(() => {
     if (!map || !routes?.length || stage !== 'preview') return;
@@ -450,6 +484,7 @@ export function Directions({
   useEffect(
     () => () => {
       destinationMarker.current?.remove();
+      stopMarkers.current.forEach((marker) => marker.remove());
       if (map) {
         clearRoutes(map);
         map.easeTo({ padding: { top: 0, bottom: 0, left: 0, right: 0 }, pitch: 0, bearing: 0, duration: 400 });
@@ -468,7 +503,7 @@ export function Directions({
       .map((pick) => ({ pick, ...alongRoute(pick.place.location, route.geometry, along) }))
       .filter((item) => item.metresOff <= 600)
       .sort((a, b) => a.metresAlong - b.metresAlong);
-    nav.current = { tracker: track(route), announcer: announcer(), lastReroute: 0, heard: new Set(), warned: new Set(), along, cameras: route.cameras, cameraRoads: route.cameraRoads, checking: false, food: foodAlong, fed: new Set() };
+    nav.current = { tracker: track(route), announcer: announcer(), lastReroute: 0, heard: new Set(), warned: new Set(), along, cameras: route.cameras, cameraRoads: route.cameraRoads, checking: false, food: foodAlong, fed: new Set(), legStops: [...stopsRef.current], reached: 0 };
     setLiveIncidents(route.incidents);
     setCameraCard(null);
     setFoodCard(null);
@@ -505,7 +540,8 @@ export function Directions({
       say('Rerouting.');
       try {
         const travel = routeRef.current?.mode ?? 'drive';
-        const answer = await api.directions({ from: here, to: to.location, mode: travel, alternatives: false, preference: travel === 'drive' ? preference : 'fastest' });
+        const via = stopsRef.current.map((stop) => stop.location);
+        const answer = await api.directions({ from: here, to: to.location, ...(via.length ? { via } : {}), mode: travel, alternatives: false, preference: travel === 'drive' ? preference : 'fastest' });
         const next = answer.data.routes[0];
         if (!next || !nav.current) return;
         follow(next);
@@ -523,7 +559,7 @@ export function Directions({
     if (!nav.current) return;
     const along = cumulative(next.geometry);
     nav.current = {
-      ...nav.current, tracker: track(next), announcer: announcer(), along, cameras: next.cameras, cameraRoads: next.cameraRoads,
+      ...nav.current, tracker: track(next), announcer: announcer(), along, cameras: next.cameras, cameraRoads: next.cameraRoads, legStops: [...stopsRef.current], reached: 0,
       food: nav.current.food.map((item) => ({ pick: item.pick, ...alongRoute(item.pick.place.location, next.geometry, along) })).filter((item) => item.metresOff <= 600).sort((a, b) => a.metresAlong - b.metresAlong),
     };
     setRoutes([next]);
@@ -551,6 +587,52 @@ export function Directions({
     autoStart.current = false;
     beginRef.current();
   }, [routes, stage, mode]);
+  /**
+   * "Find me an Indian restaurant on the way": searches near the road ahead, picks the match closest to the
+   * route that the driver has not passed, and adds it as a stop. While driving the route changes at once.
+   * With no destination yet, the nearest match becomes the destination.
+   */
+  const addAlong = useCallback(
+    async (query: string): Promise<string> => {
+      const words = spokenQuery(query);
+      const current = routeRef.current;
+      if (!to || !current) {
+        const found = await searchPlaces(query, fixRef.current);
+        const place = found[0];
+        if (!place) return `I couldn't find ${words} near you.`;
+        setTo(place);
+        setStage('preview');
+        return `Directions to ${place.name}${place.address ? `, ${place.address}` : ''}.`;
+      }
+      if (stopsRef.current.length >= MAX_STOPS) return `This trip already has ${MAX_STOPS} stops. Remove one first.`;
+      const driving = stage === 'navigate';
+      const here = driving ? (progressRef.current?.snap.metresAlong ?? 0) : 0;
+      // Asked near two points ahead, so a long drive finds places further on as well as close by.
+      const probes = [pointAlong(current.geometry, here + 3_000), pointAlong(current.geometry, here + 15_000)].filter((point): point is { lng: number; lat: number } => point !== null);
+      const answers = await Promise.all(probes.map((probe) => searchPlaces(query, probe).catch(() => [] as Place[])));
+      const seen = new Set<string>();
+      const candidates = answers.flat().filter((place) => {
+        const key = `${place.name}|${place.location.lng.toFixed(4)},${place.location.lat.toFixed(4)}`;
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+      const best = bestStopAlong(candidates, current.geometry, here);
+      if (!best) return `I couldn't find ${words} near your route.`;
+      if (stopsRef.current.some((stop) => stop.name === best.place.name && Math.abs(stop.location.lat - best.place.location.lat) < 0.001)) return `${best.place.name} is already a stop.`;
+      const next = insertByRoute(stopsRef.current, best.place, current.geometry);
+      stopsRef.current = next;
+      setStops(next);
+      if (driving) {
+        const position = fixRef.current;
+        if (position) void reroute({ lng: position.lng, lat: position.lat });
+      }
+      const off = best.metresOff > 150 ? `, ${spokenDistance(best.metresOff)} off your route` : ', right on your route';
+      const ahead = driving ? ` It's about ${spokenDistance(best.metresAlong - here)} ahead.` : '';
+      return `Adding ${best.place.name} as a stop${off}.${ahead}`;
+    },
+    [to, stage, reroute],
+  );
   const foodWords = (picks: FoodPick[]) => picks.slice(0, 3).map((pick) => `${pick.place.name}${pick.why ? `, ${pick.why}` : ''}`).join('. ');
   useCommands(
     useCallback(
@@ -566,6 +648,7 @@ export function Directions({
             if (navigating) endNavigation();
             nav.current = null;
             setFrom(null);
+            setStops([]);
             setTo(command.to);
             setQuery('');
             setResults(null);
@@ -639,13 +722,15 @@ export function Directions({
             if (!picks.length) return food === null && briefing === null ? 'Still looking for places to eat.' : 'No places to eat were found for this trip.';
             return `${mode === 'drive' ? 'On the way' : 'Near your destination'}: ${foodWords(picks)}.`;
           }
+          case 'along':
+            return addAlong(command.query);
           case 'fuel':
             return fuelPrice !== null ? `Fuel is about ${(fuelPrice / 100).toFixed(2)} dollars a litre around here. Open Nearby for the cheapest stations.` : 'Open Nearby for the cheapest fuel stations around you.';
           default:
             return 'I did not get that.';
         }
       },
-      [stage, mode, to, endNavigation, onTheWay, food, briefing, fuelPrice],
+      [stage, mode, to, endNavigation, onTheWay, food, briefing, fuelPrice, addAlong],
     ),
   );
 
@@ -659,6 +744,17 @@ export function Directions({
       setArrived(true);
       say(`You have arrived at ${to?.name ?? 'your destination'}.`);
       return;
+    }
+    // A stop is reached when the driver passes the end of its leg: it is named, and comes off the list.
+    const reachedNow = stopsReached(route.legs, now.snap.metresAlong, route.mode === 'drive' ? 40 : 15);
+    if (!now.offRoute && reachedNow > state.reached) {
+      const stop = state.legStops[reachedNow - 1];
+      state.reached = reachedNow;
+      if (stop) {
+        setStops((current) => current.filter((item) => item !== stop));
+        const next = state.legStops[reachedNow];
+        say(`You've reached ${stop.name}. ${next ? `Next stop, ${next.name}.` : `Then on to ${to?.name ?? 'your destination'}.`}`);
+      }
     }
     if (now.offRoute) {
       if (Date.now() - state.lastReroute > 12_000) void reroute({ lng: fix.lng, lat: fix.lat });
@@ -751,7 +847,8 @@ export function Directions({
       state.checking = true;
       try {
         const avoid = closuresAhead(liveIncidentsRef.current, now.snap.metresAlong);
-        const answer = await api.directions({ from: { lng: here.lng, lat: here.lat }, to: to.location, mode: 'drive', alternatives: true, preference, avoid });
+        const via = stopsRef.current.map((stop) => stop.location);
+        const answer = await api.directions({ from: { lng: here.lng, lat: here.lat }, to: to.location, ...(via.length ? { via } : {}), mode: 'drive', alternatives: true, preference, avoid });
         if (cancelled || !nav.current) return;
         const current = routeRef.current;
         if (!current) return;
@@ -950,6 +1047,7 @@ export function Directions({
                 {minutes(secondsLeft)} · {shortDistance(progress?.metresLeft ?? route.distanceMetres)}
               </span>
             ) : null}
+            {!arrived && stops[0] ? <span className="faint nav-next-stop">Next stop: {stops[0].name}</span> : null}
           </div>
           <button type="button" className="icon-btn" aria-label={voiceOn ? 'Mute directions' : 'Speak directions'} aria-pressed={voiceOn} onClick={() => { setVoiceOn((on) => !on); speech.cancel(); }}>
             <Icon name={voiceOn ? 'volume' : 'mute'} />
@@ -973,10 +1071,30 @@ export function Directions({
         <span className="dir-dot from" aria-hidden="true" />
         <span className="dir-label">{from ? from.name : 'Your location'}</span>
       </button>
+      {stops.map((stop, index) => (
+        <div key={`${stop.name}|${stop.location.lng},${stop.location.lat}`} className="dir-field dir-stop">
+          <span className="stop-letter" aria-hidden="true">{stopLetter(index)}</span>
+          <span className="dir-label">{stop.name}</span>
+          <button type="button" className="icon-btn small" aria-label={`Move ${stop.name} earlier`} disabled={index === 0} onClick={() => { tap(); setStops((current) => moveStop(current, index, -1)); }}>
+            <Icon name="chevron" />
+          </button>
+          <button type="button" className="icon-btn small down" aria-label={`Move ${stop.name} later`} disabled={index === stops.length - 1} onClick={() => { tap(); setStops((current) => moveStop(current, index, 1)); }}>
+            <Icon name="chevron" />
+          </button>
+          <button type="button" className="icon-btn small" aria-label={`Remove stop ${stop.name}`} onClick={() => { tap(); setStops((current) => current.filter((_, at) => at !== index)); }}>
+            <Icon name="close" />
+          </button>
+        </div>
+      ))}
       <button type="button" className={`dir-field${stage === 'search' && editing === 'to' ? ' active' : ''}`} onClick={() => { setEditing('to'); setStage('search'); }}>
         <span className="dir-dot to" aria-hidden="true" />
         <span className={`dir-label${to ? '' : ' faint'}`}>{to ? to.name : 'Choose a destination'}</span>
       </button>
+      {to && mode === 'drive' && stops.length < MAX_STOPS ? (
+        <button type="button" className={`dir-add-stop${stage === 'search' && editing === 'stop' ? ' active' : ''}`} onClick={() => { tap(); setEditing('stop'); setStage('search'); }}>
+          <span aria-hidden="true">+</span> Add stop
+        </button>
+      ) : null}
     </div>
   );
 
@@ -999,13 +1117,22 @@ export function Directions({
               enterKeyHint="search"
               autoComplete="off"
               value={query}
-              placeholder={editing === 'from' ? 'Start from…' : 'Search for a place or address'}
-              aria-label={editing === 'from' ? 'Where to start from' : 'Where to'}
+              placeholder={editing === 'from' ? 'Start from…' : editing === 'stop' ? 'Add a stop: a place, address or "petrol"' : 'Search for a place or address'}
+              aria-label={editing === 'from' ? 'Where to start from' : editing === 'stop' ? 'Add a stop' : 'Where to'}
               onChange={(event) => setQuery(event.target.value)}
             />
           </form>
         </div>
         {to || from ? fields : null}
+        {editing === 'stop' && !query ? (
+          <div className="map-chips dir-categories" role="group" aria-label="Kinds of stop">
+            {STOP_KINDS.map((kind) => (
+              <button key={kind.query} type="button" className="chip glass small" onClick={() => { tap(); setQuery(kind.query); }}>
+                <Icon name={kind.icon} /> {kind.label}
+              </button>
+            ))}
+          </div>
+        ) : null}
         <div className="dir-results">
           {editing === 'from' ? (
             <button type="button" className="dir-result" onClick={() => { setFrom(null); setStage(to ? 'preview' : 'search'); setEditing('to'); }}>
@@ -1067,6 +1194,11 @@ export function Directions({
         <div className="notice calm" role="status">{routeNote}</div>
       ) : routes ? (
         <>
+          {stops.length && route ? (
+            <p className="dir-total">
+              Total trip: <strong>{minutes(route.durationSeconds)}</strong> ({shortDistance(route.distanceMetres)}) with {stops.length === 1 ? '1 stop' : `${stops.length} stops`}
+            </p>
+          ) : null}
           <div className="dir-routes" role="listbox" aria-label="Routes">
             {routes.map((item, index) => {
               const road = via(item);

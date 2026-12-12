@@ -9,6 +9,8 @@ import { networkCode, placesFromStopFinder, stopFinderParams, TfnswError, type T
 import type { SuburbIndex } from '../suburbs';
 const ROUTE_NOTICE = 'Route and directions: © OpenStreetMap contributors, routed by Valhalla. Travel times do not include live traffic; incidents are live.';
 const AVOID_LIMIT = 20;
+/** The most stops a route can make between its start and its destination. */
+export const STOP_LIMIT = 8;
 const PLACES_NOTICE = 'Places: Transport for NSW, © OpenStreetMap contributors (Photon), and the Australian Postcodes table (matthewproctor.com).';
 const GOOGLE_PLACES_NOTICE = 'Places: Powered by Google, Transport for NSW, © OpenStreetMap contributors (Photon), and the Australian Postcodes table (matthewproctor.com).';
 /** Google is asked once the words are long enough to name a business; two letters would spend the allowance on nothing. */
@@ -248,7 +250,7 @@ export function directionsRoutes(app: FastifyInstance, context: AppContext, deps
     },
   );
 
-  app.post<{ Body: { from: { lng: number; lat: number }; to: { lng: number; lat: number }; mode?: TravelMode; alternatives?: boolean; preference?: RoutePreference; avoid?: Array<{ lng: number; lat: number }> } }>(
+  app.post<{ Body: { from: { lng: number; lat: number }; to: { lng: number; lat: number }; via?: Array<{ lng: number; lat: number }>; mode?: TravelMode; alternatives?: boolean; preference?: RoutePreference; avoid?: Array<{ lng: number; lat: number }> } }>(
     '/directions',
     {
       config: { rateLimit: { max: 40, timeWindow: '1 minute' } },
@@ -262,6 +264,7 @@ export function directionsRoutes(app: FastifyInstance, context: AppContext, deps
           properties: {
             from: point,
             to: point,
+            via: { type: 'array', maxItems: STOP_LIMIT, items: point, description: 'Stops to make on the way, in order. A route through stops has no alternatives.' },
             mode: { type: 'string', enum: ['drive', 'walk', 'cycle'], default: 'drive' },
             alternatives: { type: 'boolean', default: true },
             preference: { type: 'string', enum: ROUTE_PREFERENCES, default: 'fastest', description: "'fastest' by the router's estimate (no live traffic), or 'shortest' by distance." },
@@ -274,15 +277,16 @@ export function directionsRoutes(app: FastifyInstance, context: AppContext, deps
       if (!context.config.ENABLE_ROUTING) throw new ApiError(503, 'NOT_AVAILABLE', 'Directions are switched off on this server.');
       const { from, to } = request.body;
       const mode = request.body.mode ?? 'drive';
-      const alternates = request.body.alternatives === false || mode !== 'drive' ? 0 : 2;
+      const via = request.body.via ?? [];
+      const alternates = request.body.alternatives === false || mode !== 'drive' || via.length ? 0 : 2;
       const preference: RoutePreference = request.body.preference ?? 'fastest';
       const avoid = (request.body.avoid ?? []).slice(0, AVOID_LIMIT);
       const now = context.now();
       // Rounded to about a metre, so repeated requests while navigating reuse the answer.
-      const key = [from.lng, from.lat, to.lng, to.lat, ...avoid.flatMap((p) => [p.lng, p.lat])].map((value) => value.toFixed(5)).join(',') + `|${mode}|${alternates}|${preference}`;
+      const key = [from.lng, from.lat, to.lng, to.lat, ...avoid.flatMap((p) => [p.lng, p.lat])].map((value) => value.toFixed(5)).join(',') + `|via:${via.map((p) => `${p.lng.toFixed(5)},${p.lat.toFixed(5)}`).join(';')}|${mode}|${alternates}|${preference}`;
       let routes = routeCache.get(key, now);
       if (!routes) {
-        const url = `${context.config.VALHALLA_URL.replace(/\/$/, '')}/route?json=${encodeURIComponent(JSON.stringify(valhallaRequest(from, to, mode, alternates, { preference, avoid })))}`;
+        const url = `${context.config.VALHALLA_URL.replace(/\/$/, '')}/route?json=${encodeURIComponent(JSON.stringify(valhallaRequest(from, to, mode, alternates, { preference, avoid, via })))}`;
         const { status, body } = await getJson<ValhallaResponse>(deps, url, 'routing');
         if (!body.trip) {
           // Valhalla answers 400 with an error code when it cannot route between the points (e.g. no road nearby).

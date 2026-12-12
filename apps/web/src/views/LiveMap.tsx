@@ -974,14 +974,16 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
 
       {!navigating ? (
         <div className={`map-fabs${directionsOpen ? ' raised' : ''}`}>
+          {/* With Directions open the panel covers the lower map: the microphone goes first so it is never hidden. */}
+          {directionsOpen ? <VoiceCommand settings={settings} update={onSettings} navigating={false} /> : null}
           {Math.abs(bearing) > 1 ? (
             <button type="button" className="fab glass" aria-label="Point the map north" onClick={() => mapRef.current?.easeTo({ bearing: 0, pitch: 0, duration: 500 })}>
               <span className="compass-needle" style={{ transform: `rotate(${-bearing}deg)` }} aria-hidden="true">▲</span>
             </button>
           ) : null}
-          <button type="button" className={`fab glass share${share ? ' on' : ''}`} aria-label="Share live location" title="Share live location" aria-pressed={share !== null} onClick={() => { tap(); setSelected({ kind: 'share' }); }}>
+          {!directionsOpen ? <button type="button" className={`fab glass share${share ? ' on' : ''}`} aria-label="Share live location" title="Share live location" aria-pressed={share !== null} onClick={() => { tap(); setSelected({ kind: 'share' }); }}>
             <Icon name="share" />
-          </button>
+          </button> : null}
           <button type="button" className={`fab glass satellite${satellite ? ' on' : ''}`} aria-label={satellite ? 'Street map' : 'Satellite'} title={satellite ? 'Street map' : 'Satellite'} aria-pressed={satellite} onClick={() => { tap(); onSettings({ mapStyle: satellite ? 'light' : 'satellite' }); }}>
             <Icon name="layers" />
           </button>
@@ -993,7 +995,6 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
               <Icon name="directions" />
             </button>
           ) : null}
-          {directionsOpen ? <VoiceCommand settings={settings} update={onSettings} navigating={false} /> : null}
         </div>
       ) : (
         <VoiceCommand settings={settings} update={onSettings} navigating />
