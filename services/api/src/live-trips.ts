@@ -1,6 +1,6 @@
 import { estimateDrive, estimateWalk, straightMetres } from '@moveau/journey-planner';
 import type { LngLat } from '@moveau/shared-types';
-import { bestLiveJourney, type LiveParkAndRide, type LiveTransitJourney, type ParkingRecordLike, type RoadTime, type TripData } from '@moveau/trips';
+import { bestLiveJourney, type LiveParkAndRide, type LiveRideToStation, type LiveTransitJourney, type ParkingRecordLike, type RoadTime, type TripData } from '@moveau/trips';
 import { routeFromTrip, USER_AGENT, valhallaRequest, type TravelMode, type ValhallaResponse } from './routing';
 import type { RailDistances } from './opal-fares';
 import { journeysFromTrip, shapeOf, TfnswError, tripParams, type TfnswClient, type TripEnd } from './tfnsw';
@@ -119,6 +119,40 @@ export function parkAndRideCandidates(from: LngLat, to: LngLat, records: Parking
     .map((site) => site.record);
 }
 
+const RAIL_MODES = new Set(['train', 'metro', 'light_rail', 'ferry']);
+const TAXI_MINUTES = 4;
+
+/**
+ * Stations worth a taxi, rideshare or a lift: where the journeys found first
+ * board a train, metro, light rail or ferry after a walk or bus of eight
+ * minutes or more, and the stations of Park&Ride car parks on the way (a
+ * taxi needs no space). Each is at least 1.2 km from the start, on the way,
+ * and listed once, nearest first.
+ */
+export function rideToStationCandidates(from: LngLat, to: LngLat, journeys: LiveTransitJourney[], parkAndRide: ParkingRecordLike[], limit = 3): Array<{ name: string; location: LngLat }> {
+  const direct = straightMetres(from, to);
+  const found: Array<{ name: string; location: LngLat; metres: number }> = [];
+  const add = (name: string | null | undefined, location: LngLat | null | undefined) => {
+    if (!name || !location) return;
+    const metres = straightMetres(from, location);
+    const onward = straightMetres(location, to);
+    if (metres < 1_200 || metres > 25_000 || onward >= direct - 1_000 || (metres + onward) / direct > 1.35) return;
+    if (found.some((item) => straightMetres(item.location, location) < 300)) return;
+    found.push({ name: name.replace(/^Park&Ride – /, ''), location, metres });
+  };
+  for (const journey of journeys) {
+    const board = journey.legs.findIndex((item) => RAIL_MODES.has(item.mode));
+    if (board <= 0) continue;
+    const access = journey.legs.slice(0, board);
+    const accessMinutes = (access[access.length - 1]!.endAt - access[0]!.startAt) / 60_000;
+    if (accessMinutes < 8) continue;
+    const first = journey.legs[board]!;
+    add(first.from, first.fromLocation);
+  }
+  for (const record of parkAndRide) if (record.facility.category === 'park_and_ride') add(record.facility.name, record.facility.location);
+  return found.sort((a, b) => a.metres - b.metres).slice(0, limit).map(({ name, location }) => ({ name, location }));
+}
+
 export async function gatherLiveTrip(deps: LiveTripDeps, input: LiveTripInput): Promise<{ live: TripData['live']; roads: NonNullable<TripData['roads']> }> {
   const { from, to, at, timeKind } = input;
   const direct = straightMetres(from, to);
@@ -187,9 +221,34 @@ export async function gatherLiveTrip(deps: LiveTripDeps, input: LiveTripInput): 
     };
   })();
 
-  const [[drive, walk, cycle], transit, parkAndRide] = await Promise.all([roadsPromise, transitPromise, parkAndRidePromise]);
+  // Taxi, rideshare or a lift to a station on the way, then public transport: the stations come from the journeys found, so it waits for them.
+  const rideToStationPromise = transitPromise.then(async (transit): Promise<{ site: LiveRideToStation | null; gap: string | null }> => {
+    if (direct < 3_000) return { site: null, gap: 'A short trip: a taxi to a station would not help.' };
+    const candidates = rideToStationCandidates(from, to, transit.journeys, input.parkAndRide);
+    if (!candidates.length) return { site: null, gap: 'No station worth a taxi or lift lies on the way: the journeys found start with a short walk, or no station is between here and there.' };
+    const tried = await Promise.all(
+      candidates.map(async (station) => {
+        const drive = (await roadTime(deps, from, station.location, 'drive')) ?? { ...estimateDrive(from, station.location, at), source: 'estimate' as const };
+        const transitAt = timeKind === 'arrive' ? at : at + (drive.minutes + TAXI_MINUTES) * 60_000;
+        try {
+          const journeys = await planTransit(deps, station.location, to, transitAt, timeKind, 'ride_to_station');
+          const journey = bestLiveJourney(journeys, timeKind, transitAt);
+          return journey ? { station, drive, journey } : null;
+        } catch {
+          return null;
+        }
+      }),
+    );
+    const found = tried.filter((item): item is NonNullable<typeof item> => item !== null);
+    if (!found.length) return { site: null, gap: 'Transport for NSW found no public transport from the stations on the way.' };
+    const leaveHome = (item: (typeof found)[number]) => item.journey.departAt - (item.drive.minutes + TAXI_MINUTES) * 60_000;
+    const best = [...found].sort((a, b) => (timeKind === 'arrive' ? leaveHome(b) - leaveHome(a) : a.journey.arriveAt - b.journey.arriveAt))[0]!;
+    return { site: { name: best.station.name, location: best.station.location, drive: { km: best.drive.km, minutes: best.drive.minutes, source: best.drive.source }, journey: best.journey }, gap: null };
+  });
+
+  const [[drive, walk, cycle], transit, parkAndRide, rideToStation] = await Promise.all([roadsPromise, transitPromise, parkAndRidePromise, rideToStationPromise]);
   return {
-    live: { transit, parkAndRide: parkAndRide.site, parkAndRideGap: parkAndRide.gap },
+    live: { transit, parkAndRide: parkAndRide.site, parkAndRideGap: parkAndRide.gap, rideToStation: rideToStation.site, rideToStationGap: rideToStation.gap },
     roads: { ...(drive ? { drive } : {}), ...(walk ? { walk } : {}), ...(cycle ? { cycle } : {}) },
   };
 }

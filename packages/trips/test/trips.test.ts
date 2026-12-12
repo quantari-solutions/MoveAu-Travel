@@ -179,7 +179,7 @@ describe('the briefing', () => {
 
   it('covers every mode and recommends one with a reason', () => {
     const briefing = planTrip(request, data);
-    expect(briefing.modes.map((mode) => mode.kind)).toEqual(['drive', 'public_transport', 'park_and_ride', 'walk', 'cycle']);
+    expect(briefing.modes.map((mode) => mode.kind)).toEqual(['drive', 'public_transport', 'park_and_ride', 'ride_to_station', 'walk', 'cycle']);
     expect(briefing.recommended).toBe('public_transport');
     expect(briefing.recommendation).toMatch(/quickest/);
     expect(briefing.modes.find((mode) => mode.kind === 'public_transport')!.disruptions.map((item) => item.id)).toEqual(['demo-alert-1']);
@@ -228,6 +228,23 @@ describe('the briefing', () => {
     const live = { transit: { journeys: [byBus, byAlert, metro], gap: null }, parkAndRide: null, parkAndRideGap: 'none' };
     const transit = planTrip(request, { ...data, network: null, live }).modes.find((mode) => mode.kind === 'public_transport')!;
     expect(transit.options!.map((option) => option.trackwork)).toEqual([true, true, false]);
+  });
+
+  it('offers a taxi or lift to a station on the way, with the fare unknown rather than invented', () => {
+    const minute = 60_000;
+    const journey = journeyFixture(NOW + 25 * minute, 'T1');
+    const live = { transit: { journeys: [journeyFixture(NOW + 5 * minute, 'M1')], gap: null }, parkAndRide: null, parkAndRideGap: 'none', rideToStation: { name: 'Schofields Station', location: CHATSWOOD, drive: { km: 6.2, minutes: 11, source: 'route' as const }, journey }, rideToStationGap: null };
+    const taxi = planTrip(request, { ...data, network: null, live }).modes.find((mode) => mode.kind === 'ride_to_station')!;
+    expect(taxi.available).toBe(true);
+    expect(taxi.title).toBe('Taxi or lift to the station');
+    expect(taxi.journey!.legs.map((item) => item.mode)).toEqual(['drive', 'wait', 'train']);
+    expect(taxi.journey!.legs[0]!.label).toBe('Taxi, rideshare or a lift to Schofields Station');
+    expect(taxi.journey!.cost.items.find((item) => item.label === 'Taxi or rideshare')).toMatchObject({ amountCents: null, certainty: 'UNKNOWN' });
+    expect(taxi.journey!.cost.totalCents).toBeNull();
+    expect(taxi.lines).toEqual(['T1']);
+    // Without a station worth it, the way says why.
+    const none = planTrip(request, { ...data, network: null, live: { ...live, rideToStation: null, rideToStationGap: 'No station worth a taxi or lift lies on the way.' } }).modes.find((mode) => mode.kind === 'ride_to_station')!;
+    expect(none).toMatchObject({ available: false, reason: 'No station worth a taxi or lift lies on the way.' });
   });
 
   it('times an arrive-by trip backwards', () => {

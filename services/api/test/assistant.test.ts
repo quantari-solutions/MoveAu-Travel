@@ -79,7 +79,7 @@ describe('Ask MoveAU with the built-in parser', () => {
     expect(body.data.understood).toMatchObject({ intent: 'plan_trip', priority: 'fastest', originSource: 'demo_home', place: { name: 'Martin Place' } });
     expect(body.data.best.kind).toBe('journey');
     expect(body.data.answer).toMatch(/^From Rouse Hill Station to Martin Place\. Fastest: .+ Other ways: /);
-    expect(body.data.trip.modes).toHaveLength(5);
+    expect(body.data.trip.modes).toHaveLength(6);
     expect(body.data.notices.join(' ')).toContain('the demo home');
   });
 

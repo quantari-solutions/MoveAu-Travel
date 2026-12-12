@@ -47,6 +47,8 @@ describe('every way to go', () => {
     expect(wayTitle(mode('public_transport', ['T1', 'L2']))).toBe('T1 + L2');
     expect(wayTitle(mode('public_transport'))).toBe('Public transport');
     expect(wayTitle(mode('park_and_ride'))).toBe('Park&Ride');
+    expect(wayTitle(mode('ride_to_station'))).toBe('Taxi + train');
+    expect(travelOf('ride_to_station')).toBe('transit');
     expect(wayTitle(mode('drive'))).toBe('Drive');
     expect(travelOf('park_and_ride')).toBe('transit');
     expect(travelOf('cycle')).toBe('cycle');

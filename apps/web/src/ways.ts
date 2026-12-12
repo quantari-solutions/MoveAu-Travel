@@ -70,12 +70,13 @@ export function wayCostText(mode: TripMode): string {
 }
 
 /** Which Directions tab shows a planned way. */
-export const travelOf = (kind: TripMode['kind']): Travel => (kind === 'public_transport' || kind === 'park_and_ride' ? 'transit' : kind);
+export const travelOf = (kind: TripMode['kind']): Travel => (kind === 'public_transport' || kind === 'park_and_ride' || kind === 'ride_to_station' ? 'transit' : kind);
 
 /** The short name on a way's chip: the lines ridden for public transport, else the mode. */
 export function wayTitle(mode: TripMode): string {
   if (mode.kind === 'public_transport') return mode.lines.length ? mode.lines.slice(0, 3).join(' + ') : 'Public transport';
   if (mode.kind === 'park_and_ride') return 'Park&Ride';
+  if (mode.kind === 'ride_to_station') return 'Taxi + train';
   return mode.title;
 }
 

@@ -30,7 +30,7 @@ describe('trip briefing', () => {
     const { status, body } = await plan(app, { from: CASTLE_HILL, to: CHATSWOOD, vehicle: { fuelType: 'E10', litres: 40 }, food: { diets: ['vegetarian'], likes: ['thai'] } });
     expect(status).toBe(200);
     const data = body.data;
-    expect(data.modes.map((mode: { kind: string }) => mode.kind)).toEqual(['drive', 'public_transport', 'park_and_ride', 'walk', 'cycle']);
+    expect(data.modes.map((mode: { kind: string }) => mode.kind)).toEqual(['drive', 'public_transport', 'park_and_ride', 'ride_to_station', 'walk', 'cycle']);
     expect(data.recommended).not.toBeNull();
     expect(data.disruptions.map((item: { id: string }) => item.id)).toContain('demo-alert-1');
     expect(data.fuel).toMatchObject({ fuelType: 'E10', litres: 40 });

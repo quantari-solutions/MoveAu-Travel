@@ -48,8 +48,8 @@ import {
  * Pure: the caller gathers the data; nothing here fetches or guesses data.
  */
 
-export type TripModeKind = 'drive' | 'public_transport' | 'park_and_ride' | 'walk' | 'cycle';
-export const TRIP_MODE_KINDS: TripModeKind[] = ['drive', 'public_transport', 'park_and_ride', 'walk', 'cycle'];
+export type TripModeKind = 'drive' | 'public_transport' | 'park_and_ride' | 'ride_to_station' | 'walk' | 'cycle';
+export const TRIP_MODE_KINDS: TripModeKind[] = ['drive', 'public_transport', 'park_and_ride', 'ride_to_station', 'walk', 'cycle'];
 
 export interface TripPlace {
   name: string;
@@ -169,13 +169,21 @@ export interface LiveParkAndRide {
   journey: LiveTransitJourney;
 }
 
+/** A station worth a taxi or a lift: the ride to it by road, then the live journey from it. No car park is needed. */
+export interface LiveRideToStation {
+  name: string;
+  location: LngLat;
+  drive: RoadTime;
+  journey: LiveTransitJourney;
+}
+
 export interface TripData {
   now: number;
   /**
    * Live public transport from a journey planner. When set, it is used for
    * public transport and Park&Ride instead of `network`.
    */
-  live?: { transit: LiveTransit; parkAndRide: LiveParkAndRide | null; parkAndRideGap: string | null } | null;
+  live?: { transit: LiveTransit; parkAndRide: LiveParkAndRide | null; parkAndRideGap: string | null; rideToStation?: LiveRideToStation | null; rideToStationGap?: string | null } | null;
   /** Road routes for driving, walking and cycling. A missing one falls back to a distance estimate. */
   roads?: Partial<Record<'drive' | 'walk' | 'cycle', RoadTime>>;
   /** Null when no public transport source can plan trips; `networkGap` says why. */
@@ -311,10 +319,11 @@ const MODE_TITLES: Record<TripModeKind, string> = {
   drive: 'Drive',
   public_transport: 'Public transport',
   park_and_ride: 'Park&Ride',
+  ride_to_station: 'Taxi or lift to the station',
   walk: 'Walk',
   cycle: 'Cycle',
 };
-const JOURNEY_KIND: Record<TripModeKind, JourneyOptionInput['kind']> = { drive: 'drive', public_transport: 'public_transport', park_and_ride: 'drive_park_ride', walk: 'walk', cycle: 'cycle' };
+const JOURNEY_KIND: Record<TripModeKind, JourneyOptionInput['kind']> = { drive: 'drive', public_transport: 'public_transport', park_and_ride: 'drive_park_ride', ride_to_station: 'mixed', walk: 'walk', cycle: 'cycle' };
 
 const cost = (kind: CostItem['kind'], label: string, cents: number | null, explanation: string, certainty: CostItem['certainty'] = 'ESTIMATED', optional = false): CostItem => ({
   kind,
@@ -790,8 +799,29 @@ export function planTrip(request: TripRequest, data: TripData): TripBriefing {
         }),
       });
     }
+    // A taxi, rideshare or a lift to a station on the way, then public transport from it: no car park needed.
+    const ride = data.live.rideToStation ?? null;
+    if (!ride) drafts.push(unavailable('ride_to_station', data.live.rideToStationGap ?? 'No station worth a taxi or lift lies on the way.'));
+    else {
+      const TAXI_MINUTES = 4;
+      const departAt = request.timeKind === 'arrive' ? ride.journey.departAt - (ride.drive.minutes + TAXI_MINUTES) * 60_000 : request.at;
+      const transitFrom = departAt + (ride.drive.minutes + TAXI_MINUTES) * 60_000;
+      drafts.push({
+        kind: 'ride_to_station', available: true, reason: null, rides: [], roadFrom: from.location, roadTo: ride.location, synthetic: false, fixed: true,
+        lines: ride.journey.lines, extra: liveDisruptions(ride.journey),
+        basis: `Road ${ride.drive.source === 'route' ? 'time from a road route' : 'time estimated from the distance'} to the station, with ${TAXI_MINUTES} minutes to get picked up; then the Transport for NSW Trip Planner from the station. The taxi fare is not known.`,
+        make: () => ({
+          id: 'ride_to_station', title: `Taxi or lift to ${ride.name}, then ${ride.journey.lines.join(' and ') || 'public transport'}`, kind: 'mixed', departAt, reliability: null, disruptions: [], parking: null,
+          legs: [leg('drive', `Taxi, rideshare or a lift to ${ride.name}`, ride.drive.minutes + TAXI_MINUTES, ride.drive.km), ...liveLegs(ride.journey, transitFrom)],
+          costItems: [
+            cost('other_mandatory', 'Taxi or rideshare', null, `${ride.drive.km} km by road. The fare depends on the operator and the time of day; a lift from someone is free.`, 'UNKNOWN'),
+            fareItem(ride.journey, request.opalCard ?? 'adult'),
+          ],
+        }),
+      });
+    }
   } else if (!data.network) {
-    drafts.push(unavailable('public_transport', data.networkGap), unavailable('park_and_ride', data.networkGap));
+    drafts.push(unavailable('public_transport', data.networkGap), unavailable('park_and_ride', data.networkGap), unavailable('ride_to_station', data.networkGap));
   } else {
     const network = data.network;
     const transitDraft = fromCurated('public_transport');
@@ -863,6 +893,7 @@ export function planTrip(request: TripRequest, data: TripData): TripBriefing {
     }
   }
 
+  if (!data.live && data.network) drafts.push(unavailable('ride_to_station', 'A taxi or lift to a station is planned only with live Transport for NSW data.'));
   // Walk and cycle.
   const walk = data.roads?.walk ?? estimateWalk(from.location, to.location);
   const walkRouted = Boolean(data.roads?.walk);

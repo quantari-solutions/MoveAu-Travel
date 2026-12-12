@@ -3,9 +3,9 @@ import type { FastifyInstance } from 'fastify';
 import { loadConfig } from '@moveau/configuration';
 import { MemoryStore } from '@moveau/database';
 import { normaliseCarpark, parseCarparkHistory } from '@moveau/provider-adapters';
-import { bestLiveJourney, liveDisruptions, liveLegs, type ParkingRecordLike } from '@moveau/trips';
+import { bestLiveJourney, liveDisruptions, liveLegs, type LiveTransitJourney, type ParkingRecordLike } from '@moveau/trips';
 import { buildServer } from '../src/index';
-import { parkAndRideCandidates, plannerGap, stopToStop } from '../src/live-trips';
+import { parkAndRideCandidates, plannerGap, rideToStationCandidates, stopToStop } from '../src/live-trips';
 import { checkProviders, summariseVehicles } from '../src/provider-check';
 import { mergePlaces } from '../src/routes/directions';
 import { sydneyDate, thinReadings } from '../src/routes/parking';
@@ -240,6 +240,27 @@ describe('live journeys in a trip briefing', () => {
       site('unknown count', 151.02, -33.745, null),
     ];
     expect(parkAndRideCandidates(from, to, records).map((record) => record.facility.id)).toEqual(['on the way', 'unknown count']);
+  });
+
+  it('finds the stations worth a taxi or lift: where a found journey first boards rail after a long walk or bus, and Park&Ride stations, full or not', () => {
+    const site = (id: string, lng: number, lat: number, available: number | null, category = 'park_and_ride') =>
+      ({ facility: { id, name: `Park&Ride – ${id}`, category, location: { lng, lat } }, occupancy: available === null ? null : { available } }) as unknown as ParkingRecordLike;
+    const from = { lng: 150.9244, lat: -33.6913 }; // Rouse Hill
+    const to = { lng: 151.2108, lat: -33.8679 }; // Martin Place
+    const minute = 60_000;
+    const leg = (mode: LiveTransitJourney['legs'][number]['mode'], start: number, end: number, extra: Partial<LiveTransitJourney['legs'][number]> = {}) => ({ mode, label: mode, startAt: start, endAt: end, distanceKm: null, line: null, live: false, ...extra });
+    const journey = (legs: LiveTransitJourney['legs']): LiveTransitJourney => ({ departAt: legs[0]!.startAt, arriveAt: legs[legs.length - 1]!.endAt, legs, lines: ['T1'], fareCents: null, fareEstimates: null, alerts: [], delays: [] });
+    const journeys = [
+      // A 12-minute walk then a bus of 15 to Kellyville: worth a taxi straight to the station.
+      journey([leg('walk', NOW, NOW + 12 * minute), leg('bus', NOW + 12 * minute, NOW + 27 * minute), leg('train', NOW + 30 * minute, NOW + 70 * minute, { from: 'Kellyville Station', fromLocation: { lng: 150.9565, lat: -33.7102 } })]),
+      // A 4-minute walk to the metro: not worth a taxi.
+      journey([leg('walk', NOW, NOW + 4 * minute), leg('metro', NOW + 6 * minute, NOW + 50 * minute, { from: 'Rouse Hill Station', fromLocation: { lng: 150.922, lat: -33.69 } })]),
+      // The same station again, through a different bus: listed once.
+      journey([leg('bus', NOW, NOW + 20 * minute), leg('train', NOW + 25 * minute, NOW + 65 * minute, { from: 'Kellyville Station', fromLocation: { lng: 150.9567, lat: -33.7103 } })]),
+    ];
+    const records = [site('Seven Hills', 150.936, -33.774, 0), site('wrong way', 150.8, -33.6, 300)];
+    expect(rideToStationCandidates(from, to, journeys, records).map((station) => station.name)).toEqual(['Kellyville Station', 'Seven Hills']);
+    expect(rideToStationCandidates(from, { lng: 150.93, lat: -33.70 }, journeys, records)).toEqual([]);
   });
 
   it('tells the traveller why public transport is missing', () => {

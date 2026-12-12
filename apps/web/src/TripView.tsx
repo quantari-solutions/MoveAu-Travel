@@ -93,7 +93,7 @@ function ModeItem({ mode, briefing, open, toggle, onRide }: { mode: TripMode; br
             ))}
           </div>
           <p className="faint">{mode.basis}</p>
-          {onRide && mode.kind !== 'drive' && mode.kind !== 'park_and_ride' ? <button type="button" className="jl-ride" onClick={() => { tap(); onRide(mode); }}><Icon name="ride" /> Ride it in 3D</button> : null}
+          {onRide && mode.kind !== 'drive' && mode.kind !== 'park_and_ride' && mode.kind !== 'ride_to_station' ? <button type="button" className="jl-ride" onClick={() => { tap(); onRide(mode); }}><Icon name="ride" /> Ride it in 3D</button> : null}
         </div>
       ) : null}
     </li>
@@ -171,7 +171,7 @@ export function TripView({ briefing, compact = false, hide = [], waysTitle = 'Wa
   const modes = briefing.modes.filter((mode) => !hide.includes(mode.kind));
   const [open, setOpen] = useState<string | null>(compact ? null : modes.some((mode) => mode.kind === briefing.recommended) ? briefing.recommended : null);
   const driving = modes.some((mode) => mode.available && (mode.kind === 'drive' || mode.kind === 'park_and_ride'));
-  const transit = modes.some((mode) => mode.available && (mode.kind === 'public_transport' || mode.kind === 'park_and_ride'));
+  const transit = modes.some((mode) => mode.available && (mode.kind === 'public_transport' || mode.kind === 'park_and_ride' || mode.kind === 'ride_to_station'));
   const { parking, fuel, food } = briefing;
   return (
     <div className="trip">

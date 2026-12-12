@@ -353,8 +353,8 @@ const SPOKEN_LEAD: Record<AssistantPriority, string> = {
   least_walking: 'the way with the least walking',
   best_park_and_ride: 'the best Park&Ride option',
 };
-const SPOKEN_MODE: Record<TripMode['kind'], string> = { drive: 'to drive', public_transport: 'public transport', park_and_ride: 'Park&Ride', walk: 'to walk', cycle: 'to ride a bike' };
-const SPOKEN_MODE_START: Record<TripMode['kind'], string> = { drive: 'Driving', public_transport: 'Public transport', park_and_ride: 'Park&Ride', walk: 'Walking', cycle: 'Cycling' };
+const SPOKEN_MODE: Record<TripMode['kind'], string> = { drive: 'to drive', public_transport: 'public transport', park_and_ride: 'Park&Ride', ride_to_station: 'a taxi or lift to the station', walk: 'to walk', cycle: 'to ride a bike' };
+const SPOKEN_MODE_START: Record<TripMode['kind'], string> = { drive: 'Driving', public_transport: 'Public transport', park_and_ride: 'Park&Ride', ride_to_station: 'A taxi or lift to the station', walk: 'Walking', cycle: 'Cycling' };
 
 /** Money as a person says it after "about": exact under $10, to the dollar above. */
 function spokenMoney(cents: number): string {
@@ -531,7 +531,7 @@ async function answerTrip(run: AssistantRun, from: Where, to: Where, food: FoodP
   if (!run.query.priority && trip.recommended === chosen.kind && trip.fastest !== chosen.kind) answer += ` ${trip.recommendation}`;
   if (chosen.parkAndRide) answer += chosen.parkAndRide.availableSpaces !== null ? ` ${chosen.parkAndRide.name} reports ${chosen.parkAndRide.availableSpaces} spaces free.` : ' Park&Ride availability is unknown right now.';
   const others = trip.modes.filter((mode) => mode !== chosen && mode.available && mode.journey && (mode.kind !== 'walk' || mode.journey.totalMinutes <= 60));
-  if (others.length) answer += ` Other ways: ${others.map((mode) => `${mode.kind === 'public_transport' ? 'public transport' : mode.kind === 'park_and_ride' ? 'Park&Ride' : mode.title.toLowerCase()} ${minutesText(mode.journey!.totalMinutes)}`).join(', ')}.`;
+  if (others.length) answer += ` Other ways: ${others.map((mode) => `${mode.kind === 'public_transport' ? 'public transport' : mode.kind === 'park_and_ride' ? 'Park&Ride' : mode.kind === 'ride_to_station' ? 'a taxi or lift to the station' : mode.title.toLowerCase()} ${minutesText(mode.journey!.totalMinutes)}`).join(', ')}.`;
   const disruptions = chosen.disruptions.length ? chosen.disruptions : [];
   if (disruptions.length) {
     const top = [...disruptions].sort((a, b) => Number(b.isClosure || b.severity === 'major' || b.severity === 'severe') - Number(a.isClosure || a.severity === 'major' || a.severity === 'severe'))[0]!;

@@ -96,7 +96,7 @@ function rideWords(option: TransitOption): string {
 function chooseMode(briefing: TripBriefing, wanted: Routine['mode']): TripMode | null {
   const usable = briefing.modes.filter((mode) => mode.available && mode.journey);
   if (wanted === 'drive') return usable.find((mode) => mode.kind === 'drive') ?? null;
-  if (wanted === 'public_transport') return usable.find((mode) => mode.kind === 'public_transport') ?? usable.find((mode) => mode.kind === 'park_and_ride') ?? null;
+  if (wanted === 'public_transport') return usable.find((mode) => mode.kind === 'public_transport') ?? usable.find((mode) => mode.kind === 'ride_to_station') ?? usable.find((mode) => mode.kind === 'park_and_ride') ?? null;
   const recommended = usable.find((mode) => mode.kind === briefing.recommended);
   return recommended ?? usable.find((mode) => mode.kind === 'public_transport') ?? usable.find((mode) => mode.kind === 'drive') ?? usable[0] ?? null;
 }

@@ -83,7 +83,7 @@ The Trips tab has its own layout, not a timetable. Under From, To and Leave now 
 
 - **Next**, one big card: the minutes until the next journey leaves ("Now", "9 mins", ticking every half minute), **when to set off** ("Leave by 7:52: 6 min walk to Schofields Platform 1"), a **journey strip** whose segments are as wide as each leg's share of the time (walks grey, waits hollow, rides in Sydney's line colours: train orange, Metro teal, bus blue, light rail red, ferry green), the time and platform at each end, the real-time status (**On time**, **N min late**, or **Real-time data unavailable** when TfNSW does not track the service), the journey time, changes, minutes of walking, the Opal fare, and labels (Quickest, Cheapest, Direct, Least walking, All tracked, Trackwork / Avoids trackwork). "Every leg, platform and time" unfolds the legs as a timeline: "Schofields Platform 1 · 7:58", the line and direction, its own status, "Central Platform 16 · 8:51", walks by length and "4 mins wait" between services.
 - **Later, and why you might wait**: the other journeys as compact rows with the departure time and countdown, the same strip, arrival, duration, changes and fare, the lines and status on the right, and a line in green saying when a later one beats the next: "arrives 8 min earlier", "no changes", "saves $1.00", "7 min less walking".
-- **Other ways to go**: Park&Ride (with the car park's spaces), Walk and Cycle with their times and costs; driving is never listed here.
+- **Other ways to go**: Park&Ride (with the car park's spaces), **Taxi or lift to the station** (a taxi, rideshare or a lift to a station on the way, then the live journey from it; the taxi fare is shown as unknown, never invented), Walk and Cycle with their times and costs; driving is never listed here.
 
 ### Ride it in 3D
 
@@ -237,3 +237,10 @@ Every search list (Drive search, Directions, Public Transport) shows a station o
 ## The map's buttons (12 Dec 2026)
 
 - The yellow Directions button is gone: the search bar opens Directions. The right-hand stack is share, map style and locate.
+
+## Taxi or lift to the station (12 Dec 2026)
+
+- A mixed way on the Trips tab for when the walk or bus to the station is the slow part: a taxi, rideshare or a lift to a station on the way, then public transport from it. Four minutes are allowed for the pick-up.
+- The stations tried are where the journeys Transport for NSW found first board a train, metro, light rail or ferry after a walk or bus of eight minutes or more, and the stations of Park&Ride car parks on the way (a taxi needs no space). Each must be at least 1.2 km from the start and on the way. The best is the one that arrives soonest, or for "arrive by" the one that lets you leave latest.
+- The taxi fare depends on the operator and the time, so it is shown as unknown and the way's total reads "Opal fare + taxi?". A lift from someone is free.
+- Only with live Transport for NSW data; in sample-data mode the way says so.
