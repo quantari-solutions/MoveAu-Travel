@@ -230,11 +230,12 @@ export function Directions({
   const speech = useSpeech(settings.voice);
   const voiceRef = useRef(voiceOn);
   voiceRef.current = voiceOn;
+  // Guidance lines wait for the one being read to finish, so no turn is cut off by the next.
   const say = useCallback(
     (text: string | null) => {
-      if (text && voiceRef.current) speech.speak(text);
+      if (text && voiceRef.current) speech.queue(text);
     },
-    [speech.speak],
+    [speech.queue],
   );
   const input = useRef<HTMLInputElement>(null);
   const panel = useRef<HTMLDivElement>(null);

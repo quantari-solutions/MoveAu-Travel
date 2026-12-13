@@ -2,8 +2,10 @@
  * The traveller's own car on the map while they drive: when it is shown, how
  * big it is drawn, and the colours to choose from. The model itself is in
  * `models3d.ts` and is drawn by `carLayer3d.ts`. It replaces the blue dot
- * only while the phone moves at driving pace with a heading; stopped, or on
- * foot, the dot comes back.
+ * once the phone has moved at driving pace with a heading, and stays through
+ * red lights and stops: for the whole of a navigation, and for ten minutes
+ * after the last driving-pace fix otherwise. On board a train or bus, the
+ * dot shows instead.
  */
 export const CAR_LAYER = 'me-car';
 
@@ -28,6 +30,22 @@ export function carColourHex(id: string | null | undefined): string {
 /** Whether the phone is being driven: at driving pace with a heading, and not riding a train or bus. */
 export function isDriving(fix: { speed: number | null; heading: number | null } | null, riding: boolean): boolean {
   return !riding && !!fix && fix.speed !== null && fix.speed >= DRIVING_FROM_MPS && fix.heading !== null;
+}
+
+/** How long the car stays after the last driving-pace fix, outside navigation: a stop at the shops, not a walk. */
+export const CAR_LINGER_MS = 10 * 60_000;
+
+/**
+ * Whether the car is drawn rather than the dot: at driving pace now, or driven
+ * recently (stopped at the lights, or in a queue), and for as long as a
+ * navigation lasts once the phone has been driven on it. Riding a train or bus
+ * always shows the dot.
+ */
+export function carShown(driving: boolean, riding: boolean, navigating: boolean, lastDrivenAt: number | null, now: number): boolean {
+  if (riding) return false;
+  if (driving) return true;
+  if (lastDrivenAt === null) return false;
+  return navigating || now - lastDrivenAt <= CAR_LINGER_MS;
 }
 
 /**

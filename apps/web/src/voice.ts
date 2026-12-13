@@ -494,8 +494,18 @@ export interface VoiceOutput {
   voices: RankedVoice[];
   /** Reads text aloud, in the chosen voice or in `using` when given. */
   speak: (text: string, using?: RankedVoice | null) => void;
+  /**
+   * Reads text aloud after whatever is being read now has finished, instead of
+   * cutting it off: turn-by-turn guidance, where "turn right onto Aerodrome
+   * Drive" must end before "at the roundabout, take the first exit" begins.
+   * Up to three lines wait; an older waiting line gives way to a newer one.
+   */
+  queue: (text: string, using?: RankedVoice | null) => void;
   cancel: () => void;
 }
+
+/** How many spoken lines may wait their turn. */
+export const SPEECH_QUEUE_MAX = 3;
 
 /**
  * Reads answers aloud in the most natural voice installed, or the one the
@@ -518,6 +528,9 @@ export function useSpeech(preferredVoice: string | null = null): VoiceOutput {
   const player = useRef<HTMLAudioElement | null>(null);
   // Each new answer replaces the one being read; a finished older one must not clear the flag.
   const turn = useRef(0);
+  // Lines waiting for the current one to finish (see `queue`), and whether one is being read now.
+  const waiting = useRef<Array<{ text: string; using?: RankedVoice | null }>>([]);
+  const busy = useRef(false);
 
   useEffect(() => {
     if (!supported || native) return;
@@ -525,6 +538,7 @@ export function useSpeech(preferredVoice: string | null = null): VoiceOutput {
   }, [supported, native]);
   // Quietened when the microphone starts listening.
   const cancelRef = useRef<() => void>(() => undefined);
+  const speakRef = useRef<(text: string, using?: RankedVoice | null) => void>(() => undefined);
   useEffect(() => {
     const quiet = () => cancelRef.current();
     quieters.add(quiet);
@@ -536,6 +550,8 @@ export function useSpeech(preferredVoice: string | null = null): VoiceOutput {
   const cancel = useCallback(() => {
     if (!supported) return;
     turn.current += 1;
+    waiting.current = [];
+    busy.current = false;
     if (player.current) {
       player.current.pause();
       player.current = null;
@@ -552,8 +568,13 @@ export function useSpeech(preferredVoice: string | null = null): VoiceOutput {
       const chosen = using ?? voiceRef.current;
       const mine = ++turn.current;
       const done = () => {
-        if (turn.current === mine) setSpeaking(false);
+        if (turn.current !== mine) return;
+        busy.current = false;
+        const next = waiting.current.shift();
+        if (next) speakRef.current(next.text, next.using);
+        else setSpeaking(false);
       };
+      busy.current = true;
       setSpeaking(true);
       if (player.current) {
         player.current.pause();
@@ -630,5 +651,15 @@ export function useSpeech(preferredVoice: string | null = null): VoiceOutput {
     [supported, native],
   );
   cancelRef.current = cancel;
-  return { supported, speaking, natural, voice, voices, speak, cancel };
+  speakRef.current = speak;
+  const queue = useCallback(
+    (text: string, using?: RankedVoice | null) => {
+      if (!supported || !text || hushed) return;
+      if (!busy.current) return speak(text, using);
+      waiting.current.push({ text, using });
+      while (waiting.current.length > SPEECH_QUEUE_MAX) waiting.current.shift();
+    },
+    [supported, speak],
+  );
+  return { supported, speaking, natural, voice, voices, speak, queue, cancel };
 }

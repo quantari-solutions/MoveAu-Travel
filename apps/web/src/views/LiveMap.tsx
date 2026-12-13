@@ -21,7 +21,7 @@ import { BODY, bodyRing, stepDrawn, type LngLat as Point } from '../liveVehicles
 import { headFor, LEVEL_LABEL_LAYER, LEVEL_LABEL_SOURCE, LEVEL_STACK_LAYER, LEVEL_STACK_SOURCE, levelLabelLayer, levelLabels, levelStack, levelStackLayer, styleFont } from '../parkingLevels';
 import { vehicleKeyOf, type OnBoard } from '../onboard';
 import { applySatellite, SATELLITE_LAYER, satelliteNote } from '../satellite';
-import { CAR_LAYER, carColourHex, carScale, isDriving } from '../carBody';
+import { CAR_LAYER, carColourHex, carScale, carShown, isDriving } from '../carBody';
 import { carLayer3d, type CarLayer } from '../carLayer3d';
 import { Directions } from './Directions';
 import { ShareSheet } from './ShareSheet';
@@ -299,7 +299,7 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
   }, [theme]);
 
   // ── The blue dot ────────────────────────────────────────────────────────
-  const dot = useRef<{ marker: Marker; element: HTMLDivElement; shown: [number, number] | null; frame: number; heading?: number; travelled: number } | null>(null);
+  const dot = useRef<{ marker: Marker; element: HTMLDivElement; shown: [number, number] | null; frame: number; heading?: number; travelled: number; lastDrivenAt?: number } | null>(null);
   /** The 3D car drawn into the map while driving; one instance, re-added when the style changes. */
   const carRef = useRef<CarLayer | null>(null);
   const settingsRef = useRef(settings);
@@ -352,7 +352,9 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
     const started = performance.now();
     const duration = metresBetween(from, to) > 500 ? 0 : 900;
     // Driving: the dot gives way to the car, which turns to the heading and glides with the same motion.
-    const driving = isDriving(fix, ridingRef.current);
+    // The car stays through stops: a red light must not turn it back into a dot.
+    if (isDriving(fix, ridingRef.current)) current.lastDrivenAt = Date.now();
+    const driving = carShown(isDriving(fix, ridingRef.current), ridingRef.current, navigatingRef.current, current.lastDrivenAt ?? null, Date.now());
     current.element.classList.toggle('driving', driving);
     const colour = carColourHex(settingsRef.current.carColour);
     const fromHeading = current.heading ?? fix.heading ?? 0;
