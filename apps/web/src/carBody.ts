@@ -1,20 +1,11 @@
 /**
- * The traveller's own car on the map while they drive: a small 3D body in the
- * colour they chose (body, cabin and four wheels), pointing the way the phone
- * is heading, lifted a little off the road so it stands up when the map is
- * tilted. From straight above it reads as a car seen from the top. It
- * replaces the blue dot only while the phone moves at driving pace with a
- * heading; stopped, or on foot, the dot comes back.
+ * The traveller's own car on the map while they drive: when it is shown, how
+ * big it is drawn, and the colours to choose from. The model itself is in
+ * `models3d.ts` and is drawn by `carLayer3d.ts`. It replaces the blue dot
+ * only while the phone moves at driving pace with a heading; stopped, or on
+ * foot, the dot comes back.
  */
-import type { Feature, FeatureCollection, Polygon } from 'geojson';
-import type { FillExtrusionLayerSpecification } from 'maplibre-gl';
-import { moveAlong, type LngLat } from './liveVehicles';
-
-export const CAR_SOURCE = 'me-car';
 export const CAR_LAYER = 'me-car';
-
-/** Typical small-car dimensions, metres. */
-const CAR = { length: 4.5, width: 1.85, bodyHeight: 0.75, cabinLength: 2.1, cabinWidth: 1.6, cabinHeight: 0.7, wheel: { length: 0.62, width: 0.22, height: 0.6 } };
 
 /** Faster than a brisk walk and slower than a train: driving pace, metres a second. */
 export const DRIVING_FROM_MPS = 2.5;
@@ -39,45 +30,12 @@ export function isDriving(fix: { speed: number | null; heading: number | null } 
   return !riding && !!fix && fix.speed !== null && fix.speed >= DRIVING_FROM_MPS && fix.heading !== null;
 }
 
-function box(centre: LngLat, bearing: number, length: number, width: number, forward = 0, sideways = 0): Array<[number, number]> {
-  const at = moveAlong(moveAlong(centre, bearing, forward), bearing + 90, sideways);
-  const corners: Array<[number, number]> = [[length / 2, width / 2], [-length / 2, width / 2], [-length / 2, -width / 2], [length / 2, -width / 2]];
-  const ring = corners.map(([ahead, right]) => {
-    const point = moveAlong(moveAlong(at, bearing, ahead), bearing + 90, right);
-    return [point.lng, point.lat] as [number, number];
-  });
-  ring.push(ring[0]!);
-  return ring;
-}
-
 /**
- * How much larger than life the car is drawn, by zoom: a real 4.5 m car is a
- * speck at zoom 16, so like other navigation apps the car is drawn about twice
- * life size close up and grows as the map zooms out, never beyond eight times.
+ * How much larger than life the car is drawn, by zoom: a real 4.3 m car is a
+ * speck at zoom 16, so like a navigation unit the car is drawn about three and
+ * a half times life size close up (some 30 points long) and grows as the map
+ * zooms out, never beyond ten times.
  */
 export function carScale(zoom: number): number {
-  return Math.min(8, Math.max(2, 2 * 2 ** (18 - zoom)));
-}
-
-/** The car's pieces as polygons with their own base and height, lowest first. */
-export function carPieces(at: LngLat, bearing: number, colour: string, scale = 2): FeatureCollection<Polygon> {
-  const piece = (ring: Array<[number, number]>, base: number, height: number, fill: string, part: string): Feature<Polygon> => ({ type: 'Feature', properties: { base: base * scale, height: height * scale, colour: fill, part }, geometry: { type: 'Polygon', coordinates: [ring] } });
-  const w = CAR.wheel;
-  const wheels = ([[1.4, 0.85], [1.4, -0.85], [-1.4, 0.85], [-1.4, -0.85]] as Array<[number, number]>).map(([forward, side]) => piece(box(at, bearing, w.length * scale, w.width * scale, forward * scale, side * scale), 0, w.height, '#1c1c1e', 'wheel'));
-  return {
-    type: 'FeatureCollection',
-    features: [
-      ...wheels,
-      piece(box(at, bearing, CAR.length * scale, CAR.width * scale), 0.25, 0.25 + CAR.bodyHeight, colour, 'body'),
-      // The cabin sits a touch behind the middle, as on most cars; its glass is darker than the paint.
-      piece(box(at, bearing, CAR.cabinLength * scale, CAR.cabinWidth * scale, -0.3 * scale), 0.25 + CAR.bodyHeight, 0.25 + CAR.bodyHeight + CAR.cabinHeight, '#2a3340', 'cabin'),
-    ],
-  };
-}
-
-export function carLayer(): FillExtrusionLayerSpecification {
-  return {
-    id: CAR_LAYER, type: 'fill-extrusion', source: CAR_SOURCE, minzoom: 13,
-    paint: { 'fill-extrusion-color': ['get', 'colour'], 'fill-extrusion-height': ['get', 'height'], 'fill-extrusion-base': ['get', 'base'], 'fill-extrusion-opacity': 0.98, 'fill-extrusion-vertical-gradient': true },
-  };
+  return Math.min(10, Math.max(3.5, 3.5 * 2 ** (18 - zoom)));
 }

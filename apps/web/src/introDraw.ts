@@ -1,5 +1,6 @@
 /**
- * Draws the opening's journey on a canvas: a small three-dimensional world
+ * The flat stand-in for the opening's journey, used only where WebGL is not
+ * available (see introWorld.ts): a small three-dimensional world
  * (boxes with lit tops and shaded sides, projected with a camera a little
  * above the street) in which a traveller gets into a car, boards a train, a
  * metro, a light rail and a ferry, and steps off at a suburb by the water in
@@ -7,7 +8,7 @@
  * is sharp on every phone, and kept to a few hundred fills so it holds the
  * screen's frame rate.
  */
-import { DOOR_X, LEG_LABELS, LEG_KINDS, journeyAt, type ArrivalFrame, type JourneyFrame, type LegFrame, type LegKind } from './introScene';
+import { DOOR_X, journeyAt, type ArrivalFrame, type JourneyFrame, type LegFrame, type LegKind } from './introScene';
 
 interface View {
   w: number;
@@ -461,23 +462,6 @@ function rain(ctx: CanvasRenderingContext2D, v: View, t: number, strength: numbe
   ctx.restore();
 }
 
-/** The mode's name and which leg this is, along the top of the scene. */
-function caption(ctx: CanvasRenderingContext2D, v: View, text: string, index: number, alpha: number, px: number): void {
-  ctx.save();
-  ctx.globalAlpha *= alpha;
-  ctx.textAlign = 'center';
-  ctx.fillStyle = GOLD;
-  ctx.font = `600 ${Math.round(13 * px)}px Inter, system-ui, -apple-system, sans-serif`;
-  ctx.fillText(text.toUpperCase().split('').join(' '), v.cx, v.h * 0.1);
-  for (let i = 0; i < LEG_KINDS.length + 1; i++) {
-    ctx.beginPath();
-    ctx.arc(v.cx + (i - LEG_KINDS.length / 2) * 14 * px, v.h * 0.1 + 18 * px, (i === index ? 3.2 : 2) * px, 0, Math.PI * 2);
-    ctx.fillStyle = i <= index ? GOLD : 'rgba(240,196,76,0.3)';
-    ctx.fill();
-  }
-  ctx.restore();
-}
-
 function legScene(ctx: CanvasRenderingContext2D, v: View, f: LegFrame, t: number): void {
   scenery(ctx, v, f.kind, t, f.travel);
   if (f.kind === 'car') car(ctx, v, f, t);
@@ -510,7 +494,6 @@ export function drawJourney(canvas: HTMLCanvasElement, t: number, opacity: numbe
   if (played.phase !== 'leg' && played.phase !== 'arrival') return;
   if (opacity <= 0) return;
   const frame: LegFrame | ArrivalFrame = played;
-  const px = w / 390;
   const v: View = { w, h, cx: w / 2, horizon: h * 0.5, f: w * 1.05, camY: 1.6, camZ: -6.8 };
   ctx.save();
   ctx.globalAlpha = Math.min(1, opacity * frame.wipe);
@@ -525,10 +508,8 @@ export function drawJourney(canvas: HTMLCanvasElement, t: number, opacity: numbe
   ctx.fillRect(-slide, 0, w + slide, v.horizon + 1);
   if (frame.phase === 'leg') {
     legScene(ctx, v, frame, t);
-    caption(ctx, v, LEG_LABELS[frame.kind], frame.index, frame.wipe, px);
   } else {
     arrivalScene(ctx, v, frame, t);
-    caption(ctx, v, 'Arrived', LEG_KINDS.length, frame.wipe * Math.min(1, frame.u * 3), px);
   }
   ctx.restore();
 }

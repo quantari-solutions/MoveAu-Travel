@@ -18,7 +18,7 @@ describe('the journey in the opening', () => {
 
   it('in each leg the vehicle arrives, the traveller walks up and boards, and the vehicle leaves', () => {
     const start = legAt('train', 1, 0);
-    expect(start.vehicleX).toBeCloseTo(9, 5);
+    expect(start.vehicleX).toBeCloseTo(-9, 5);
     expect(start.personX).toBeCloseTo(WALK_FROM, 5);
     expect(start.wipe).toBe(0);
     const waiting = legAt('train', 1, 0.5);
@@ -26,8 +26,10 @@ describe('the journey in the opening', () => {
     expect(waiting.personX).toBeCloseTo(DOOR_X, 5);
     expect(waiting.personAlpha).toBe(1);
     expect(waiting.door).toBe(1);
+    expect(waiting.board).toBe(0);
     const gone = legAt('train', 1, 0.95);
     expect(gone.personAlpha).toBe(0);
+    expect(gone.board).toBe(1);
     expect(gone.vehicleX).toBeGreaterThan(8);
     expect(gone.door).toBe(0);
     expect(legAt('train', 1, 1).wipe).toBe(0);

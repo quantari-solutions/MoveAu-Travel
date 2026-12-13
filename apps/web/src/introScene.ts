@@ -34,6 +34,8 @@ export interface LegFrame {
   /** The traveller's position, metres, and how visible they are (they vanish into the vehicle). */
   personX: number;
   personAlpha: number;
+  /** Stepping through the door, 0 on the platform to 1 inside. */
+  board: number;
   /** Walking cycle, radians, for the legs and arms. */
   stride: number;
   /** The door, 0 closed to 1 open. */
@@ -72,8 +74,9 @@ export function legAt(kind: LegKind, index: number, u: number): LegFrame {
   const walk = seg(u, 0.14, 0.34, gentle);
   const board = seg(u, 0.5, 0.12, gentle);
   const depart = seg(u, 0.64, 0.36, (x) => x * x);
-  const vehicleX = (1 - arrive) * 9 + depart * 14;
-  const personX = WALK_FROM + (DOOR_X - WALK_FROM) * walk + board * 0.5;
+  // The vehicle comes in from one side and leaves by the other.
+  const vehicleX = (arrive - 1) * 9 + depart * 14;
+  const personX = WALK_FROM + (DOOR_X - WALK_FROM) * walk;
   const wipe = Math.min(seg(u, 0, 0.1), 1 - seg(u, 0.9, 0.1));
   return {
     phase: 'leg',
@@ -84,9 +87,10 @@ export function legAt(kind: LegKind, index: number, u: number): LegFrame {
     vehicleX,
     personX,
     personAlpha: 1 - board,
+    board,
     stride: walk > 0 && walk < 1 ? u * 46 : 0,
     door: Math.min(seg(u, 0.4, 0.1), 1 - seg(u, 0.6, 0.06)),
-    travel: (1 - arrive) * 9 + depart * 14,
+    travel: vehicleX,
   };
 }
 

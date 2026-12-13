@@ -1,12 +1,15 @@
 import { useEffect, useRef } from 'react';
 import { drawJourney } from './introDraw';
+import { journeyAt, LEG_KINDS, LEG_LABELS } from './introScene';
 import { frameAt, INTRO_MS } from './introTimeline';
+import { createJourneyWorld } from './introWorld';
 
 /**
- * The MoveAU opening. First the journey, a small world in three dimensions
- * drawn fresh every frame at the screen's own pixel density: a traveller
- * gets into a car, boards a train, a metro, a light rail and a ferry, and
- * steps off at a suburb by the water in the rain. Then the Quantari
+ * The MoveAU opening. First the journey, a lit and shadowed 3D world drawn
+ * in WebGL at the screen's own pixel density (`introWorld.ts`; a flat
+ * drawing, `introDraw.ts`, stands in where WebGL is not available): a
+ * traveller gets into a car, boards a train, a metro, a light rail and a
+ * ferry, and steps off at a suburb by the water in the rain. Then the Quantari
  * Signature card as TheatreSync plays it (a breathing gold glow, the mark
  * with a light sweeping across it, the title blooming in, the line, the
  * tagline, one swell, a fade) with embers rising. Driven by the screen's own
@@ -25,6 +28,12 @@ export function Intro({ onDone }: { onDone: () => void }) {
     const glow = q('glow');
     const halo = q('halo');
     const journey = q<HTMLCanvasElement>('journey');
+    const caption = q('caption');
+    const captionLabel = q('caption-label');
+    const dots = Array.from(caption.querySelectorAll<HTMLElement>('.intro-dot'));
+    const world = createJourneyWorld(journey);
+    // The flat stand-in draws its own fade, so its canvas stays visible.
+    if (!world) journey.style.opacity = '1';
     const mark = q('mark');
     const sheen = q('sheen');
     const eyebrow = q('eyebrow');
@@ -60,8 +69,11 @@ export function Intro({ onDone }: { onDone: () => void }) {
       const scale = Math.min(3, window.devicePixelRatio || 1);
       fx.width = Math.round(el.clientWidth * scale);
       fx.height = Math.round(el.clientHeight * scale);
-      journey.width = fx.width;
-      journey.height = fx.height;
+      if (world) world.resize(el.clientWidth, el.clientHeight);
+      else {
+        journey.width = fx.width;
+        journey.height = fx.height;
+      }
     };
     size();
     addEventListener('resize', size);
@@ -78,6 +90,7 @@ export function Intro({ onDone }: { onDone: () => void }) {
       done.current = true;
       cancelAnimationFrame(raf);
       removeEventListener('resize', size);
+      world?.dispose();
       onDone();
     };
     const loop = (now: number) => {
@@ -90,7 +103,16 @@ export function Intro({ onDone }: { onDone: () => void }) {
       glow.style.transform = `translate(${(30 * Math.sin(w)).toFixed(1)}px,${(12 * Math.sin(w * 2 + 0.7)).toFixed(1)}px) scale(${(0.97 + 0.06 * breath + 0.1 * f.swell).toFixed(3)})`;
       halo.style.opacity = Math.min(1, f.bloom * (0.6 + 0.4 * breath) * (1 + 0.8 * f.swell) * f.out).toFixed(3);
       // The journey, then the card over it.
-      drawJourney(journey, t, f.scene);
+      if (world) world.render(t, f.scene);
+      else drawJourney(journey, t, f.scene);
+      const j = journeyAt(t);
+      const legIndex = j.phase === 'leg' ? j.index : j.phase === 'arrival' ? LEG_KINDS.length : -1;
+      caption.style.opacity = legIndex >= 0 ? Math.min(1, f.scene * (j.phase === 'leg' || j.phase === 'arrival' ? j.wipe : 0) * 1.4).toFixed(3) : '0';
+      if (legIndex >= 0) {
+        const label = j.phase === 'leg' ? LEG_LABELS[j.kind].toUpperCase() : 'ARRIVED';
+        if (captionLabel.textContent !== label) captionLabel.textContent = label;
+        dots.forEach((dot, i) => dot.classList.toggle('is-on', i <= legIndex));
+      }
       // The mark turns into place in three dimensions, then a light sweeps across it.
       mark.style.opacity = (f.mark * f.out).toFixed(3);
       mark.style.transform = `perspective(700px) rotateY(${(-55 * (1 - f.mark)).toFixed(2)}deg) rotateX(${(18 * (1 - f.mark)).toFixed(2)}deg) translateZ(${(-120 * (1 - f.mark)).toFixed(1)}px) scale(${(0.9 + 0.1 * f.mark + 0.04 * f.swell).toFixed(3)})`;
@@ -130,6 +152,7 @@ export function Intro({ onDone }: { onDone: () => void }) {
     return () => {
       cancelAnimationFrame(raf);
       removeEventListener('resize', size);
+      world?.dispose();
     };
   }, [onDone]);
 
@@ -148,6 +171,12 @@ export function Intro({ onDone }: { onDone: () => void }) {
       <div className="intro-glow" data-i="glow" />
       <canvas className="intro-journey" data-i="journey" aria-hidden="true" />
       <canvas className="intro-fx" data-i="fx" aria-hidden="true" />
+      <div className="intro-caption" data-i="caption" aria-hidden="true">
+        <span className="intro-caption-label" data-i="caption-label" />
+        <span className="intro-dots">
+          {[...LEG_KINDS, 'arrival'].map((k) => <span key={k} className="intro-dot" />)}
+        </span>
+      </div>
       <div className="intro-column" data-i="column">
         <div className="intro-mark" data-i="mark">
           <img src={`${import.meta.env.BASE_URL}moveau-mark.png`} alt="" width={150} height={150} draggable={false} />

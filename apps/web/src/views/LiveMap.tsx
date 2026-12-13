@@ -21,7 +21,8 @@ import { BODY, bodyRing, stepDrawn, type LngLat as Point } from '../liveVehicles
 import { headFor, LEVEL_LABEL_LAYER, LEVEL_LABEL_SOURCE, LEVEL_STACK_LAYER, LEVEL_STACK_SOURCE, levelLabelLayer, levelLabels, levelStack, levelStackLayer, styleFont } from '../parkingLevels';
 import { vehicleKeyOf, type OnBoard } from '../onboard';
 import { applySatellite, SATELLITE_LAYER, satelliteNote } from '../satellite';
-import { CAR_LAYER, CAR_SOURCE, carColourHex, carLayer, carPieces, carScale, isDriving } from '../carBody';
+import { CAR_LAYER, carColourHex, carScale, isDriving } from '../carBody';
+import { carLayer3d, type CarLayer } from '../carLayer3d';
 import { Directions } from './Directions';
 import { ShareSheet } from './ShareSheet';
 import { useLiveShare } from '../liveShare';
@@ -298,7 +299,9 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
   }, [theme]);
 
   // ── The blue dot ────────────────────────────────────────────────────────
-  const dot = useRef<{ marker: Marker; element: HTMLDivElement; shown: [number, number] | null; frame: number; heading?: number } | null>(null);
+  const dot = useRef<{ marker: Marker; element: HTMLDivElement; shown: [number, number] | null; frame: number; heading?: number; travelled: number } | null>(null);
+  /** The 3D car drawn into the map while driving; one instance, re-added when the style changes. */
+  const carRef = useRef<CarLayer | null>(null);
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
   /** True while the blue dot rides a live service (set by the vehicle animation). */
@@ -332,7 +335,7 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
         }
       });
       const marker = new Marker({ element, rotationAlignment: 'map', pitchAlignment: 'viewport' }).setLngLat([fix.lng, fix.lat]).addTo(map);
-      dot.current = { marker, element, shown: [fix.lng, fix.lat], frame: 0 };
+      dot.current = { marker, element, shown: [fix.lng, fix.lat], frame: 0, travelled: 0 };
     }
     const current = dot.current;
     current.element.classList.toggle('has-heading', fix.heading !== null);
@@ -351,7 +354,6 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
     // Driving: the dot gives way to the car, which turns to the heading and glides with the same motion.
     const driving = isDriving(fix, ridingRef.current);
     current.element.classList.toggle('driving', driving);
-    const carSource = map.getSource(CAR_SOURCE) as GeoJSONSource | undefined;
     const colour = carColourHex(settingsRef.current.carColour);
     const fromHeading = current.heading ?? fix.heading ?? 0;
     const toHeading = fix.heading ?? fromHeading;
@@ -360,15 +362,13 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
     const step = (now: number) => {
       const t = duration === 0 ? 1 : Math.min(1, (now - started) / duration);
       const at: [number, number] = [from[0] + (to[0] - from[0]) * ease(t), from[1] + (to[1] - from[1]) * ease(t)];
+      const wasShown = current.shown ?? at;
+      current.travelled += metresBetween(wasShown, at);
       current.marker.setLngLat(at);
       current.shown = at;
       const heading = (fromHeading + turn * ease(t) + 360) % 360;
       current.heading = heading;
-      try {
-        carSource?.setData(driving ? carPieces({ lng: at[0], lat: at[1] }, heading, colour, carScale(map.getZoom())) : { type: 'FeatureCollection', features: [] });
-      } catch {
-        // style changing
-      }
+      carRef.current?.set({ lng: at[0], lat: at[1], heading, colour, scale: carScale(map.getZoom()), visible: driving, travelled: current.travelled });
       if (t < 1) current.frame = requestAnimationFrame(step);
       else placeAccuracy(map, to, fix.accuracy);
     };
@@ -557,9 +557,8 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
       map.addLayer({ id: 'me-accuracy', type: 'fill', source: 'me-accuracy', paint: { 'fill-color': '#2f7cf6', 'fill-opacity': 0.12, 'fill-outline-color': 'rgba(47,124,246,0.45)' } });
       if (fix) placeAccuracy(map, [fix.lng, fix.lat], fix.accuracy);
     }
-    // The traveller's car, drawn while driving (see the location effect).
-    if (!map.getSource(CAR_SOURCE)) map.addSource(CAR_SOURCE, { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
-    if (!map.getLayer(CAR_LAYER)) map.addLayer(carLayer());
+    // The traveller's car, drawn in 3D while driving (see the location effect).
+    if (!map.getLayer(CAR_LAYER)) map.addLayer((carRef.current ??= carLayer3d()));
     const legend = flow.data?.data.legend;
     if (legend && !map.getLayer('flow-FREE_FLOW')) {
       for (const level of LEVELS) {
