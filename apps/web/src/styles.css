@@ -1685,8 +1685,16 @@ html.navigating .update-strip {
   width: 18px;
   height: 18px;
 }
-.update-strip {
+.strips {
   grid-area: strip;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.strips:empty {
+  display: none;
+}
+.update-strip {
   display: flex;
   align-items: center;
   justify-content: center;

@@ -222,6 +222,8 @@ export function App() {
           <span className="tag demo-pill" title="This server is showing sample data, not live data">SAMPLE</span>
         )}
       </header>
+      {/* The strips under the header share one row and stack: the welcome and "Connecting…" must never draw over each other. */}
+      <div className="strips">
       {onBoard ? (
         <div className="update-strip onboard" role="status" aria-live="polite">
           <span className="onboard-what">
@@ -259,6 +261,7 @@ export function App() {
           Connecting to live data… the server can take up to a minute to wake up.
         </div>
       ) : null}
+      </div>
 
       <main className="main" id="main" ref={main}>
         {tab === 'map' ? <LiveMap settings={settings} onSettings={update} theme={settings.mapStyle === 'dark' ? theme : 'light'} savedToggle={toggleSaved} isSaved={isSaved} onBoard={onBoard} /> : null}
