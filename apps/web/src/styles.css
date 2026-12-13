@@ -4504,3 +4504,53 @@ button.row:active {
   height: 22px;
   flex: none;
 }
+
+/* A place to eat in the traveller's favourite cuisine, popped up over the map as soon as a driving route is ready. */
+.food-offer {
+  position: absolute;
+  z-index: 9;
+  left: 12px;
+  right: 12px;
+  top: calc(12px + env(safe-area-inset-top));
+  max-width: 420px;
+  margin: 0 auto;
+  padding: 12px 14px 14px;
+  overflow: hidden;
+  border-radius: 16px;
+  background: var(--card);
+  border: 1px solid var(--border-accent);
+  box-shadow: var(--shadow);
+  animation: nav-card-in 0.3s ease-out;
+}
+.food-offer-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.food-offer-text {
+  display: grid;
+  min-width: 0;
+}
+.food-offer-text strong {
+  font-size: 16px;
+}
+.food-offer-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 10px;
+}
+/* The bar along the bottom empties over the 20 seconds the offer stays. */
+.food-offer-timer {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 3px;
+  width: 100%;
+  background: var(--accent, #e8b931);
+  transform-origin: left;
+  animation: food-offer-timer linear forwards;
+}
+@keyframes food-offer-timer {
+  to { transform: scaleX(0); }
+}

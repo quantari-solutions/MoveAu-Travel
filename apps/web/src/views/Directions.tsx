@@ -6,6 +6,8 @@ import { Icon, PlaceIcon } from '../components';
 import { recordProblem } from '../diagnostics';
 import { age, dayTime, duration } from '../format';
 import { FoodItem } from '../TripView';
+import { FOOD_OFFER_MS, foodToOffer, placeOfPick } from '../foodOffer';
+import { clock } from '../format';
 import { rememberTrip } from '../recentTrips';
 import { alongRoute, driveCostText, thinPath } from '../ways';
 import { retryLocation, startLocation, useLocation } from '../location';
@@ -230,6 +232,9 @@ export function Directions({
   const foodKey = useRef<string | null>(null);
   /** The place to eat coming up while driving, shown for a few seconds. */
   const [foodCard, setFoodCard] = useState<{ pick: FoodPick; metresAlong: number } | null>(null);
+  /** A place to eat matching the Profile's cuisines, offered once per destination as soon as the driving route is ready. */
+  const [foodOffer, setFoodOffer] = useState<FoodPick | null>(null);
+  const foodOffered = useRef<string | null>(null);
   /** Which public transport journey is unfolded. */
   const speech = useSpeech(settings.voice);
   const voiceRef = useRef(voiceOn);
@@ -934,6 +939,37 @@ export function Directions({
     const timer = setTimeout(() => setFoodCard(null), FOOD_CARD_MS);
     return () => clearTimeout(timer);
   }, [foodCard]);
+  // As soon as places to eat on the way arrive for a new destination, the best one in the traveller's first
+  // choice of cuisine (else the next liked one) pops up; unanswered, it leaves by itself after 20 seconds.
+  useEffect(() => {
+    if (stage !== 'preview' || mode !== 'drive' || !to || !settings.suggestFood || !food) return;
+    const key = `${to.location.lng.toFixed(5)},${to.location.lat.toFixed(5)}`;
+    if (foodOffered.current === key) return;
+    const offer = foodToOffer(food.onTheWay, stopsRef.current);
+    if (!offer) return;
+    foodOffered.current = key;
+    setFoodOffer(offer);
+  }, [stage, mode, to, food, settings.suggestFood]);
+  useEffect(() => {
+    if (!foodOffer) return;
+    const timer = setTimeout(() => setFoodOffer(null), FOOD_OFFER_MS);
+    return () => clearTimeout(timer);
+  }, [foodOffer]);
+  // The offer belongs to the route preview: it goes when guidance starts or the trip is closed.
+  useEffect(() => {
+    if (stage !== 'preview') setFoodOffer(null);
+  }, [stage]);
+  const acceptFoodOffer = () => {
+    const current = routeRef.current;
+    if (!foodOffer || !current) return;
+    tap();
+    if (stopsRef.current.length < MAX_STOPS) {
+      const next = insertByRoute(stopsRef.current, placeOfPick(foodOffer), current.geometry);
+      stopsRef.current = next;
+      setStops(next);
+    }
+    setFoodOffer(null);
+  };
 
   // The screen stays on while navigating.
   useEffect(() => {
@@ -1221,7 +1257,28 @@ export function Directions({
   }
 
   // Preview
+  const offerCard = foodOffer ? (
+    <div className="food-offer glass" role="dialog" aria-label="Something to eat on the way">
+      <div className="food-offer-head">
+        <span className="cell-icon good"><Icon name="food" /></span>
+        <div className="food-offer-text">
+          <strong>{foodOffer.place.name}</strong>
+          <span className="faint">
+            {[foodOffer.why[0], foodOffer.passAt ? `you pass about ${clock(foodOffer.passAt)}` : null, foodOffer.open === 'open' ? (foodOffer.closesAt ? `open until ${foodOffer.closesAt}` : 'open') : 'hours unknown'].filter(Boolean).join(' · ')}
+          </span>
+        </div>
+      </div>
+      <div className="food-offer-actions">
+        <button type="button" className="btn-outline small" onClick={() => { tap(); setFoodOffer(null); }}>No thanks</button>
+        <button type="button" className="btn-primary small" onClick={acceptFoodOffer}>Add as a stop</button>
+      </div>
+      <span className="food-offer-timer" style={{ animationDuration: `${FOOD_OFFER_MS}ms` }} aria-hidden="true" />
+    </div>
+  ) : null;
+
   return (
+    <>
+    {offerCard}
     <div className="dir-panel preview glass" role="dialog" aria-label="Route options" ref={panel}>
       <div className="dir-head">
         <button type="button" className="icon-btn" aria-label="Back" onClick={() => (initialDestination ? onClose() : setStage('search'))}>
@@ -1343,6 +1400,7 @@ export function Directions({
         </>
       ) : null}
     </div>
+    </>
   );
 }
 
