@@ -23,11 +23,15 @@ import {
   closuresAhead,
   cumulative,
   incidentsAhead,
+  kmhOf,
   offerWords,
+  overLimit,
+  overLimitWords,
   recheckDelay,
   sameCourse,
   shortDistance,
   snapToLine,
+  speedLimitAt,
   spokenDistance,
   track,
   turnSymbol,
@@ -239,7 +243,7 @@ export function Directions({
   );
   const input = useRef<HTMLInputElement>(null);
   const panel = useRef<HTMLDivElement>(null);
-  const nav = useRef<{ tracker: Tracker; announcer: Announcer; lastReroute: number; heard: Set<string>; warned: Set<string>; along: number[]; cameras: RouteCamera[]; cameraRoads: Route['cameraRoads']; checking: boolean; food: Array<{ pick: FoodPick; metresAlong: number }>; fed: Set<string>; legStops: Place[]; reached: number } | null>(null);
+  const nav = useRef<{ tracker: Tracker; announcer: Announcer; lastReroute: number; heard: Set<string>; warned: Set<string>; along: number[]; cameras: RouteCamera[]; cameraRoads: Route['cameraRoads']; checking: boolean; food: Array<{ pick: FoodPick; metresAlong: number }>; fed: Set<string>; legStops: Place[]; reached: number; over: boolean; overSaidAt: number } | null>(null);
   const stopMarkers = useRef<Marker[]>([]);
   const destinationMarker = useRef<Marker | null>(null);
   const origin = useRef<{ lng: number; lat: number } | null>(null);
@@ -519,7 +523,7 @@ export function Directions({
       .map((pick) => ({ pick, ...alongRoute(pick.place.location, route.geometry, along) }))
       .filter((item) => item.metresOff <= 600)
       .sort((a, b) => a.metresAlong - b.metresAlong);
-    nav.current = { tracker: track(route), announcer: announcer(), lastReroute: 0, heard: new Set(), warned: new Set(), along, cameras: route.cameras, cameraRoads: route.cameraRoads, checking: false, food: foodAlong, fed: new Set(), legStops: [...stopsRef.current], reached: 0 };
+    nav.current = { tracker: track(route), announcer: announcer(), lastReroute: 0, heard: new Set(), warned: new Set(), along, cameras: route.cameras, cameraRoads: route.cameraRoads, checking: false, food: foodAlong, fed: new Set(), legStops: [...stopsRef.current], reached: 0, over: false, overSaidAt: 0 };
     setLiveIncidents(route.incidents);
     setCameraCard(null);
     setFoodCard(null);
@@ -776,6 +780,19 @@ export function Directions({
       if (Date.now() - state.lastReroute > 12_000) void reroute({ lng: fix.lng, lat: fix.lat });
     } else {
       say(announcement(state.announcer, now, fix.speed, route.mode));
+      // 10 km/h or more over the posted limit: said once each time it happens (at most once a minute);
+      // it re-arms once the driver is back within 5 km/h over the limit.
+      if (route.mode === 'drive') {
+        const limit = speedLimitAt(route.speedZones, now.snap.metresAlong);
+        const kmh = kmhOf(fix.speed);
+        if (overLimit(kmh, limit) && kmh !== null && limit !== null) {
+          if (!state.over && Date.now() - state.overSaidAt > 60_000) {
+            state.overSaidAt = Date.now();
+            say(overLimitWords(kmh, limit));
+          }
+          state.over = true;
+        } else if (kmh === null || limit === null || kmh < limit + 5) state.over = false;
+      }
       // A live incident coming up is said once, when it is within 3 km.
       for (const item of incidentsAhead(liveIncidents, now.snap.metresAlong, 3_000)) {
         if (state.heard.has(item.incident.id)) continue;
@@ -977,6 +994,11 @@ export function Directions({
     const ahead = progress ? incidentsAhead(incidentsOnRoute, progress.snap.metresAlong, 5_000) : incidentsOnRoute.slice(0, 1);
     const secondsLeft = progress?.secondsLeft ?? route.durationSeconds;
     const cameraRoad = progress ? cameraRoadHere(nav.current?.cameraRoads ?? route.cameraRoads, progress.snap.metresAlong) : null;
+    // The posted limit here and the phone's speed; a warning sign at 10 km/h or more over, never under.
+    const driving = route.mode === 'drive' && !arrived;
+    const limitHere = driving && progress && !progress.offRoute ? speedLimitAt(route.speedZones, progress.snap.metresAlong) : null;
+    const kmhNow = driving ? kmhOf(fix?.speed ?? null) : null;
+    const speeding = overLimit(kmhNow, limitHere);
     return (
       <>
         <div className="nav-banner" role="status" aria-live="polite">
@@ -997,6 +1019,14 @@ export function Directions({
               </div>
             </div>
           )}
+          {speeding && kmhNow !== null && limitHere !== null ? (
+            <div className="nav-speeding" role="alert">
+              <Icon name="alert" />
+              <span>
+                <strong>{kmhNow - limitHere} km/h over the limit</strong> · slow down to {limitHere}
+              </span>
+            </div>
+          ) : null}
           {!arrived && cameraCard && progress ? (
             <div className="nav-camera" role="alert">
               <Icon name="camera" />
@@ -1055,6 +1085,19 @@ export function Directions({
             </div>
           ) : null}
         </div>
+        {driving && (limitHere !== null || kmhNow !== null) ? (
+          <div className={`nav-speed${speeding ? ' over' : ''}`} aria-label={`${kmhNow !== null ? `Your speed ${kmhNow} km/h. ` : ''}${limitHere !== null ? `Speed limit ${limitHere}.` : 'Speed limit not known here.'}`}>
+            {limitHere !== null ? (
+              <span className="speed-sign" title="Speed limit (OpenStreetMap)">{limitHere}</span>
+            ) : null}
+            {kmhNow !== null ? (
+              <span className="speed-now">
+                <strong>{kmhNow}</strong>
+                <small>km/h</small>
+              </span>
+            ) : null}
+          </div>
+        ) : null}
         <div className="nav-bottom glass">
           <div className="nav-eta">
             <strong>{arrived ? 'You have arrived' : arrivalTime(secondsLeft)}</strong>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Route, RouteIncident } from './api';
-import { advance, announcement, announcer, cameraRoadHere, cameraWarnDistance, cameraWords, camerasAhead, canRecheck, circle, closuresAhead, cumulative, incidentsAhead, metresBetween, offerWords, recheckDelay, sameCourse, shortDistance, spokenDistance, track, turnSymbol, worthOffering } from './nav';
+import { advance, announcement, announcer, cameraRoadHere, cameraWarnDistance, cameraWords, camerasAhead, canRecheck, circle, closuresAhead, cumulative, incidentsAhead, metresBetween, offerWords, recheckDelay, sameCourse, shortDistance, spokenDistance, track, turnSymbol, worthOffering, kmhOf, overLimit, overLimitWords, speedLimitAt } from './nav';
 
 // East along a street for about 930 m, then north for about 560 m.
 const ROUTE: Route = {
@@ -180,5 +180,28 @@ describe('faster-route checks', () => {
     expect(offerWords(250, false)).toBe('A faster route is available, saving 4 minutes.');
     expect(offerWords(30, true)).toBe('A route around the road closure is available.');
     expect(offerWords(130, true)).toBe('A route around the road closure is available, saving 2 minutes.');
+  });
+});
+
+describe('speed limits', () => {
+  const zones = [
+    { startMetres: 0, endMetres: 500, kmh: 60 },
+    { startMetres: 800, endMetres: 2000, kmh: 80 },
+  ];
+  it('reads the limit where the driver is, and says nothing in a gap', () => {
+    expect(speedLimitAt(zones, 100)).toBe(60);
+    expect(speedLimitAt(zones, 600)).toBeNull();
+    expect(speedLimitAt(zones, 1500)).toBe(80);
+    expect(speedLimitAt(undefined, 100)).toBeNull();
+  });
+  it('warns at 10 km/h or more over, never under, and never on an unknown', () => {
+    expect(overLimit(69, 60)).toBe(false);
+    expect(overLimit(70, 60)).toBe(true);
+    expect(overLimit(40, 60)).toBe(false);
+    expect(overLimit(null, 60)).toBe(false);
+    expect(overLimit(90, null)).toBe(false);
+    expect(kmhOf(16.7)).toBe(60);
+    expect(kmhOf(null)).toBeNull();
+    expect(overLimitWords(72, 60)).toBe("You're 12 kilometres an hour over the limit. Slow down to 60.");
   });
 });

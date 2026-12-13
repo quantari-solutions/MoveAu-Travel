@@ -8,7 +8,7 @@ import type { Cameras } from '../src/cameras';
 import { SuburbIndex } from '../src/suburbs';
 import { bestMatchFirst, googleFirst, matchScore, mergePlaces, nearFirst, withPostcode } from '../src/routes/directions';
 import { GooglePlaces } from '../src/google-places';
-import { decodePolyline, eateriesFromPhoton, incidentsAlong, metresBetween, nearestOnLine, placesFromPhoton, routeFromTrip, valhallaRequest, type PhotonResponse } from '../src/routing';
+import { decodePolyline, eateriesFromPhoton, incidentsAlong, metresBetween, nearestOnLine, placesFromPhoton, routeFromTrip, speedZonesFromTrace, traceRequest, valhallaRequest, type PhotonResponse } from '../src/routing';
 
 const NOW = Date.parse('2026-12-07T22:00:00.000Z');
 
@@ -113,6 +113,20 @@ describe('routing helpers', () => {
     expect(found.map((item) => item.incident.id)).toEqual(['first', 'later']);
     expect(found[0]!.metresFromRoute).toBeLessThan(20);
     expect(found[1]!.metresAlongRoute).toBeGreaterThan(found[0]!.metresAlongRoute);
+  });
+
+  it('reads speed limits along a route into zones, joining like stretches and leaving gaps where none is mapped', () => {
+    const zones = speedZonesFromTrace({ edges: [{ length: 0.2, speed_limit: 60 }, { length: 0.3, speed_limit: 60 }, { length: 0.1 }, { length: 0.4, speed_limit: 'unlimited' }, { length: 1, speed_limit: 80 }] });
+    expect(zones).toEqual([
+      { startMetres: 0, endMetres: 500, kmh: 60 },
+      { startMetres: 1000, endMetres: 2000, kmh: 80 },
+    ]);
+    // Stretched to the route's own length, so a zone lines up with the distance the app measures.
+    expect(speedZonesFromTrace({ edges: [{ length: 1, speed_limit: 50 }] }, 1100)).toEqual([{ startMetres: 0, endMetres: 1100, kmh: 50 }]);
+    expect(speedZonesFromTrace({})).toEqual([]);
+    const request = traceRequest([[151, -33.8], [151.01, -33.81]]);
+    expect(request).toMatchObject({ costing: 'auto', shape_match: 'map_snap', shape: [{ lon: 151, lat: -33.8 }, { lon: 151.01, lat: -33.81 }] });
+    expect((traceRequest(Array.from({ length: 5000 }, (_, i) => [151 + i / 1e5, -33.8] as [number, number])).shape as unknown[]).length).toBeLessThanOrEqual(2001);
   });
 
   it('turns a Valhalla trip into a route with steps in metres', () => {
@@ -302,11 +316,15 @@ describe('directions and place search endpoints', () => {
 
   it('returns routes with live incidents on the way, and reuses the route for repeat requests', async () => {
     calls.length = 0;
-    answer = () => Response.json({ trip: TRIP, alternates: [{ trip: TRIP }] });
+    // The route, and the speed limits along each route from Valhalla's trace_attributes.
+    answer = (url) => (url.includes('/trace_attributes') ? Response.json({ edges: [{ length: 0.4, speed_limit: 60 }, { length: 0.6, speed_limit: 80 }] }) : Response.json({ trip: TRIP, alternates: [{ trip: TRIP }] }));
     const payload = { from: { lng: 151.0, lat: -33.815 }, to: { lng: 151.01, lat: -33.81 } };
     const response = await directions(payload);
     expect(response.statusCode).toBe(200);
     const body = response.json();
+    expect(body.data.routes[0].speedZones).toHaveLength(2);
+    expect(body.data.routes[0].speedZones[0]).toMatchObject({ startMetres: 0, kmh: 60 });
+    expect(calls.filter((url) => url.includes('/trace_attributes'))).toHaveLength(2);
     expect(body.meta).toMatchObject({ mode: 'live', containsSyntheticData: false });
     expect(body.data.routes).toHaveLength(2);
     expect(body.data.routes[0].incidents.map((item: { incident: TrafficIncident }) => item.incident.id)).toEqual(['on-route']);
@@ -323,7 +341,8 @@ describe('directions and place search endpoints', () => {
     // A new incident shows up on the next request even though the route itself comes from the cache.
     await store.saveIncidents('test-traffic', [incident('on-route', 151.005, -33.8151), incident('new', 151.0095, -33.8125)]);
     const again = (await directions(payload)).json();
-    expect(calls).toHaveLength(1);
+    // Route and speed limits both come from the cache the second time.
+    expect(calls).toHaveLength(3);
     expect(again.data.routes[0].incidents.map((item: { incident: TrafficIncident }) => item.incident.id)).toEqual(['on-route', 'new']);
   });
 

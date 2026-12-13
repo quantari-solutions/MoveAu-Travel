@@ -4,7 +4,7 @@ import { GOOGLE_PLACES_DESCRIPTOR } from '@moveau/provider-adapters';
 import { GooglePlacesError, type GooglePlaces } from '../google-places';
 import { ApiError, envelope, latSchema, lngSchema, type AppContext } from '../http';
 import { CAMERA_NOTICE, camerasAlong, mobileRoadsAlong, type Cameras } from '../cameras';
-import { boundsOf, cumulativeAlong, eateriesFromPhoton, EATERY_KINDS, incidentsAlong, placesFromPhoton, type Eatery, ROUTE_PREFERENCES, routeFromTrip, USER_AGENT, valhallaRequest, type Place, type PhotonResponse, type Route, type RoutePreference, type TravelMode, type ValhallaResponse } from '../routing';
+import { boundsOf, cumulativeAlong, eateriesFromPhoton, EATERY_KINDS, incidentsAlong, placesFromPhoton, type Eatery, ROUTE_PREFERENCES, routeFromTrip, USER_AGENT, valhallaRequest, type Place, type PhotonResponse, type Route, type RoutePreference, type SpeedZone, speedZonesFromTrace, traceRequest, type TravelMode, type ValhallaResponse, type ValhallaTraceResponse } from '../routing';
 import { networkCode, placesFromStopFinder, stopFinderParams, TfnswError, type TfnswClient } from '../tfnsw';
 import type { SuburbIndex } from '../suburbs';
 const ROUTE_NOTICE = 'Route and directions: © OpenStreetMap contributors, routed by Valhalla. Travel times do not include live traffic; incidents are live.';
@@ -171,10 +171,14 @@ export function nearFirst(places: Place[], near: { lng: number; lat: number } | 
   return [...close, ...far];
 }
 
-async function getJson<T>(deps: DirectionsDeps, url: string, what: string, timeoutMs = 15_000): Promise<{ status: number; body: T }> {
+async function getJson<T>(deps: DirectionsDeps, url: string, what: string, timeoutMs = 15_000, post?: unknown): Promise<{ status: number; body: T }> {
   let response: Response;
   try {
-    response = await deps.fetch(url, { headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' }, signal: AbortSignal.timeout(timeoutMs) });
+    response = await deps.fetch(url, {
+      ...(post !== undefined ? { method: 'POST', body: JSON.stringify(post) } : {}),
+      headers: { 'User-Agent': USER_AGENT, Accept: 'application/json', ...(post !== undefined ? { 'Content-Type': 'application/json' } : {}) },
+      signal: AbortSignal.timeout(timeoutMs),
+    });
   } catch (error) {
     const timedOut = (error as Error).name === 'TimeoutError';
     throw Object.assign(new ApiError(502, 'UPSTREAM_UNREACHABLE', `The ${what} service did not answer (${timedOut ? 'timed out' : 'no connection'}).`), { networkCode: timedOut ? 'timeout' : networkCode(error) });
@@ -190,6 +194,15 @@ async function getJson<T>(deps: DirectionsDeps, url: string, what: string, timeo
 
 export function directionsRoutes(app: FastifyInstance, context: AppContext, deps: DirectionsDeps): void {
   const routeCache = new TtlCache<Array<Omit<Route, 'incidents' | 'cameras' | 'cameraRoads'>>>(60_000, 200);
+  /** The speed limits along a driving route; empty when Valhalla could not say. Never an error: the route stands without them. */
+  const speedZones = async (geometry: Array<[number, number]>, routeMetres: number): Promise<SpeedZone[]> => {
+    try {
+      const { body } = await getJson<ValhallaTraceResponse>(deps, `${context.config.VALHALLA_URL.replace(/\/$/, '')}/trace_attributes`, 'speed limit', 10_000, traceRequest(geometry));
+      return speedZonesFromTrace(body, routeMetres);
+    } catch {
+      return [];
+    }
+  };
   const placeCache = new TtlCache<ReturnType<typeof placesFromPhoton>>(10 * 60_000, 500);
   const eateryCache = new TtlCache<ReturnType<typeof eateriesFromPhoton>>(10 * 60_000, 500);
   // A day, because each Google answer costs: the same name typed again that day is free.
@@ -293,7 +306,10 @@ export function directionsRoutes(app: FastifyInstance, context: AppContext, deps
           if (status === 400) throw new ApiError(422, 'NO_ROUTE', `No ${mode === 'drive' ? 'driving' : mode === 'walk' ? 'walking' : 'cycling'} route was found between these places.`);
           throw new ApiError(502, 'UPSTREAM_ERROR', `The routing service could not answer (HTTP ${status}).`);
         }
-        routes = [body.trip, ...(body.alternates ?? []).map((alternate) => alternate.trip)].map((trip) => routeFromTrip(trip, mode));
+        const trips = [body.trip, ...(body.alternates ?? []).map((alternate) => alternate.trip)].map((trip) => routeFromTrip(trip, mode));
+        // Drivers get the legal speed limit along the way, read in parallel for every route.
+        const zones = mode === 'drive' ? await Promise.all(trips.map((trip) => speedZones(trip.geometry, trip.distanceMetres))) : trips.map(() => []);
+        routes = trips.map((trip, index) => ({ ...trip, speedZones: zones[index] ?? [] }));
         routeCache.set(key, routes, now);
       }
       // Incidents are read fresh for every request: they are the live part.

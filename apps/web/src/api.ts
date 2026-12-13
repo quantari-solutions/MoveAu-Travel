@@ -252,6 +252,13 @@ export interface RouteCamera {
 }
 
 /** A stretch of the route on a road where TfNSW says mobile speed cameras operate. */
+/** A stretch of a route with one posted speed limit (OpenStreetMap, through Valhalla). */
+export interface SpeedZone {
+  startMetres: number;
+  endMetres: number;
+  kmh: number;
+}
+
 export interface RouteCameraRoad {
   street: string;
   suburbs: string[];
@@ -272,6 +279,8 @@ export interface Route {
   cameras: RouteCamera[];
   /** Roads on the route where mobile speed cameras operate (drivers only). */
   cameraRoads: RouteCameraRoad[];
+  /** The legal speed limit along the route, km/h, as stretches (drivers only). A gap means unknown; older servers send none. */
+  speedZones?: SpeedZone[];
   /** One per leg when the route goes through stops: its length, time, and where along the route it ends (the stop). */
   legs?: Array<{ distanceMetres: number; durationSeconds: number; endMetres: number }>;
 }

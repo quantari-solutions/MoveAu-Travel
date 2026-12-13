@@ -1,4 +1,4 @@
-import type { Route, RouteCamera, RouteCameraRoad, RouteIncident, RouteStep } from './api';
+import type { Route, RouteCamera, RouteCameraRoad, RouteIncident, RouteStep, SpeedZone } from './api';
 
 /**
  * Turn-by-turn guidance worked out on the phone from a route and the latest
@@ -255,6 +255,33 @@ export function cameraWords(item: RouteCamera, metresAhead: number): string {
 /** The mobile-camera road the driver is on, or joins within 300 m, if any. */
 export function cameraRoadHere(roads: RouteCameraRoad[], metresAlong: number): RouteCameraRoad | null {
   return roads.find((road) => metresAlong >= road.metresAlongRoute - 300 && metresAlong <= road.metresAlongRoute + road.lengthMetres) ?? null;
+}
+
+// ---------------------------------------------------------------------------
+// Speed limits
+// ---------------------------------------------------------------------------
+
+/** How far over the posted limit, km/h, before the warning shows: 10 km/h over, never under. */
+export const OVER_LIMIT_KMH = 10;
+
+/** The posted limit at this point of the route, km/h, or null where it is not known. */
+export function speedLimitAt(zones: SpeedZone[] | undefined, metresAlong: number): number | null {
+  return zones?.find((zone) => metresAlong >= zone.startMetres && metresAlong < zone.endMetres)?.kmh ?? null;
+}
+
+/** The phone's speed in km/h, rounded, or null when the phone does not report one. */
+export function kmhOf(speed: number | null): number | null {
+  return speed === null || !Number.isFinite(speed) || speed < 0 ? null : Math.round(speed * 3.6);
+}
+
+/** Whether the driver is 10 km/h or more over the limit. Unknown speed or limit is never a warning. */
+export function overLimit(kmh: number | null, limit: number | null): boolean {
+  return kmh !== null && limit !== null && kmh >= limit + OVER_LIMIT_KMH;
+}
+
+/** "You're 12 kilometres an hour over the limit. Slow down to 60." */
+export function overLimitWords(kmh: number, limit: number): string {
+  return `You're ${kmh - limit} kilometres an hour over the limit. Slow down to ${limit}.`;
 }
 
 // ---------------------------------------------------------------------------

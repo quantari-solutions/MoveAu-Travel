@@ -60,10 +60,25 @@ export interface Route {
   /** Stretches of this route on roads where TfNSW says mobile speed cameras operate. */
   cameraRoads: RouteCameraRoad[];
   /**
+   * The legal speed limit along the route, as stretches with one limit each (drivers only).
+   * From OpenStreetMap's maxspeed tags through Valhalla; a road with no tag leaves a gap, and the
+   * list is empty when the lookup failed. A gap or an empty list means unknown, never a limit.
+   */
+  speedZones: SpeedZone[];
+  /**
    * One entry per leg when the route goes through stops (from → stop A → stop B → to):
    * each leg's length and time, and how far along the whole route it ends. Absent for a route with no stops.
    */
   legs?: RouteLeg[];
+}
+
+/** A stretch of a route with one legal speed limit, from OpenStreetMap's maxspeed through Valhalla. */
+export interface SpeedZone {
+  /** Distance from the start of the route where the limit begins and ends. */
+  startMetres: number;
+  endMetres: number;
+  /** The posted limit, km/h. */
+  kmh: number;
 }
 
 export interface RouteLeg {
@@ -217,6 +232,64 @@ export interface ValhallaResponse {
   error_code?: number;
 }
 
+/** One road segment of a matched trace, as Valhalla's trace_attributes reports it. */
+interface ValhallaTraceEdge {
+  /** The posted limit in the requested units (km/h here); "unlimited" on a derestricted road; absent when OpenStreetMap has none. */
+  speed_limit?: number | string;
+  /** Kilometres. */
+  length: number;
+}
+
+export interface ValhallaTraceResponse {
+  edges?: ValhallaTraceEdge[];
+  error?: string;
+  error_code?: number;
+}
+
+/** At most this many points are sent to the trace; a longer line is thinned, which map matching tolerates. */
+export const TRACE_POINTS_MAX = 2000;
+
+/**
+ * The Valhalla trace_attributes request that reads the speed limits along a
+ * route: the route's own line is matched back to the roads, and each road
+ * segment comes back with its length and posted limit.
+ */
+export function traceRequest(geometry: Array<[number, number]>): Record<string, unknown> {
+  const every = Math.max(1, Math.ceil(geometry.length / TRACE_POINTS_MAX));
+  const shape = geometry.filter((_, index) => index % every === 0 || index === geometry.length - 1).map(([lon, lat]) => ({ lat, lon }));
+  return {
+    shape,
+    costing: 'auto',
+    shape_match: 'map_snap',
+    directions_options: { units: 'kilometers' },
+    filters: { attributes: ['edge.speed_limit', 'edge.length'], action: 'include' },
+  };
+}
+
+/**
+ * Turns the matched segments into speed zones: neighbouring segments with the
+ * same limit are joined, and a segment without a numeric limit leaves a gap.
+ * When the route's own length is given, distances are stretched to it, so a
+ * zone lines up with the app's distance along the route.
+ */
+export function speedZonesFromTrace(trace: ValhallaTraceResponse, routeMetres?: number): SpeedZone[] {
+  const zones: SpeedZone[] = [];
+  const edges = trace.edges ?? [];
+  const traced = edges.reduce((sum, edge) => sum + Math.max(0, edge.length) * 1000, 0);
+  const stretch = routeMetres && traced > 0 ? routeMetres / traced : 1;
+  let along = 0;
+  for (const edge of edges) {
+    const start = along;
+    along += Math.max(0, edge.length) * 1000 * stretch;
+    const kmh = typeof edge.speed_limit === 'number' && edge.speed_limit > 0 ? Math.round(edge.speed_limit) : null;
+    if (kmh === null) continue;
+    const last = zones[zones.length - 1];
+    if (last && last.kmh === kmh && Math.abs(last.endMetres - start) < 1) last.endMetres = Math.round(along);
+    else zones.push({ startMetres: Math.round(start), endMetres: Math.round(along), kmh });
+  }
+  return zones;
+}
+
 export interface RouteOptions {
   /** 'shortest' asks Valhalla for the fewest kilometres instead of the least time. */
   preference?: RoutePreference;
@@ -248,7 +321,7 @@ export function cumulativeAlong(line: Array<[number, number]>): number[] {
 }
 
 /** Turns one Valhalla trip into a MoveAU route (incidents are added separately). */
-export function routeFromTrip(trip: ValhallaTrip, mode: TravelMode): Omit<Route, 'incidents' | 'cameras' | 'cameraRoads'> {
+export function routeFromTrip(trip: ValhallaTrip, mode: TravelMode): Omit<Route, 'incidents' | 'cameras' | 'cameraRoads' | 'speedZones'> {
   const geometry: Array<[number, number]> = [];
   const steps: RouteStep[] = [];
   const legs: RouteLeg[] = [];
