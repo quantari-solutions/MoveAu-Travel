@@ -543,8 +543,11 @@ function buildWorld(canvas: HTMLCanvasElement): JourneyWorld {
         if (Array.isArray(material)) material.forEach((x) => x.dispose());
         else material?.dispose();
       });
-      // The context is left alone: the same canvas may be built again (React mounts twice in development).
       renderer.dispose();
+      // The opening's GPU context is handed back, so the map can have one: iPhone Safari limits how many a page
+      // may hold, and a held one can make the map fail to start. In development React mounts twice on the same
+      // canvas, so there the context is kept for the second mount.
+      if (!import.meta.env.DEV) renderer.forceContextLoss();
     },
   };
 }

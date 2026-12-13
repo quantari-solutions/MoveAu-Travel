@@ -170,6 +170,8 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
   const ridingWantedRef = useRef(false);
   ridingWantedRef.current = riding;
   const [mapUnavailable, setMapUnavailable] = useState(false);
+  /** Counts attempts to start the map: a refused graphics context is often free again a moment later. */
+  const [mapAttempt, setMapAttempt] = useState(0);
   const [legendOpen, setLegendOpen] = useState(false);
   const [follow, setFollow] = useState<Follow>('follow');
   const followRef = useRef<Follow>('follow');
@@ -234,6 +236,12 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
         attributionControl: false,
       });
     } catch (error) {
+      // The phone can refuse the map's graphics context for a moment (the opening still holding one, memory
+      // pressure): try again twice, a second and a half apart, before saying the map cannot be drawn.
+      if (mapAttempt < 2) {
+        const retry = setTimeout(() => setMapAttempt((value) => value + 1), 1500);
+        return () => clearTimeout(retry);
+      }
       recordProblem('map', `Map could not start: ${(error as Error).message}`, { report: true });
       setMapUnavailable(true);
       return;
@@ -288,8 +296,8 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
       styles.current = null;
       dot.current = null;
     };
-    // The map is created once; theme changes swap the style below.
-  }, []);
+    // The map is created once (again only if the phone refused it at first); theme changes swap the style below.
+  }, [mapAttempt]);
 
   const styledTheme = useRef(theme);
   useEffect(() => {
@@ -905,8 +913,11 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
         <div className="map-unavailable">
           <div className="card" role="status">
             <p className="section-label">Map</p>
-            <h2 style={{ fontSize: 19, margin: '4px 0 8px' }}>This device cannot draw the map</h2>
-            <p className="muted">The map needs WebGL2, which is switched off or not supported here. Public transport trips and your history still work.</p>
+            <h2 style={{ fontSize: 19, margin: '4px 0 8px' }}>The map could not start</h2>
+            <p className="muted">The phone did not give the map its graphics (WebGL2) just now. This is often brief: try again, or close and reopen MoveAU. Public transport trips and your history still work.</p>
+            <button type="button" className="btn-primary" style={{ marginTop: 12, marginRight: 8 }} onClick={() => { setMapUnavailable(false); setMapAttempt((value) => value + 1); }}>
+              Try again
+            </button>
             <a className="btn-outline" href="#trips" style={{ display: 'inline-block', marginTop: 12 }}>
               Go to Public Transport
             </a>
