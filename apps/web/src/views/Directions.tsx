@@ -1197,9 +1197,22 @@ export function Directions({
   );
 
   if (stage === 'search') {
+    // Enter takes the best place for exactly what is typed: it waits for the full search
+    // rather than taking a suburb shown instantly, or a result left over from fewer letters.
     const submit = (event: FormEvent) => {
       event.preventDefault();
-      if (results?.[0]) choose(results[0]);
+      const q = query.trim();
+      if (q.length < 2) return;
+      searchPlaces(q, fixRef.current)
+        .then((found) => {
+          const best = rankPlaces(found, q, fixRef.current, mode === 'drive' ? 'drive' : 'transit')[0];
+          if (best) choose(best);
+          else setSearchNote('No places found in Australia. Try a street address, suburb or the name of a place.');
+        })
+        .catch(() => {
+          if (results?.[0]) choose(results[0]);
+          else setSearchNote("Place search isn't answering just now. Try again in a moment.");
+        });
     };
     return (
       <div className="dir-panel search glass" role="dialog" aria-label="Directions">

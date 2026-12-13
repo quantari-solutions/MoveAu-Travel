@@ -82,7 +82,8 @@ export function mergePlaces(instant: Place[], fromServer: Place[], limit = 12, n
   return bestMatchFirst([...out, ...far], query, near).slice(0, limit);
 }
 
-const plainText = (text: string) => text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+// An apostrophe joins its word ("McDonald's" reads as "mcdonalds", as people type it); other punctuation separates words.
+const plainText = (text: string) => text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/['\u2018\u2019`]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 
 /** 3 the whole name, 2 the name begins with what was typed, 1 every typed word starts a word of the name or address, 0 otherwise. */
 export function matchScore(place: Pick<Place, 'name' | 'address'>, query: string): number {
@@ -246,11 +247,13 @@ const GROUP_ORDER: Record<'drive' | 'transit', Record<'stop' | 'suburb' | 'place
  * kinds the mode calls for (driving: the business typed; public transport:
  * the station), nearest first. Results that match nothing typed are the
  * provider's loose guesses ("Koala" bringing Kogarah) and are dropped
- * whenever anything matched; they stay only when nothing did.
+ * whenever anything matched; they stay only when nothing did. Google's
+ * answers always count as matched: Google reads typos and other spellings.
  */
 export function rankPlaces<T extends Place>(places: T[], query: string, near: Near = null, travel: 'drive' | 'transit' = 'drive'): T[] {
   if (!query.trim()) return places;
-  const scored = places.map((place, index) => ({ place, index, score: matchScore(place, query), group: GROUP_ORDER[travel][placeGroup(place)], metres: metresTo(place, near) ?? 0 }));
+  // Google already matched the words itself, typos included ("Parramata"): its answers are never dropped as loose guesses.
+  const scored = places.map((place, index) => ({ place, index, score: Math.max(matchScore(place, query), place.source === 'google' ? 1 : 0), group: GROUP_ORDER[travel][placeGroup(place)], metres: metresTo(place, near) ?? 0 }));
   const matched = scored.filter((entry) => entry.score > 0);
   const kept = matched.length ? matched : scored;
   return kept

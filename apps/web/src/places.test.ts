@@ -115,6 +115,12 @@ describe('rankPlaces', () => {
     expect(rankPlaces([results[0]!], 'Koala', null, 'drive').map((p) => p.name)).toEqual(['Kogarah']);
     expect(rankPlaces(results, '', null, 'drive')).toBe(results);
   });
+  it('keeps Google\'s answers for a misspelling, and reads an apostrophe the way people type it', () => {
+    const typo = [P('Parramatta Park', 'park', 151.0, { source: 'google' }), P('Parramatta Rd', 'street', 151.1), P('Parraweena', 'suburb', 151.2)];
+    expect(rankPlaces(typo, 'Parramata Park', null, 'drive').map((p) => p.name)).toEqual(['Parramatta Park']);
+    expect(matchScore({ name: "McDonald's Parramatta", address: 'NSW' }, 'mcdonalds')).toBe(2);
+    expect(matchScore({ name: 'McDonald\u2019s', address: 'NSW' }, "mcdonald's")).toBe(3);
+  });
   it('puts the business typed first when driving, and the station first for public transport', () => {
     const mixed = [P('Epping', 'suburb', 151.08), P('Epping Hotel', 'bar', 151.08, { source: 'google' }), P('Epping Station', 'station', 151.08, { stopId: '1', modes: ['train'] })];
     expect(rankPlaces(mixed, 'Epping', null, 'drive').map((p) => p.name)).toEqual(['Epping Hotel', 'Epping Station', 'Epping']);
