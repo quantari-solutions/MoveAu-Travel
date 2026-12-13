@@ -5,7 +5,7 @@ import rateLimit from '@fastify/rate-limit';
 import fastifyStatic from '@fastify/static';
 import swagger from '@fastify/swagger';
 import Fastify, { type FastifyInstance } from 'fastify';
-import { corsOrigins, type AppConfig } from '@moveau/configuration';
+import { corsOrigins, paidApiAllowed, type AppConfig } from '@moveau/configuration';
 import type { DataStore } from '@moveau/database';
 import { createAdapters, type ProviderAdapter } from '@moveau/provider-adapters';
 import { createClaudeUnderstander, type Understander } from './assistant-claude';
@@ -16,6 +16,7 @@ import { voiceRoutes } from './routes/voice';
 import { SpokenVoice } from './spoken-voice';
 import { MAX_HEARING_BYTES, SpokenHearing } from './spoken-hearing';
 import { GooglePlaces } from './google-places';
+import { GoogleRoutes } from './google-routes';
 import { costRoutes } from './routes/costs';
 import { fuelRoutes } from './routes/fuel';
 import { journeyRoutes } from './routes/journeys';
@@ -70,6 +71,8 @@ export interface ServerOptions {
   spokenHearing?: SpokenHearing | null;
   /** Google Places restaurant search; undefined builds one from the configuration, null leaves it out (tests). */
   googlePlaces?: GooglePlaces | null;
+  /** Google directions; undefined builds one from the configuration, null leaves it out (tests). */
+  googleRoutes?: GoogleRoutes | null;
 }
 
 export async function buildServer(options: ServerOptions): Promise<FastifyInstance> {
@@ -153,11 +156,14 @@ export async function buildServer(options: ServerOptions): Promise<FastifyInstan
       trafficRoutes(api, context);
       fuelRoutes(api, context);
       journeyRoutes(api, context);
+      // One Google directions client for both directions and trip estimates, so the monthly cap is counted once.
+      const googleRoutes = options.googleRoutes === undefined ? createGoogleRoutes(options.config, upstreamFetch, (event) => app.log.info(event)) : options.googleRoutes;
       tripRoutes(api, context, {
         live: {
           fetch: upstreamFetch,
           tfnsw: tfnsw.configured && options.config.ENABLE_TFNSW_TRIP_PLANNER ? tfnsw : null,
           valhallaUrl: options.config.ENABLE_ROUTING ? options.config.VALHALLA_URL : null,
+          google: googleRoutes && paidApiAllowed(options.config, options.config.ENABLE_GOOGLE_ROUTES).allowed ? googleRoutes : null,
           log: () => undefined,
           ...(options.opalDistances ? { rail: () => options.opalDistances!.table() } : {}),
         },
@@ -169,6 +175,7 @@ export async function buildServer(options: ServerOptions): Promise<FastifyInstan
         cameras: options.cameras ?? null,
         suburbs: options.suburbs ?? null,
         googlePlaces: options.googlePlaces === undefined ? createGooglePlaces(options.config, upstreamFetch, (event) => app.log.info(event)) : options.googlePlaces,
+        googleRoutes,
       });
       reportRoutes(api, context, { fetch: upstreamFetch });
       appUpdateRoutes(api, context, { fetch: upstreamFetch });
@@ -207,6 +214,12 @@ export async function buildServer(options: ServerOptions): Promise<FastifyInstan
 export function createGooglePlaces(config: AppConfig, fetchImpl: typeof fetch, log: (event: Record<string, unknown>) => void): GooglePlaces | null {
   if (!config.GOOGLE_MAPS_API_KEY) return null;
   return new GooglePlaces({ apiKey: config.GOOGLE_MAPS_API_KEY, monthlySearches: config.GOOGLE_PLACES_MONTHLY_SEARCHES, monthlyRatingSearches: config.GOOGLE_RATINGS_MONTHLY_SEARCHES, fetch: fetchImpl, log });
+}
+
+/** Google directions from the configuration: null until its key is set. The gate on each request decides whether it is used. */
+export function createGoogleRoutes(config: AppConfig, fetchImpl: typeof fetch, log: (event: Record<string, unknown>) => void): GoogleRoutes | null {
+  if (!config.GOOGLE_MAPS_API_KEY) return null;
+  return new GoogleRoutes({ apiKey: config.GOOGLE_MAPS_API_KEY, monthlyRequests: config.GOOGLE_ROUTES_MONTHLY_REQUESTS, fetch: fetchImpl, log });
 }
 
 /** The natural voice from the configuration: null until its key is set. The gate on each request decides whether it is used. */

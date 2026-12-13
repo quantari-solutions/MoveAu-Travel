@@ -2,6 +2,7 @@ import { estimateDrive, estimateWalk, straightMetres } from '@moveau/journey-pla
 import type { LngLat } from '@moveau/shared-types';
 import { bestLiveJourney, type LiveParkAndRide, type LiveRideToStation, type LiveTransitJourney, type ParkingRecordLike, type RoadTime, type TripData } from '@moveau/trips';
 import { routeFromTrip, USER_AGENT, valhallaRequest, type TravelMode, type ValhallaResponse } from './routing';
+import type { GoogleRoutes } from './google-routes';
 import type { RailDistances } from './opal-fares';
 import { journeysFromTrip, shapeOf, TfnswError, tripParams, type TfnswClient, type TripEnd } from './tfnsw';
 
@@ -18,6 +19,8 @@ export interface LiveTripDeps {
   tfnsw: TfnswClient | null;
   /** Null when routing is switched off. */
   valhallaUrl: string | null;
+  /** Google's directions, when switched on and paid for; null otherwise. Asked first. */
+  google?: Pick<GoogleRoutes, 'routes'> | null;
   log: (event: Record<string, unknown>) => void;
   /** TfNSW's station track distances for Opal fares, once the server has them. */
   rail?: () => RailDistances | null;
@@ -48,6 +51,15 @@ export function plannerGap(error: unknown): string {
 
 /** A road route's time and distance from Valhalla, or null when it can't be had. */
 export async function roadTime(deps: LiveTripDeps, from: LngLat, to: LngLat, mode: TravelMode): Promise<RoadTime | null> {
+  // Google's directions first when they are switched on; the free OpenStreetMap router after.
+  if (deps.google) {
+    try {
+      const route = (await deps.google.routes(from, to, mode, 0))[0];
+      if (route && route.distanceMetres > 0 && route.durationSeconds > 0) return { km: Math.round(route.distanceMetres / 100) / 10, minutes: Math.max(1, Math.round(route.durationSeconds / 60)), source: 'route' };
+    } catch {
+      // Falls through to the free router.
+    }
+  }
   if (!deps.valhallaUrl) return null;
   try {
     const url = `${deps.valhallaUrl.replace(/\/$/, '')}/route?json=${encodeURIComponent(JSON.stringify(valhallaRequest(from, to, mode, 0)))}`;

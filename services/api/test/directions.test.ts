@@ -8,6 +8,7 @@ import type { Cameras } from '../src/cameras';
 import { SuburbIndex } from '../src/suburbs';
 import { bestMatchFirst, googleFirst, matchScore, mergePlaces, nearFirst, withPostcode } from '../src/routes/directions';
 import { GooglePlaces } from '../src/google-places';
+import { GoogleRoutes } from '../src/google-routes';
 import { decodePolyline, eateriesFromPhoton, incidentsAlong, metresBetween, nearestOnLine, placesFromPhoton, routeFromTrip, speedZonesFromTrace, traceRequest, valhallaRequest, type PhotonResponse } from '../src/routing';
 
 const NOW = Date.parse('2026-12-07T22:00:00.000Z');
@@ -479,6 +480,26 @@ describe('directions and place search endpoints', () => {
     calls.length = 0;
     await withGoogle.inject({ method: 'GET', url: '/api/v1/places/search?q=ko' });
     expect(calls.some((url) => url.includes('places.googleapis.com'))).toBe(false);
+    await withGoogle.close();
+  });
+
+  it('routes with Google first when it is switched on, and with the free router when Google refuses', async () => {
+    const googleAnswer = { routes: [{ distanceMeters: 150, duration: '30s', legs: [{ distanceMeters: 150, duration: '30s', steps: [{ distanceMeters: 150, staticDuration: '30s', polyline: { encodedPolyline: "~_ulE_w{w[fEgE" }, navigationInstruction: { maneuver: 'DEPART', instructions: 'Head north on Tower Ct' } }] }] }] };
+    let googleWorks = true;
+    answer = (url) => (url.includes('routes.googleapis.com') ? (googleWorks ? Response.json(googleAnswer) : Response.json({ error: { status: 'PERMISSION_DENIED' } }, { status: 403 })) : Response.json({ trip: TRIP }));
+    const routes = new GoogleRoutes({ apiKey: 'test-key', monthlyRequests: 100, fetch: fakeFetch, now: () => NOW });
+    const withGoogle = await buildServer({ config: loadConfig({ DATA_MODE: 'live', ENABLE_PAID_APIS: 'true', MONTHLY_API_BUDGET_AUD: '20', GOOGLE_MAPS_API_KEY: 'test-key' }), store, now: () => NOW, assistantUnderstander: null, fetch: fakeFetch, googlePlaces: null, googleRoutes: routes });
+    calls.length = 0;
+    const fromGoogle = (await withGoogle.inject({ method: 'POST', url: '/api/v1/directions', payload: { from: { lng: 150.88, lat: -33.7 }, to: { lng: 150.881, lat: -33.701 } } })).json();
+    expect(fromGoogle.data.routes[0]).toMatchObject({ distanceMetres: 150, durationSeconds: 30 });
+    expect(fromGoogle.data.routes[0].steps[0].instruction).toBe('Head north on Tower Ct.');
+    expect(fromGoogle.meta.notices[0]).toContain('Powered by Google');
+    expect(calls.some((url) => url.includes('/route?json='))).toBe(false);
+    // Google refuses: the free router answers, and its credit is shown.
+    googleWorks = false;
+    const fromOsm = (await withGoogle.inject({ method: 'POST', url: '/api/v1/directions', payload: { from: { lng: 151.0, lat: -33.815 }, to: { lng: 151.01, lat: -33.81 } } })).json();
+    expect(fromOsm.data.routes).toHaveLength(1);
+    expect(fromOsm.meta.notices[0]).toMatch(/OpenStreetMap/);
     await withGoogle.close();
   });
 

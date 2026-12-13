@@ -217,6 +217,16 @@ export const envSchema = z.object({
    * under the free 1,000; 0 never asks for ratings.
    */
   GOOGLE_RATINGS_MONTHLY_SEARCHES: nonNegativeInt(900),
+  /**
+   * Driving, walking and cycling directions from Google's Routes API, the
+   * routing Google Maps uses. Paid: it also needs ENABLE_PAID_APIS, a budget
+   * and GOOGLE_MAPS_API_KEY with the Routes API enabled on the key. On by
+   * default: Google is the first router whenever those are there, and the free
+   * OpenStreetMap router (VALHALLA_URL) answers when it is off or down.
+   */
+  ENABLE_GOOGLE_ROUTES: bool(true),
+  /** Google directions requests per calendar month (UTC); 0 stops them. Google's free allowance is 10,000 Compute Routes Essentials calls a month (as published in 2025). */
+  GOOGLE_ROUTES_MONTHLY_REQUESTS: nonNegativeInt(9000),
   /** One or more Overpass servers, separated by commas; the next is tried when one fails. */
   OVERPASS_URL: z.string().trim().min(1).default('https://overpass-api.de/api/interpreter,https://overpass.kumi.systems/api/interpreter,https://overpass.private.coffee/api/interpreter'),
 

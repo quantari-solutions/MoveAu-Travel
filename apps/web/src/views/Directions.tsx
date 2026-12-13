@@ -220,6 +220,8 @@ export function Directions({
   const [voiceOn, setVoiceOn] = useState(settings.navVoice);
   const [paused, setPaused] = useState(false);
   const [rerouting, setRerouting] = useState(false);
+  /** Who gave the route: Google, or the OpenStreetMap router when Google is off or down. Shown in the route sheet. */
+  const [routeCredit, setRouteCredit] = useState<string | null>(null);
   /** The camera being warned about, shown for a few seconds. */
   const [cameraCard, setCameraCard] = useState<{ item: RouteCamera; at: number } | null>(null);
   /** A better route found while driving, waiting for the driver's choice. */
@@ -347,6 +349,7 @@ export function Directions({
       try {
         const answer = await api.directions({ from: begin, to: end.location, ...(via.length ? { via: via.map((stop) => stop.location) } : {}), mode: travel, alternatives: true, preference: travel === 'drive' ? preference : 'fastest' });
         setRoutes(answer.data.routes);
+        setRouteCredit(answer.meta.notices.find((notice) => notice.startsWith('Route and directions')) ?? null);
         setSelected(0);
         // Remembered on this device only, for the History tab.
         rememberTrip({ from: { name: from?.name ?? 'My location', location: from ? from.location : null }, to: { name: end.name, location: end.location }, at: Date.now(), kind: travel === 'drive' ? 'drive' : 'transit' });
@@ -1385,8 +1388,8 @@ export function Directions({
             </div>
           ) : null}
           <p className="faint dir-note">
-            Times are the router\u2019s estimates without live traffic. Incidents are live from the traffic authority. While you drive, MoveAU checks for a better route every two minutes and warns before each camera on TfNSW\u2019s list. Police
-            sightings aren\u2019t available: Waze and Google don\u2019t share theirs. Route: © OpenStreetMap contributors.
+            Times are the route\u2019s estimates without live traffic. Incidents are live from the traffic authority. While you drive, MoveAU checks for a better route every two minutes and warns before each camera on TfNSW\u2019s list. Police
+            sightings aren\u2019t available: Waze and Google don\u2019t share theirs. {routeCredit?.includes('Google') ? 'Route: Powered by Google.' : 'Route: © OpenStreetMap contributors.'}
           </p>
           {from ? (
             <button type="button" className="btn-outline dir-start" onClick={() => setFrom(null)}>

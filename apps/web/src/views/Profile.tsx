@@ -611,7 +611,7 @@ export function Profile({ settings, update }: { settings: Settings; update: (pat
           </Card>
           <NavigationCard settings={draft} update={patch} />
           <Card title="Privacy">
-            <p className="muted">Preferences, food choices and saved places stay on this device. MoveAU does not keep your location or a history of where you have been: it is sent to the MoveAU server only to find what is nearby and to plan routes. The street map comes from OpenFreeMap (OpenStreetMap data), which sees which map tiles are loaded, like any map.</p>
+            <p className="muted">Preferences, food choices and saved places stay on this device. MoveAU does not keep your location or a history of where you have been: it is sent to the MoveAU server only to find what is nearby and to plan routes. To do that the server asks Google (Places and Routes) for search suggestions, restaurants and driving, walking and cycling directions, and Transport for NSW for trains, buses, ferries and incidents; it does not send your name or profile. The street map comes from OpenFreeMap (OpenStreetMap data), which sees which map tiles are loaded, like any map.</p>
           </Card>
           <Card title="About">
             <div className="brand" style={{ gap: 14 }}>
@@ -622,6 +622,8 @@ export function Profile({ settings, update }: { settings: Settings; update: (pat
                 <p className="faint">
                   Street map: <a href="https://openfreemap.org" target="_blank" rel="noreferrer">OpenFreeMap</a> © <a href="https://www.openmaptiles.org" target="_blank" rel="noreferrer">OpenMapTiles</a>, data from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> contributors.
                 </p>
+                <p className="faint">Place search, restaurants and directions: Powered by Google (Google Places and Google Routes). When Google is off or can't answer, the free OpenStreetMap search and router step in.</p>
+                <p className="faint">Public transport, stops and traffic incidents: Transport for NSW Open Data. Aerial photos: NSW Spatial Services.</p>
               </div>
             </div>
             <button type="button" className="btn-outline" style={{ marginTop: 12 }} onClick={() => { tap(); dispatchEvent(new CustomEvent('moveau:intro')); }}>

@@ -295,3 +295,7 @@ Every search list (Drive search, Directions, Public Transport) shows a station o
 
 - While you type, only results that still fit the words stay on screen: "Ko" shows Kogarah, "Koala" drops it at once rather than waiting for the server. An empty field shows nothing.
 - A suburb listed under a post-box postcode as well as its street one (Kogarah 1485 and 2217) shows once, under the street postcode.
+
+## Where the routes come from (13 Dec 2026)
+
+Driving, walking and cycling routes and their turn-by-turn steps come from **Google Routes** when the server has the Routes API on the key and the paid guard set; the route sheet then says "Route: Powered by Google". When Google is off, over its monthly cap or refuses, the free OpenStreetMap router (Valhalla) answers instead and the sheet credits OpenStreetMap. On 13 Dec 2026 the public OpenStreetMap router, Photon and Overpass stopped accepting connections from Render, which is why directions failed; Google is now first so that one outage no longer stops directions. Speed-limit signs still come only from the OpenStreetMap router, so they are missing while it is down. Route times do not include live traffic. Place suggestions in the search box come from Google Places first, then Transport for NSW stops, OpenStreetMap and the suburbs bundled in the app. The street map itself is OpenFreeMap (OpenStreetMap data), not Google's map.
