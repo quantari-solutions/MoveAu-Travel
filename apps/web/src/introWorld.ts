@@ -16,7 +16,8 @@ import { ARRIVAL_MS, DOOR_X, journeyAt, type LegKind } from './introScene';
 import { seg } from './introTimeline';
 import { AdaptiveQuality, bloomComposer, gridFloor, neonPlace, neonReflections, neonVehicle } from './introNeon';
 import { loadTraveller } from './introTraveller';
-import { car, ferry, lightRail, LIT_WINDOW, metro, person, train, type CarModel, type PersonModel, type VehicleModel } from './models3d';
+import { car, LIT_WINDOW, person, type CarModel, type PersonModel, type VehicleModel } from './models3d';
+import { sydneyFerry, sydneyLightRail, sydneyMetro, sydneyTrain } from './sydneyVehicles';
 
 export interface JourneyWorld {
   /** Draw the moment `t` ms into the opening at the given opacity (0 draws nothing). */
@@ -419,7 +420,10 @@ function buildWorld(canvas: HTMLCanvasElement): JourneyWorld {
   const hemi = new THREE.HemisphereLight(0x2a6a88, 0x05070c, 0.5);
   const key = new THREE.DirectionalLight(0x9fe8ff, 0.7);
   key.position.set(8, 14, -7);
-  scene.add(hemi, key, key.target);
+  // A neutral white light from the platform side, so the vehicles' real liveries read true against the neon.
+  const livery = new THREE.DirectionalLight(0xfff3e4, 1.7);
+  livery.position.set(-3, 9, -18);
+  scene.add(hemi, key, key.target, livery, livery.target);
   const dome = sky();
   scene.add(dome.dome);
 
@@ -436,7 +440,7 @@ function buildWorld(canvas: HTMLCanvasElement): JourneyWorld {
     env.visible = false;
     scene.add(env);
   }
-  const vehicles: Record<LegKind, VehicleModel | CarModel> = { car: car('#d7382f'), train: train(), metro: metro(), light_rail: lightRail(), ferry: ferry() };
+  const vehicles: Record<LegKind, VehicleModel | CarModel> = { car: car('#d7382f'), train: sydneyTrain(), metro: sydneyMetro(), light_rail: sydneyLightRail(), ferry: sydneyFerry() };
   for (const v of Object.values(vehicles)) {
     v.group.visible = false;
     scene.add(v.group);

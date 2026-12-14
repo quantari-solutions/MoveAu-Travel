@@ -141,16 +141,19 @@ export function neonPlace(place: THREE.Group, line = WORLD_LINE): THREE.Group {
 }
 
 /**
- * A vehicle in neon, kept as its own meshes so its wheels turn and doors
- * slide: dark gloss with a gold rim, its edges in gold, its lamps kept as
- * light, its windows glowing. Materials are new, so the map's car, which
- * shares the original ones, is untouched.
+ * A vehicle in the neon world, in its real livery: its own paint is kept (the
+ * Waratah's steel and yellow, the metro's teal, the tram's red, the ferry's
+ * green and cream), with a faint rim of the world's light on the paint and a
+ * thin light edge on the main body only, so it reads as itself against the
+ * dark. Glass turns to dark reflective glass, lit windows glow a warm white,
+ * lamps stay as light. Materials are new, so the map's car, which shares the
+ * original ones, is untouched.
  */
 export function neonVehicle(root: THREE.Object3D, line = RIDE_LINE): void {
-  const body = darkGloss(line, 0x0a0d14);
-  const glass = new THREE.MeshStandardMaterial({ color: 0x03060a, metalness: 0.95, roughness: 0.06, envMapIntensity: 0.7 });
-  const lit = new THREE.MeshBasicMaterial({ color: line.clone().multiplyScalar(0.42) });
-  const edge = new THREE.LineBasicMaterial({ color: line });
+  const glass = new THREE.MeshStandardMaterial({ color: 0x05080c, metalness: 0.95, roughness: 0.06, envMapIntensity: 0.8 });
+  const lit = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xfff0d2).multiplyScalar(0.85) });
+  const edge = new THREE.LineBasicMaterial({ color: line, transparent: true, opacity: 0.45 });
+  const painted = new Map<THREE.Material, THREE.Material>();
   const meshes: THREE.Mesh[] = [];
   root.traverse((node) => {
     if ((node as THREE.Mesh).isMesh && !(node as THREE.Mesh).userData.neon) meshes.push(node as THREE.Mesh);
@@ -158,20 +161,40 @@ export function neonVehicle(root: THREE.Object3D, line = RIDE_LINE): void {
   for (const mesh of meshes) {
     const material = mesh.material as THREE.MeshStandardMaterial;
     if (isEmissive(material)) {
-      // Headlights stay white, tail lights red; lit windows turn gold.
-      const hex = material.emissive.getHex();
+      // Headlights stay white, tail and port lights red, starboard green; lit windows glow warm.
       const warmWindow = material.side === THREE.DoubleSide;
-      mesh.material = warmWindow ? lit : new THREE.MeshBasicMaterial({ color: new THREE.Color(hex).multiplyScalar(2.2) });
-    } else if ((material as THREE.MeshPhysicalMaterial).clearcoat !== undefined && material.roughness < 0.15 && material.metalness < 0.5) {
+      mesh.material = warmWindow ? lit : new THREE.MeshBasicMaterial({ color: material.emissive.clone().multiplyScalar(2.2) });
+    } else if ((material as THREE.MeshPhysicalMaterial).clearcoat > 0 && material.roughness < 0.15 && material.metalness < 0.5) {
       mesh.material = glass;
     } else {
-      mesh.material = body;
+      let own = painted.get(material);
+      if (!own) {
+        // The livery kept, with a soft rim of light where the surface turns away, as under the world's glow.
+        const copy = material.clone() as THREE.MeshStandardMaterial;
+        copy.envMapIntensity = 1;
+        // A little of its own colour as light, so the livery shows in the dark scenes.
+        if (copy.emissive) copy.emissive.copy(copy.color).multiplyScalar(copy.metalness > 0.6 ? 0.12 : 0.22);
+        copy.onBeforeCompile = (shader) => {
+          shader.uniforms.rimColour = { value: line };
+          shader.fragmentShader = shader.fragmentShader
+            .replace('#include <common>', '#include <common>\nuniform vec3 rimColour;')
+            .replace(
+              '#include <emissivemap_fragment>',
+              '#include <emissivemap_fragment>\ntotalEmissiveRadiance += rimColour * 0.05 * pow(1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition))), 3.0);',
+            );
+        };
+        own = copy;
+        painted.set(material, own);
+      }
+      mesh.material = own;
     }
     mesh.castShadow = false;
     mesh.receiveShadow = false;
-    const lines = new THREE.LineSegments(edgesOf(mesh.geometry), edge);
-    lines.userData.neon = true;
-    mesh.add(lines);
+    if (mesh.userData.outline) {
+      const lines = new THREE.LineSegments(edgesOf(mesh.geometry), edge);
+      lines.userData.neon = true;
+      mesh.add(lines);
+    }
   }
 }
 
