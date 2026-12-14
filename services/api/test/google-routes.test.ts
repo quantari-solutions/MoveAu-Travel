@@ -54,6 +54,13 @@ describe('Google directions', () => {
     expect(googleRoutesRequest({ lng: 151, lat: -33.8 }, { lng: 151.1, lat: -33.9 }, 'walk', 0)).not.toHaveProperty('routingPreference');
   });
 
+  it('routes drivers on live traffic for leaving now when asked, and on typical times otherwise', () => {
+    const live = googleRoutesRequest({ lng: 151, lat: -33.8 }, { lng: 151.1, lat: -33.9 }, 'drive', 2, { liveTraffic: true, departAt: new Date('2026-12-14T01:00:00Z') });
+    expect(live).toMatchObject({ routingPreference: 'TRAFFIC_AWARE_OPTIMAL', departureTime: '2026-12-14T01:00:00.000Z' });
+    expect(googleRoutesRequest({ lng: 151, lat: -33.8 }, { lng: 151.1, lat: -33.9 }, 'drive', 2, { liveTraffic: false })).toMatchObject({ routingPreference: 'TRAFFIC_UNAWARE' });
+    expect(googleRoutesRequest({ lng: 151, lat: -33.8 }, { lng: 151.1, lat: -33.9 }, 'walk', 0, { liveTraffic: true })).not.toHaveProperty('departureTime');
+  });
+
   it('asks Google to price tolls for an Australian tag, or to keep off toll roads, and never claims a toll it was not told', () => {
     const priced = googleRoutesRequest({ lng: 151, lat: -33.8 }, { lng: 151.1, lat: -33.9 }, 'drive', 2, { tolls: 'allow', tollPrices: true });
     expect(priced).toMatchObject({ extraComputations: ['TOLLS'], routeModifiers: { tollPasses: ['AU_ETOLL_TAG', 'AU_EWAY_TAG', 'AU_LINKT'] } });

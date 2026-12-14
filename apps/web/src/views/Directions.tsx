@@ -22,7 +22,7 @@ import {
   cameraWords,
   camerasAhead,
   canRecheck,
-  closuresAhead,
+  closuresAhead, closuresOn,
   cumulative,
   incidentsAhead,
   kmhOf,
@@ -369,7 +369,20 @@ export function Directions({
       setRouteNote(null);
       origin.current = begin;
       try {
-        const answer = await api.directions({ from: begin, to: end.location, ...(via.length ? { via: via.map((stop) => stop.location) } : {}), mode: travel, alternatives: true, preference: travel === 'drive' ? preference : 'fastest', ...(travel === 'drive' ? { tolls } : {}) });
+        const ask = { from: begin, to: end.location, ...(via.length ? { via: via.map((stop) => stop.location) } : {}), mode: travel, alternatives: true, preference: travel === 'drive' ? preference : 'fastest', ...(travel === 'drive' ? { tolls } : {}) };
+        let answer = await api.directions(ask);
+        // A driving route through a reported road closure is asked for again, keeping away from the closure; the
+        // clear routes come first, and the route through the closure stays listed last in case nothing else works.
+        const closed = travel === 'drive' ? closuresOn(answer.data.routes[0]?.incidents ?? []) : [];
+        if (closed.length) {
+          try {
+            const around = await api.directions({ ...ask, avoid: closed });
+            const clear = around.data.routes.filter((route) => !closuresOn(route.incidents).length);
+            if (clear.length) answer = { ...around, data: { routes: [...clear, ...answer.data.routes.filter((route) => closuresOn(route.incidents).length)].slice(0, 3) } };
+          } catch {
+            // The first answer stands; its closure is shown on the card and spoken on the way.
+          }
+        }
         setRoutes(answer.data.routes);
         setRouteCredit(answer.meta.notices.find((notice) => notice.startsWith('Route and directions')) ?? null);
         setSelected(0);

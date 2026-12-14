@@ -5,10 +5,13 @@ import { GOOGLE_PLACES_DESCRIPTOR } from '@moveau/provider-adapters';
 import { GooglePlacesError, type GooglePlaces } from '../google-places';
 import { ApiError, envelope, latSchema, lngSchema, type AppContext } from '../http';
 import { CAMERA_NOTICE, camerasAlong, mobileRoadsAlong, type Cameras } from '../cameras';
-import { boundsOf, cumulativeAlong, eateriesFromPhoton, EATERY_KINDS, incidentsAlong, placesFromPhoton, type Eatery, ROUTE_PREFERENCES, TOLL_CHOICES, type TollChoice, routeFromTrip, USER_AGENT, valhallaRequest, type Place, type PhotonResponse, type Route, type RoutePreference, type SpeedZone, speedZonesFromTrace, traceRequest, type TravelMode, type ValhallaResponse, type ValhallaTraceResponse } from '../routing';
+import { boundsOf, cumulativeAlong, eateriesFromPhoton, EATERY_KINDS, incidentsAlong, placesFromPhoton, type Eatery, ROUTE_PREFERENCES, passesNear, TOLL_CHOICES, type TollChoice, routeFromTrip, USER_AGENT, valhallaRequest, type Place, type PhotonResponse, type Route, type RoutePreference, type SpeedZone, speedZonesFromTrace, traceRequest, type TravelMode, type ValhallaResponse, type ValhallaTraceResponse } from '../routing';
 import { networkCode, placesFromStopFinder, stopFinderParams, TfnswError, type TfnswClient } from '../tfnsw';
 import type { SuburbIndex } from '../suburbs';
 const GOOGLE_ROUTE_NOTICE = 'Route and directions: Powered by Google. Travel times do not include live traffic; incidents are live.';
+const GOOGLE_TRAFFIC_NOTICE = 'Route and directions: Powered by Google, with live traffic and known closures for leaving now; NSW incidents are live.';
+/** A route within this many metres of a closure the app asked to avoid still goes through it. */
+const CLOSURE_METRES = 75;
 const TOLL_NOTICE = "Tolls: Google's estimate for a car with an Australian toll tag; the operator's charge can differ by time, vehicle and tag.";
 const ROUTE_NOTICE = 'Route and directions: © OpenStreetMap contributors, routed by Valhalla. Travel times do not include live traffic; incidents are live.';
 const AVOID_LIMIT = 20;
@@ -303,10 +306,11 @@ export function directionsRoutes(app: FastifyInstance, context: AppContext, deps
       const preference: RoutePreference = request.body.preference ?? 'fastest';
       const tolls: TollChoice = request.body.tolls ?? 'allow';
       const tollPrices = mode === 'drive' && tolls === 'allow' && context.config.ENABLE_GOOGLE_TOLLS;
+      const liveTraffic = mode === 'drive' && context.config.ENABLE_GOOGLE_TRAFFIC;
       const avoid = (request.body.avoid ?? []).slice(0, AVOID_LIMIT);
       const now = context.now();
       // Rounded to about a metre, so repeated requests while navigating reuse the answer.
-      const key = [from.lng, from.lat, to.lng, to.lat, ...avoid.flatMap((p) => [p.lng, p.lat])].map((value) => value.toFixed(5)).join(',') + `|via:${via.map((p) => `${p.lng.toFixed(5)},${p.lat.toFixed(5)}`).join(';')}|${mode}|${alternates}|${preference}|${tolls}`;
+      const key = [from.lng, from.lat, to.lng, to.lat, ...avoid.flatMap((p) => [p.lng, p.lat])].map((value) => value.toFixed(5)).join(',') + `|via:${via.map((p) => `${p.lng.toFixed(5)},${p.lat.toFixed(5)}`).join(';')}|${mode}|${alternates}|${preference}|${tolls}|${liveTraffic ? 'live' : 'static'}`;
       let routes = routeCache.get(key, now);
       let source = routeSource.get(key, now) ?? 'osm';
       if (!routes) {
@@ -315,10 +319,15 @@ export function directionsRoutes(app: FastifyInstance, context: AppContext, deps
         const google = deps.googleRoutes && paidApiAllowed(context.config, context.config.ENABLE_GOOGLE_ROUTES).allowed ? deps.googleRoutes : null;
         if (google) {
           try {
-            const found = await google.routes(from, to, mode, alternates, { preference, avoid, via, tolls, tollPrices });
-            if (found.length) {
-              trips = found;
+            const found = await google.routes(from, to, mode, alternates, { preference, avoid, via, tolls, tollPrices, liveTraffic, departAt: new Date(now) });
+            // Google cannot be told to keep away from a point, so a route that still runs through a closure the app
+            // reported is dropped; when every Google route does, the free router, which can, answers instead.
+            const clear = avoid.length ? found.filter((route) => !passesNear(route.geometry, avoid, CLOSURE_METRES)) : found;
+            if (clear.length) {
+              trips = clear;
               source = 'google';
+            } else if (found.length) {
+              request.log.info({ event: 'directions-google-through-closure', routes: found.length });
             }
           } catch (error) {
             // The places asked about are never logged; only why Google could not answer.
@@ -356,7 +365,7 @@ export function directionsRoutes(app: FastifyInstance, context: AppContext, deps
         cameras: camerasAlong(route.geometry, cameras),
         cameraRoads: mobileRoadsAlong(route.steps, cumulativeAlong(route.geometry), mobileRoads),
       }));
-      const routeNotice = source === 'google' ? GOOGLE_ROUTE_NOTICE : ROUTE_NOTICE;
+      const routeNotice = source === 'google' ? (liveTraffic ? GOOGLE_TRAFFIC_NOTICE : GOOGLE_ROUTE_NOTICE) : ROUTE_NOTICE;
       const notices = [routeNotice, ...(source === 'google' && tollPrices ? [TOLL_NOTICE] : []), ...(mode === 'drive' && deps.cameras ? [CAMERA_NOTICE] : [])];
       return envelope(context, { routes: full }, notices);
     },

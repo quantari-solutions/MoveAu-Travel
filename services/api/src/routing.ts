@@ -315,6 +315,15 @@ export interface RouteOptions {
   tolls?: TollChoice;
   /** Ask Google to price the tolls on each driving route (its Advanced tier). */
   tollPrices?: boolean;
+  /** Route drivers on live traffic and the closures Google knows (its Advanced tier); times are then for leaving now. */
+  liveTraffic?: boolean;
+  /** When the route is asked for; Google's live-traffic times are for this moment. */
+  departAt?: Date;
+}
+
+/** True when the line passes within `metres` of any of the points: a route that still goes through a reported closure. */
+export function passesNear(line: Array<[number, number]>, points: LngLat[], metres: number): boolean {
+  return points.some((point) => nearestOnLine(line, [point.lng, point.lat]).metresFromLine <= metres);
 }
 
 /** The Valhalla request for a route from A to B. Lengths come back in kilometres. */

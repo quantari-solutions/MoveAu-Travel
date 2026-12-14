@@ -227,6 +227,8 @@ export const envSchema = z.object({
   ENABLE_GOOGLE_ROUTES: bool(true),
   /** Ask Google to price the tolls on driving routes (its Advanced tier costs more per request). */
   ENABLE_GOOGLE_TOLLS: bool(true),
+  /** Route drivers on Google's live traffic and known closures, with times for leaving now (its Advanced tier). */
+  ENABLE_GOOGLE_TRAFFIC: bool(true),
   /** Google directions requests per calendar month (UTC); 0 stops them. Google's free allowance is 10,000 Compute Routes Essentials calls a month (as published in 2025). */
   GOOGLE_ROUTES_MONTHLY_REQUESTS: nonNegativeInt(9000),
   /** One or more Overpass servers, separated by commas; the next is tried when one fails. */

@@ -494,12 +494,22 @@ describe('directions and place search endpoints', () => {
     expect(fromGoogle.data.routes[0]).toMatchObject({ distanceMetres: 150, durationSeconds: 30 });
     expect(fromGoogle.data.routes[0].steps[0].instruction).toBe('Head north on Tower Ct.');
     expect(fromGoogle.meta.notices[0]).toContain('Powered by Google');
+    expect(fromGoogle.meta.notices[0]).toContain('live traffic');
     expect(fromGoogle.data.routes[0].toll).toEqual({ kind: 'estimated', aud: 4.25 });
     expect(fromGoogle.meta.notices.some((notice: string) => notice.startsWith('Tolls:'))).toBe(true);
     expect(calls.some((url) => url.includes('/route?json='))).toBe(false);
     // Keeping off tolls is its own answer: nothing is priced, and the cache keeps the two apart.
     const noTolls = (await withGoogle.inject({ method: 'POST', url: '/api/v1/directions', payload: { from: { lng: 150.88, lat: -33.7 }, to: { lng: 150.881, lat: -33.701 }, tolls: 'avoid' } })).json();
     expect(noTolls.data.routes[0].toll).toBeUndefined();
+    // A closure to keep away from that Google's only route runs through: the free router, which can avoid it, answers.
+    const onRoute = fromGoogle.data.routes[0].geometry[0];
+    calls.length = 0;
+    const around = (await withGoogle.inject({ method: 'POST', url: '/api/v1/directions', payload: { from: { lng: 150.88, lat: -33.7 }, to: { lng: 150.881, lat: -33.701 }, avoid: [{ lng: onRoute[0], lat: onRoute[1] }] } })).json();
+    expect(around.meta.notices[0]).toMatch(/OpenStreetMap/);
+    expect(calls.some((url) => url.includes('/route?json=') && url.includes('exclude_locations'))).toBe(true);
+    // A closure well away from the route changes nothing.
+    const far = (await withGoogle.inject({ method: 'POST', url: '/api/v1/directions', payload: { from: { lng: 150.88, lat: -33.7 }, to: { lng: 150.881, lat: -33.701 }, avoid: [{ lng: 150.9, lat: -33.72 }] } })).json();
+    expect(far.meta.notices[0]).toContain('Powered by Google');
     // Google refuses: the free router answers, and its credit is shown.
     googleWorks = false;
     const fromOsm = (await withGoogle.inject({ method: 'POST', url: '/api/v1/directions', payload: { from: { lng: 151.0, lat: -33.815 }, to: { lng: 151.01, lat: -33.81 } } })).json();

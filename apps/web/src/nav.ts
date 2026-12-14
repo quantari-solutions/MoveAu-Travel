@@ -334,6 +334,11 @@ export function closuresAhead(incidents: RouteIncident[], metresAlong: number): 
     .slice(0, 20);
 }
 
+/** The reported road closures on a route (where they are), for asking again with them kept away from. */
+export function closuresOn(incidents: RouteIncident[]): Array<{ lng: number; lat: number }> {
+  return incidents.filter((item) => item.incident.isClosure).map((item) => item.incident.location).slice(0, 20);
+}
+
 /** "A faster route is available, saving 4 minutes." */
 export function offerWords(savingSeconds: number, avoidsClosure: boolean): string {
   const minutes = Math.max(1, Math.round(savingSeconds / 60));

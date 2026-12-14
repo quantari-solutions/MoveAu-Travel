@@ -119,7 +119,8 @@ export function googleRoutesRequest(from: LngLat, to: LngLat, mode: TravelMode, 
     destination: point(to),
     ...(via.length ? { intermediates: via.map(point) } : {}),
     travelMode: TRAVEL_MODE[mode],
-    ...(mode === 'drive' ? { routingPreference: 'TRAFFIC_UNAWARE' } : {}),
+    // Live traffic and the closures Google knows (the Advanced tier) make the times the times for leaving now, as Google Maps shows.
+    ...(mode === 'drive' ? (options.liveTraffic ? { routingPreference: 'TRAFFIC_AWARE_OPTIMAL', departureTime: (options.departAt ?? new Date()).toISOString() } : { routingPreference: 'TRAFFIC_UNAWARE' }) : {}),
     // Tolls: kept off when asked; otherwise priced (Google's Advanced tier) for a car with an Australian tag.
     ...(mode === 'drive' && options.tolls === 'avoid' ? { routeModifiers: { avoidTolls: true } } : {}),
     ...(mode === 'drive' && options.tolls !== 'avoid' && options.tollPrices ? { routeModifiers: { tollPasses: AU_TOLL_PASSES }, extraComputations: ['TOLLS'] } : {}),
