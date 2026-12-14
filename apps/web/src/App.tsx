@@ -15,7 +15,7 @@ import { useApi, useSaved, useSettings } from './settings';
 import { refreshMorning } from './alarms';
 import { planLine, reminderDue, useMorningPlan } from './morning';
 import { useSpeech } from './voice';
-import { onRefresh, refreshAll, useJustRefreshed, useRefresh } from './refresh';
+import { beforeRefresh, onRefresh, refreshAll, useJustRefreshed, useRefresh } from './refresh';
 import { checkForUpdate, installUpdate, useUpdateChecks, useUpdates } from './updates';
 import { LiveMap } from './views/LiveMap';
 import { History } from './views/History';
@@ -156,6 +156,11 @@ export function App() {
     document.addEventListener('visibilitychange', onVisible);
     return () => document.removeEventListener('visibilitychange', onVisible);
   }, [routineKey]);
+  // Refresh first has the server fetch its live feeds, so the screens then load new figures.
+  useEffect(() => {
+    beforeRefresh(() => api.refreshFeeds());
+    return () => beforeRefresh(null);
+  }, []);
   // Refresh also looks for a new version of the app.
   useEffect(() => onRefresh(() => void checkForUpdate()), []);
   const refresh = useRefresh();

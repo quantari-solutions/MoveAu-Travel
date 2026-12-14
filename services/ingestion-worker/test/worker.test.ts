@@ -114,3 +114,59 @@ describe('ingestion runs', () => {
     expect((await store.recentRuns(20)).length).toBeGreaterThanOrEqual(5);
   });
 });
+
+describe('refresh', () => {
+  const setup = (env: Record<string, string> = {}) => {
+    let now = NOW;
+    const urls: string[] = [];
+    const fetcher = (async (input: string | URL | Request) => {
+      urls.push(String(input));
+      return Response.json(carparkBody(new URL(String(input)).searchParams.get('facility') ?? '0'));
+    }) as typeof fetch;
+    const store = new MemoryStore({ now: () => now });
+    const worker = new IngestionWorker({ store, config: loadConfig({ ...liveTfnswEnv, ...env }), adapters: [createTfnswCarparkAdapter({ facilityIds: ['26', '27'] })], now: () => now, fetch: fetcher });
+    return { store, worker, urls, advance: (ms: number) => (now += ms) };
+  };
+
+  it('fetches from the provider at once, then not again within its shortest allowed gap', async () => {
+    const { worker, urls, advance } = await (async () => {
+      const made = setup();
+      await syncAllProviders(made.store);
+      return made;
+    })();
+    const [first] = await worker.refreshNow();
+    expect(first).toMatchObject({ jobId: 'tfnsw-carpark:parking', capability: 'parking', status: 'updated', fetchedAt: new Date(NOW).toISOString() });
+    expect(urls).toHaveLength(2);
+    advance(30_000);
+    expect((await worker.refreshNow())[0]!.status).toBe('recent');
+    expect(urls).toHaveLength(2);
+    advance(31_000);
+    expect((await worker.refreshNow())[0]!.status).toBe('updated');
+    expect(urls).toHaveLength(4);
+  });
+
+  it('waits for a fetch already under way rather than starting a second', async () => {
+    const { store, worker, urls } = setup();
+    await syncAllProviders(store);
+    const [scheduled, tapped] = await Promise.all([worker.runAllOnce(), worker.refreshNow()]);
+    expect(scheduled[0]!.ok).toBe(true);
+    expect(tapped[0]!.status).toBe('busy');
+    expect(urls).toHaveLength(2);
+  });
+
+  it('skips a feed whose allowance is nearly used, so taps never run a key over its limit', async () => {
+    const { store, worker, urls } = setup({ TFNSW_DAILY_REQUEST_LIMIT: '5000' });
+    await syncAllProviders(store);
+    // 90% of 5,000 is 4,500 for taps; 4,490 used leaves 10, fewer than the car park poll's 12 requests.
+    await store.recordUsage('tfnsw-hazards', 'tfnsw-open-data', '2026-12-07', true, 4_490);
+    expect((await worker.refreshNow())[0]!.status).toBe('quota');
+    expect(urls).toHaveLength(0);
+  });
+
+  it('only fetches the feeds asked for', async () => {
+    const { store, worker, urls } = setup();
+    await syncAllProviders(store);
+    expect(await worker.refreshNow(['fuel'])).toEqual([]);
+    expect(urls).toHaveLength(0);
+  });
+});

@@ -3,7 +3,10 @@ import { freshFix, type Fix } from './location';
 
 /**
  * Refresh: one tap brings everything up to date with where the traveller is
- * now. It first gets a new position fix, then tells every screen to fetch its
+ * now. It first gets a new position fix while the server fetches car park
+ * counts, fuel prices, incidents and vehicles from their providers (so the
+ * screens get new figures, not the last scheduled poll's), then tells every
+ * screen to fetch its
  * live data again (car parks, fuel, traffic, transport, alerts, a trip briefing
  * that is open, an arrival estimate that is open, the update check) and waits
  * for those requests to finish, so the button can say when it is done.
@@ -26,6 +29,10 @@ const listeners = new Set<Listener>();
 const pending = new Set<Promise<unknown>>();
 let collecting = false;
 let running: Promise<void> | null = null;
+/** Asks the server to fetch its live feeds now; set by the app. */
+let prepare: (() => Promise<unknown>) | null = null;
+/** The longest a tap waits for the server's own fetch before the screens load anyway. */
+const PREPARE_WAIT_MS = 13_000;
 
 const FINISH_WAIT_MS = 20_000;
 /** Requests that start this soon after the tap belong to the refresh. React starts them on its next render. */
@@ -54,13 +61,22 @@ export function trackRefresh<T>(promise: Promise<T>): Promise<T> {
   return promise;
 }
 
+/** Sets what runs alongside the position fix before the screens reload: the server's fetch from its providers. */
+export function beforeRefresh(task: (() => Promise<unknown>) | null): void {
+  prepare = task;
+}
+
 /** Brings the whole app up to date. A second tap while one is running joins it. */
 export function refreshAll(): Promise<void> {
   if (running) return running;
   set({ refreshing: true });
   running = (async () => {
-    // Position first, so everything fetched next is for where the traveller is now.
-    const fix = await freshFix(8_000);
+    // Position first, so everything fetched next is for where the traveller is now; meanwhile the server fetches its feeds.
+    const task = prepare;
+    const [fix] = await Promise.all([
+      freshFix(8_000),
+      task ? Promise.race([task().catch(() => null), sleep(PREPARE_WAIT_MS)]) : null,
+    ]);
     collecting = true;
     set({ generation: state.generation + 1 });
     for (const listener of [...listeners]) {

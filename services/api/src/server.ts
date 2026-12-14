@@ -29,6 +29,7 @@ import { tripRoutes } from './routes/trips';
 import { directionsRoutes } from './routes/directions';
 import { reportRoutes } from './routes/reports';
 import { appUpdateRoutes } from './routes/app-updates';
+import { refreshRoutes, type RefreshFeeds } from './routes/refresh';
 import type { OpalDistances } from './opal-distances';
 import type { Cameras } from './cameras';
 import type { SuburbIndex } from './suburbs';
@@ -73,6 +74,8 @@ export interface ServerOptions {
   googlePlaces?: GooglePlaces | null;
   /** Google directions; undefined builds one from the configuration, null leaves it out (tests). */
   googleRoutes?: GoogleRoutes | null;
+  /** Refresh: fetches the live feeds from their providers now. Absent when this server runs no worker. */
+  refreshFeeds?: RefreshFeeds | null;
 }
 
 export async function buildServer(options: ServerOptions): Promise<FastifyInstance> {
@@ -179,6 +182,7 @@ export async function buildServer(options: ServerOptions): Promise<FastifyInstan
       });
       reportRoutes(api, context, { fetch: upstreamFetch });
       appUpdateRoutes(api, context, { fetch: upstreamFetch });
+      refreshRoutes(api, context, options.refreshFeeds ?? null);
       providerRoutes(api, context);
       costRoutes(api, context);
       assistantRoutes(api, context, {

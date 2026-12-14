@@ -274,7 +274,7 @@ export function directionsRoutes(app: FastifyInstance, context: AppContext, deps
     },
   );
 
-  app.post<{ Body: { from: { lng: number; lat: number }; to: { lng: number; lat: number }; via?: Array<{ lng: number; lat: number }>; mode?: TravelMode; alternatives?: boolean; preference?: RoutePreference; tolls?: TollChoice; avoid?: Array<{ lng: number; lat: number }> } }>(
+  app.post<{ Body: { from: { lng: number; lat: number }; to: { lng: number; lat: number }; via?: Array<{ lng: number; lat: number }>; mode?: TravelMode; alternatives?: boolean; preference?: RoutePreference; tolls?: TollChoice; avoid?: Array<{ lng: number; lat: number }>; fresh?: boolean } }>(
     '/directions',
     {
       config: { rateLimit: { max: 40, timeWindow: '1 minute' } },
@@ -294,6 +294,7 @@ export function directionsRoutes(app: FastifyInstance, context: AppContext, deps
             preference: { type: 'string', enum: ROUTE_PREFERENCES, default: 'fastest', description: "'fastest' by the router's estimate (no live traffic), or 'shortest' by distance." },
             tolls: { type: 'string', enum: TOLL_CHOICES, default: 'allow', description: "'allow' uses toll roads when quicker (each route then carries Google's toll estimate), 'avoid' keeps off them. Drivers only." },
             avoid: { type: 'array', maxItems: AVOID_LIMIT, items: point, description: 'Points to route away from, such as live road closures ahead.' },
+            fresh: { type: 'boolean', default: false, description: 'Refresh: ask the router again rather than reuse an answer from the last minute.' },
           },
         },
       },
@@ -312,7 +313,7 @@ export function directionsRoutes(app: FastifyInstance, context: AppContext, deps
       const now = context.now();
       // Rounded to about a metre, so repeated requests while navigating reuse the answer.
       const key = [from.lng, from.lat, to.lng, to.lat, ...avoid.flatMap((p) => [p.lng, p.lat])].map((value) => value.toFixed(5)).join(',') + `|via:${via.map((p) => `${p.lng.toFixed(5)},${p.lat.toFixed(5)}`).join(';')}|${mode}|${alternates}|${preference}|${tolls}|${liveTraffic ? 'live' : 'static'}`;
-      let routes = routeCache.get(key, now);
+      let routes = request.body.fresh ? undefined : routeCache.get(key, now);
       let source = routeSource.get(key, now) ?? 'osm';
       if (!routes) {
         let trips: Array<Omit<Route, 'incidents' | 'cameras' | 'cameraRoads' | 'speedZones'>> | null = null;

@@ -4,6 +4,7 @@ import type { FeatureCollection } from 'geojson';
 import { api, ApiRequestError, type FoodPick, type FoodSuggestions, type Place, type Route, type RouteCamera, type RouteIncident, type RoutePreference, type RouteToll, type TollChoice, type TravelMode, type TripBriefing } from '../api';
 import { Icon, PlaceIcon } from '../components';
 import { recordProblem } from '../diagnostics';
+import { onRefresh, trackRefresh } from '../refresh';
 import { age, dayTime, duration } from '../format';
 import { FoodItem } from '../TripView';
 import { FOOD_OFFER_MS, foodToOffer, placeOfPick } from '../foodOffer';
@@ -241,6 +242,14 @@ export function Directions({
   /** Every way to make this trip with its cost, from the trip briefing; null while it loads or when it failed. */
   const [briefing, setBriefing] = useState<TripBriefing | null>(null);
   const briefingKey = useRef<string | null>(null);
+  /** The last trip a briefing was asked for, so a Refresh of it keeps the old figures showing meanwhile. */
+  const briefingRefresh = useRef<string | null>(null);
+  /** Counts Refresh taps, so the route and the trip briefing load again; the next route request skips the server's one-minute reuse. */
+  const [refreshed, setRefreshed] = useState(0);
+  const freshRoute = useRef(false);
+  /** While driving, Refresh reads incidents ahead and looks for a better route at once. */
+  const readIncidentsNow = useRef<(() => Promise<void>) | null>(null);
+  const recheckNow = useRef<(() => Promise<void>) | null>(null);
   /** Places to eat along the chosen driving route. */
   const [food, setFood] = useState<FoodSuggestions | null>(null);
   const foodKey = useRef<string | null>(null);
@@ -368,13 +377,15 @@ export function Directions({
       origin.current = begin;
       try {
         const ask = { from: begin, to: end.location, ...(via.length ? { via: via.map((stop) => stop.location) } : {}), mode: travel, alternatives: true, preference: travel === 'drive' ? preference : 'fastest', ...(travel === 'drive' ? { tolls } : {}) };
-        let answer = await api.directions(ask);
+        const fresh = freshRoute.current;
+        freshRoute.current = false;
+        let answer = await trackRefresh(api.directions(fresh ? { ...ask, fresh } : ask));
         // A driving route through a reported road closure is asked for again, keeping away from the closure; the
         // clear routes come first, and the route through the closure stays listed last in case nothing else works.
         const closed = travel === 'drive' ? closuresOn(answer.data.routes[0]?.incidents ?? []) : [];
         if (closed.length) {
           try {
-            const around = await api.directions({ ...ask, avoid: closed });
+            const around = await trackRefresh(api.directions({ ...ask, avoid: closed, ...(fresh ? { fresh } : {}) }));
             const clear = around.data.routes.filter((route) => !closuresOn(route.incidents).length);
             if (clear.length) answer = { ...around, data: { routes: [...clear, ...answer.data.routes.filter((route) => closuresOn(route.incidents).length)].slice(0, 3) } };
           } catch {
@@ -383,7 +394,8 @@ export function Directions({
         }
         setRoutes(answer.data.routes);
         setRouteCredit(answer.meta.notices.find((notice) => notice.startsWith('Route and directions')) ?? null);
-        setSelected(0);
+        // A Refresh keeps the route the traveller picked, when there still is one.
+        setSelected((current) => (fresh && current < answer.data.routes.length ? current : 0));
         // Remembered on this device only, for the History tab.
         rememberTrip({ from: { name: from?.name ?? 'My location', location: from ? from.location : null }, to: { name: end.name, location: end.location }, at: Date.now(), kind: travel === 'drive' ? 'drive' : 'transit' });
       } catch (error) {
@@ -410,8 +422,26 @@ export function Directions({
   useEffect(() => {
     if (stage !== 'preview' || !to || !haveStart) return;
     void loadRoutes(start!, to, mode, stopsRef.current);
-    // A new position does not reload the preview; the route starts where the traveller was when it was asked for.
-  }, [stage, to, from, mode, haveStart, retry, loadRoutes, stopKey]);
+    // A new position does not reload the preview; the route starts where the traveller was when it was asked for. Refresh does.
+  }, [stage, to, from, mode, haveStart, retry, loadRoutes, stopKey, refreshed]);
+
+  // Refresh (top bar): the preview's routes, traffic times and every way to go load again, from where the traveller is now;
+  // while driving, incidents ahead are read and a better route looked for at once.
+  const stageRef = useRef(stage);
+  stageRef.current = stage;
+  useEffect(
+    () =>
+      onRefresh(() => {
+        if (stageRef.current === 'preview') {
+          freshRoute.current = true;
+          briefingKey.current = null;
+          setRefreshed((value) => value + 1);
+        } else if (stageRef.current === 'navigate') {
+          void trackRefresh(Promise.allSettled([readIncidentsNow.current?.(), recheckNow.current?.()]));
+        }
+      }),
+    [],
+  );
 
   useEffect(() => {
     try {
@@ -430,11 +460,14 @@ export function Directions({
     // One briefing per trip: a new position does not ask again, a new start or destination does.
     const key = `${from ? `${from.location.lng},${from.location.lat}` : 'here'}>${to.location.lng},${to.location.lat}|${settings.opalCard}`;
     if (briefingKey.current === key) return;
+    // A Refresh of the same trip keeps the old figures on screen until the new ones arrive.
+    const again = briefingRefresh.current === key;
     briefingKey.current = key;
-    setBriefing(null);
+    briefingRefresh.current = key;
+    if (!again) setBriefing(null);
     let cancelled = false;
     const preferences = foodToSend(settings);
-    api
+    trackRefresh(api
       .planTrip({
         from: { name: from?.name ?? 'Your location', location: begin },
         to: { name: to.name, location: to.location },
@@ -442,7 +475,7 @@ export function Directions({
         ...(preferences ? { food: preferences } : {}),
         suggestFood: settings.suggestFood,
         ...opalCardToSend(settings),
-      })
+      }))
       .then((answer) => {
         if (!cancelled) setBriefing(answer.data);
       })
@@ -455,7 +488,7 @@ export function Directions({
     return () => {
       cancelled = true;
     };
-  }, [stage, to, from, haveStart, settings]);
+  }, [stage, to, from, haveStart, settings, refreshed]);
 
   // Food along the chosen driving route (the briefing's picks follow the straight line; these follow the road).
   useEffect(() => {
@@ -933,9 +966,11 @@ export function Directions({
       }
     };
     const timer = setInterval(() => void refresh(), 60_000);
+    readIncidentsNow.current = refresh;
     return () => {
       cancelled = true;
       clearInterval(timer);
+      readIncidentsNow.current = null;
     };
   }, [stage, route]);
 
@@ -946,6 +981,8 @@ export function Directions({
     if (stage !== 'navigate' || !route || route.mode !== 'drive' || !to || arrived) return;
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
+    /** Set by Refresh: the next check asks the router again rather than reuse its last-minute answer. */
+    let fresh = false;
     const check = async () => {
       const state = nav.current;
       const here = fixRef.current;
@@ -955,7 +992,8 @@ export function Directions({
       try {
         const avoid = closuresAhead(liveIncidentsRef.current, now.snap.metresAlong);
         const via = stopsRef.current.map((stop) => stop.location);
-        const answer = await api.directions({ from: { lng: here.lng, lat: here.lat }, to: to.location, ...(via.length ? { via } : {}), mode: 'drive', alternatives: true, preference, tolls, avoid });
+        const answer = await api.directions({ from: { lng: here.lng, lat: here.lat }, to: to.location, ...(via.length ? { via } : {}), mode: 'drive', alternatives: true, preference, tolls, avoid, ...(fresh ? { fresh } : {}) });
+        fresh = false;
         if (cancelled || !nav.current) return;
         const current = routeRef.current;
         if (!current) return;
@@ -986,9 +1024,14 @@ export function Directions({
       }, recheckDelay());
     };
     schedule();
+    recheckNow.current = () => {
+      fresh = true;
+      return check();
+    };
     return () => {
       cancelled = true;
       if (timer) clearTimeout(timer);
+      recheckNow.current = null;
     };
   }, [stage, route?.mode, to, arrived, preference, tolls, say]);
 

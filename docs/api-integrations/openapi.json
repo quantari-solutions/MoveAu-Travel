@@ -2045,6 +2045,11 @@
                       }
                     },
                     "description": "Points to route away from, such as live road closures ahead."
+                  },
+                  "fresh": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Refresh: ask the router again rather than reuse an answer from the last minute."
                   }
                 }
               }
@@ -2259,6 +2264,20 @@
         "tags": [
           "app"
         ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/refresh": {
+      "post": {
+        "summary": "Refresh: fetch car park counts, fuel prices, incidents and vehicles from their providers now",
+        "tags": [
+          "refresh"
+        ],
+        "description": "Each feed is fetched at once unless it was fetched within its provider's shortest allowed gap (then what is stored is already that fresh) or its request allowance is nearly used. Feeds still being fetched after 12 seconds finish in the background.",
         "responses": {
           "200": {
             "description": "Default Response"

@@ -345,6 +345,9 @@ describe('directions and place search endpoints', () => {
     // Route and speed limits both come from the cache the second time.
     expect(calls).toHaveLength(3);
     expect(again.data.routes[0].incidents.map((item: { incident: TrafficIncident }) => item.incident.id)).toEqual(['on-route', 'new']);
+    // Refresh asks the router again rather than reuse the last minute's answer.
+    await directions({ ...payload, fresh: true });
+    expect(calls).toHaveLength(6);
   });
 
   it('routes by distance when asked, keeps closures out, and gives walkers no camera warnings', async () => {

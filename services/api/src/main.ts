@@ -32,7 +32,10 @@ const foodPlaces = config.ENABLE_FOOD_PLACES ? createFoodPlaces({ fetch, url: co
 // Accessible (disabled) bays from OpenStreetMap, the same servers, cached for six hours: no live feed counts them.
 let logAccessible: (event: Record<string, unknown>) => void = () => undefined;
 const accessibleParking = config.ENABLE_ACCESSIBLE_PARKING && config.DATA_MODE !== 'demo' ? createAccessibleParking({ fetch, url: config.OVERPASS_URL, now: Date.now, userAgent: USER_AGENT, log: (event) => logAccessible(event) }) : null;
-const app = await buildServer({ config, store, storeNotices: notices, logger: true, webRoot, opalDistances, cameras, suburbs, foodPlaces, accessibleParking });
+// Refresh taps fetch the live feeds at once through the worker, once it has started.
+let worker: IngestionWorker | null = null;
+const refreshFeeds = async () => (worker ? worker.refreshNow() : null);
+const app = await buildServer({ config, store, storeNotices: notices, logger: true, webRoot, opalDistances, cameras, suburbs, foodPlaces, accessibleParking, refreshFeeds });
 logFood = (event) => app.log.info(event);
 logAccessible = (event) => app.log.info(event);
 if (config.ENABLE_ROUTING) app.log.info({ event: 'suburbs', loaded: suburbs?.size ?? 0 });
@@ -41,7 +44,6 @@ logCameras = (event) => app.log.info(event);
 void cameras?.load();
 const distancesLoaded = opalDistances?.load() ?? Promise.resolve(null);
 
-let worker: IngestionWorker | null = null;
 if (config.RUN_WORKER_IN_API) {
   worker = new IngestionWorker({ store, config, log: (event) => app.log.info(event) });
   await worker.runAllOnce();

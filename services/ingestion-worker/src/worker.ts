@@ -75,6 +75,10 @@ const CAPABILITY_METHOD: Record<JobCapability, keyof ProviderAdapter> = {
   transport: 'fetchTransport',
 };
 
+function feedSettings(job: Job): FeedSettings | undefined {
+  return FEEDS[job.adapter.descriptor.id]?.[job.capability];
+}
+
 export interface JobPlan {
   jobs: Job[];
   plans: Record<string, PollingPlan>;
@@ -149,6 +153,25 @@ export interface JobOutcome {
 
 const utcDate = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 
+/** What a Refresh tap did for one feed. */
+export interface FeedRefresh {
+  jobId: string;
+  capability: JobCapability;
+  /**
+   * updated: fetched from the provider now. recent: fetched within the
+   * provider's shortest allowed gap, so what is stored is already current.
+   * busy: a fetch was already under way and this one waited for it. quota:
+   * skipped to stay inside the provider's request allowance. failed: the
+   * provider did not answer properly.
+   */
+  status: 'updated' | 'recent' | 'busy' | 'quota' | 'failed';
+  /** When the feed was last fetched successfully, if known. */
+  fetchedAt: string | null;
+}
+
+/** Share of a provider allowance a Refresh tap may use; the rest stays for the regular polling. */
+const REFRESH_QUOTA_SHARE = 0.9;
+
 /**
  * Polls providers, normalises through the adapters and writes to the store.
  * Every outbound HTTP request is metered in `api_usage` so the cost dashboard
@@ -164,6 +187,11 @@ export class IngestionWorker {
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly running = new Set<string>();
   private readonly health = new Map<string, StoredHealth>();
+  /** When each job last started a fetch and last fetched successfully. */
+  private readonly lastStarted = new Map<string, number>();
+  private readonly lastFetched = new Map<string, number>();
+  /** A fetch under way for each job, so a Refresh tap can wait for it rather than start a second. */
+  private readonly inFlight = new Map<string, Promise<JobOutcome>>();
   private stopped = true;
 
   constructor(options: WorkerOptions) {
@@ -193,8 +221,17 @@ export class IngestionWorker {
   }
 
   async runJob(job: Job): Promise<JobOutcome> {
+    const existing = this.inFlight.get(job.id);
+    if (existing) return existing;
+    const promise = this.fetchJob(job).finally(() => this.inFlight.delete(job.id));
+    this.inFlight.set(job.id, promise);
+    return promise;
+  }
+
+  private async fetchJob(job: Job): Promise<JobOutcome> {
     const providerId = job.adapter.descriptor.id;
     const startedAt = this.now();
+    this.lastStarted.set(job.id, startedAt);
     const context: AdapterContext = { config: this.config, now: this.now, fetch: this.meteredFetch(providerId) };
     let result: FetchResult<unknown>;
     let records = 0;
@@ -253,6 +290,7 @@ export class IngestionWorker {
     }
 
     const finishedAt = this.now();
+    if (result.ok) this.lastFetched.set(job.id, finishedAt);
     const rejected = result.ok ? result.rejected : 0;
     const outcome: JobOutcome = { jobId: job.id, ok: result.ok, records, rejected, error: result.ok ? null : result.error, retryAfterMs: result.ok ? null : result.retryAfterMs };
     await this.store.recordRun({
@@ -283,6 +321,76 @@ export class IngestionWorker {
     return outcomes;
   }
 
+  /**
+   * Refresh: fetches every feed from its provider now, so a tap shows the
+   * latest car park counts, fuel prices, incidents and vehicles rather than
+   * what the last scheduled poll stored. A feed fetched within its provider's
+   * shortest allowed gap is not asked again (what is stored is already that
+   * fresh), and a feed whose allowance is nearly used is skipped, so taps can
+   * never run a key over its limit. Each feed fetched here starts its regular
+   * interval again from now.
+   */
+  async refreshNow(capabilities?: JobCapability[]): Promise<FeedRefresh[]> {
+    const jobs = this.plan.jobs.filter((job) => !capabilities || capabilities.includes(job.capability));
+    const usage = await this.allowanceLeft().catch(() => null);
+    return Promise.all(
+      jobs.map(async (job): Promise<FeedRefresh> => {
+        const fetchedAt = () => {
+          const at = this.lastFetched.get(job.id);
+          return at === undefined ? null : new Date(at).toISOString();
+        };
+        const done = (status: FeedRefresh['status']): FeedRefresh => ({ jobId: job.id, capability: job.capability, status, fetchedAt: fetchedAt() });
+        const running = this.inFlight.get(job.id);
+        if (running) {
+          const outcome = await running.catch(() => null);
+          return done(outcome?.ok ? 'busy' : 'failed');
+        }
+        const settings = feedSettings(job);
+        const gapMs = (settings?.minIntervalSeconds ?? job.intervalSeconds) * 1000;
+        const started = this.lastStarted.get(job.id);
+        if (started !== undefined && this.now() - started < gapMs) return done('recent');
+        const group = settings?.group;
+        if (group && usage) {
+          const left = usage.get(group);
+          if (left !== undefined && left < (settings?.requestsPerPoll ?? 1)) return done('quota');
+        }
+        const outcome = await this.runJob(job);
+        if (usage && group && usage.has(group)) usage.set(group, usage.get(group)! - (settings?.requestsPerPoll ?? 1));
+        this.restart(job, outcome);
+        return done(outcome.ok ? 'updated' : 'failed');
+      }),
+    );
+  }
+
+  /** Requests each quota group may still spend on Refresh: today for Transport for NSW, this month for FuelCheck. */
+  private async allowanceLeft(): Promise<Map<string, number>> {
+    const now = this.now();
+    const today = utcDate(now);
+    const monthStart = `${today.slice(0, 8)}01`;
+    const rows = await this.store.usageSince(monthStart);
+    const limits: Record<string, { limit: number; since: string }> = {
+      tfnsw: { limit: this.config.TFNSW_DAILY_REQUEST_LIMIT, since: today },
+      fuelcheck: { limit: this.config.NSW_FUELCHECK_MONTHLY_REQUEST_LIMIT, since: monthStart },
+    };
+    const left = new Map<string, number>();
+    for (const [group, { limit, since }] of Object.entries(limits)) {
+      const providers = new Set(Object.entries(FEEDS).filter(([, feeds]) => Object.values(feeds).some((feed) => feed?.group === group)).map(([id]) => id));
+      const used = rows.filter((row) => providers.has(row.providerId) && row.date >= since).reduce((sum, row) => sum + row.requests, 0);
+      left.set(group, Math.floor(limit * REFRESH_QUOTA_SHARE) - used);
+    }
+    return left;
+  }
+
+  /** After a Refresh fetch, the next scheduled poll waits a full interval from now. */
+  private restart(job: Job, outcome: JobOutcome): void {
+    if (this.stopped) return;
+    const timer = this.timers.get(job.id);
+    if (timer) clearTimeout(timer);
+    let next = job.intervalSeconds * 1000;
+    if (outcome.retryAfterMs !== null) next = Math.max(next, outcome.retryAfterMs);
+    this.schedule(job, next);
+  }
+
   start(): void {
     if (!this.stopped) return;
     this.stopped = false;
@@ -294,6 +402,8 @@ export class IngestionWorker {
     if (this.stopped) return;
     const timer = setTimeout(async () => {
       if (this.stopped || this.running.has(job.id)) return;
+      // A Refresh fetch under way: that fetch restarts the timer when it ends.
+      if (this.inFlight.has(job.id)) return;
       this.running.add(job.id);
       let next = job.intervalSeconds * 1000;
       try {
