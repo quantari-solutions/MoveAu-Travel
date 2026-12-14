@@ -52,7 +52,7 @@ Short records of the main choices, why they were made, and what would change the
   - Every request is metered.
   - Failures back off, and the last good data is kept.
   - Rejected records are logged as data quality issues.
-- **Why:** Users never trigger provider calls, so cost and quota do not grow with users. The worker can run inside the API process for a simple deployment (`RUN_WORKER_IN_API`) or on its own.
+- **Why:** Users never trigger provider calls, so cost and quota do not grow with users. The worker can run inside the API process for a simple deployment (`RUN_WORKER_IN_API`) or on its own. **Since 14 Dec 2026 polling pauses while nobody uses the app** (`WORKER_IDLE_AFTER_SECONDS`, default 300): each feed is polled only while the app has asked for its kind of data (parking, fuel, traffic, transport) in the last five minutes, and the first request after a pause fetches it at once. The free Render plan allows 5 GB of network traffic a month; from 8 to 14 Dec 2026 the server used 6.6 GB, of which 6.45 GB was its own round-the-clock downloads from Transport for NSW (vehicle positions every 10 to 30 seconds) and only 0.16 GB was the app's own traffic, so Render suspended it. Requests still never set the polling rate: that stays the planned interval whatever the number of users.
 
 ## ADR-007: Demo mode by default, never mixed silently
 

@@ -2,7 +2,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { loadConfig } from '@moveau/configuration';
 import { MemoryStore } from '@moveau/database';
 import type { FeedRefresh } from '@moveau/ingestion-worker';
-import { buildServer } from '../src/index';
+import { buildServer, demandOf } from '../src/index';
 
 const NOW = Date.parse('2026-12-07T22:00:00.000Z');
 
@@ -34,5 +34,28 @@ describe('POST /api/v1/refresh', () => {
       expect(response.statusCode).toBe(200);
       expect(response.json().data.feeds).toEqual([]);
     }
+  });
+});
+
+describe('which live data a request asks for', () => {
+  it('maps each part of the API to the feeds it reads', () => {
+    expect(demandOf('/api/v1/parking/nearby?lng=151&lat=-33.8')).toEqual(['parking']);
+    expect(demandOf('/api/v1/fuel/nearby?lng=151&lat=-33.8')).toEqual(['fuel']);
+    expect(demandOf('/api/v1/traffic/incidents')).toEqual(['incidents', 'flow']);
+    expect(demandOf('/api/v1/transport/vehicles?bbox=1,2,3,4')).toEqual(['transport']);
+    expect(demandOf('/api/v1/directions')).toEqual(['incidents']);
+    expect(demandOf('/api/v1/trips/plan')).toEqual(['parking', 'fuel', 'incidents', 'transport']);
+    expect(demandOf('/api/v1/directions/search?q=x')).toEqual([]);
+    expect(demandOf('/api/v1/providers')).toEqual([]);
+    expect(demandOf('/')).toEqual([]);
+  });
+
+  it('tells the worker on each request', async () => {
+    const seen: string[][] = [];
+    const app = await buildServer({ config: loadConfig({}), store: new MemoryStore({ now: () => NOW }), now: () => NOW, noteDemand: (kinds) => void seen.push(kinds) });
+    await app.inject({ method: 'GET', url: '/api/v1/fuel/types' });
+    await app.inject({ method: 'GET', url: '/api/v1/providers' });
+    await app.close();
+    expect(seen).toEqual([['fuel']]);
   });
 });

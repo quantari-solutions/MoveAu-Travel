@@ -76,6 +76,26 @@ export interface ServerOptions {
   googleRoutes?: GoogleRoutes | null;
   /** Refresh: fetches the live feeds from their providers now. Absent when this server runs no worker. */
   refreshFeeds?: RefreshFeeds | null;
+  /** Tells the worker which kinds of live data the app asked for, so it polls only while they are being used. */
+  noteDemand?: ((capabilities: DemandKind[]) => void) | null;
+}
+
+export type DemandKind = 'parking' | 'incidents' | 'flow' | 'fuel' | 'transport';
+
+/** The kinds of live data each part of the API reads from the worker's store. */
+const DEMAND: Array<[RegExp, DemandKind[]]> = [
+  [/^\/api\/v1\/parking\//, ['parking']],
+  [/^\/api\/v1\/fuel\//, ['fuel']],
+  [/^\/api\/v1\/traffic\//, ['incidents', 'flow']],
+  [/^\/api\/v1\/transport\//, ['transport']],
+  [/^\/api\/v1\/directions(?:$|\?)/, ['incidents']],
+  [/^\/api\/v1\/trips(?:$|\/|\?)/, ['parking', 'fuel', 'incidents', 'transport']],
+];
+
+/** What a request path asks of the live feeds; empty for everything else. */
+export function demandOf(url: string): DemandKind[] {
+  const path = url.split('?')[0]!;
+  return DEMAND.find(([pattern]) => pattern.test(path))?.[1] ?? [];
 }
 
 export async function buildServer(options: ServerOptions): Promise<FastifyInstance> {
@@ -125,6 +145,15 @@ export async function buildServer(options: ServerOptions): Promise<FastifyInstan
       components: { securitySchemes: { bearerAuth: { type: 'http', scheme: 'bearer' } } },
     },
   });
+
+  // The worker polls a feed only while the app is asking for it, so an idle server downloads nothing.
+  const noteDemand = options.noteDemand;
+  if (noteDemand) {
+    app.addHook('onRequest', async (request) => {
+      const kinds = demandOf(request.url);
+      if (kinds.length) noteDemand(kinds);
+    });
+  }
 
   app.addHook('onSend', async (_request, reply, payload) => {
     reply.header('X-Content-Type-Options', 'nosniff');

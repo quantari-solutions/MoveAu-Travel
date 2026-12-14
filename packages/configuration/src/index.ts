@@ -57,6 +57,13 @@ export const envSchema = z.object({
   REDIS_URL: optionalSecret,
   ADMIN_API_TOKEN: optionalSecret,
   RUN_WORKER_IN_API: bool(true),
+  /**
+   * Polling pauses for a feed once nobody has asked for its kind of data for
+   * this many seconds, and starts again on the next request, so a server that
+   * nobody is using downloads nothing. 0 polls around the clock. Keeps a free
+   * host inside its monthly network allowance (Render's free plan: 5 GB).
+   */
+  WORKER_IDLE_AFTER_SECONDS: nonNegativeInt(300),
 
   SUPABASE_URL: optionalSecret,
   SUPABASE_ANON_KEY: optionalSecret,

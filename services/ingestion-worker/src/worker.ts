@@ -192,6 +192,8 @@ export class IngestionWorker {
   /** When each job last started a fetch and last fetched successfully. */
   private readonly lastStarted = new Map<string, number>();
   private readonly lastFetched = new Map<string, number>();
+  /** When each kind of data was last asked for by the app; polling pauses for a kind nobody has asked for lately. */
+  private readonly demand = new Map<JobCapability, number>();
   /** A fetch under way for each job, so a Refresh tap can wait for it rather than start a second. */
   private readonly inFlight = new Map<string, Promise<JobOutcome>>();
   private stopped = true;
@@ -332,7 +334,8 @@ export class IngestionWorker {
    * never run a key over its limit. Each feed fetched here starts its regular
    * interval again from now.
    */
-  async refreshNow(capabilities?: JobCapability[]): Promise<FeedRefresh[]> {
+  async refreshNow(capabilities?: JobCapability[], minGap: 'shortest' | 'interval' = 'shortest'): Promise<FeedRefresh[]> {
+    for (const capability of capabilities ?? (['parking', 'incidents', 'flow', 'fuel', 'transport'] as const)) this.demand.set(capability, this.now());
     const jobs = this.plan.jobs.filter((job) => !capabilities || capabilities.includes(job.capability));
     const usage = await this.allowanceLeft().catch(() => null);
     return Promise.all(
@@ -348,7 +351,7 @@ export class IngestionWorker {
           return done(outcome?.ok ? 'busy' : 'failed');
         }
         const settings = feedSettings(job);
-        const gapMs = (settings?.minIntervalSeconds ?? job.intervalSeconds) * 1000;
+        const gapMs = (minGap === 'interval' ? job.intervalSeconds : (settings?.minIntervalSeconds ?? job.intervalSeconds)) * 1000;
         const started = this.lastStarted.get(job.id);
         if (started !== undefined && this.now() - started < gapMs) return done('recent');
         const group = settings?.group;
@@ -362,6 +365,26 @@ export class IngestionWorker {
         return done(outcome.ok ? 'updated' : 'failed');
       }),
     );
+  }
+
+  /**
+   * The app asked for these kinds of data. Polling for them carries on (or
+   * starts again after a pause), and a feed last fetched more than one regular
+   * interval ago is fetched now, without waiting for it.
+   */
+  noteDemand(capabilities: JobCapability[]): void {
+    const now = this.now();
+    const woken = capabilities.filter((capability) => !this.wanted(capability, now));
+    for (const capability of capabilities) this.demand.set(capability, now);
+    if (woken.length && !this.stopped) void this.refreshNow(woken, 'interval').catch(() => undefined);
+  }
+
+  /** Whether the app has asked for this kind of data lately; always true when pausing is off. */
+  private wanted(capability: JobCapability, now = this.now()): boolean {
+    const idleMs = this.config.WORKER_IDLE_AFTER_SECONDS * 1000;
+    if (idleMs <= 0) return true;
+    const last = this.demand.get(capability);
+    return last !== undefined && now - last < idleMs;
   }
 
   /** Requests each quota group may still spend on Refresh: today for Transport for NSW, this month for FuelCheck. */
@@ -406,6 +429,11 @@ export class IngestionWorker {
     const timer = setTimeout(async () => {
       if (this.stopped) return;
       let next = job.intervalSeconds * 1000;
+      // Nobody has asked for this lately: no download now; the next request for it starts polling again.
+      if (!this.wanted(job.capability)) {
+        if (this.timers.get(job.id) === timer) this.schedule(job, next);
+        return;
+      }
       try {
         const outcome = await this.runJob(job);
         if (outcome.retryAfterMs !== null) next = Math.max(next, outcome.retryAfterMs);

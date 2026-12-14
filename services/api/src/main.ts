@@ -35,7 +35,7 @@ const accessibleParking = config.ENABLE_ACCESSIBLE_PARKING && config.DATA_MODE !
 // Refresh taps fetch the live feeds at once through the worker, once it has started.
 let worker: IngestionWorker | null = null;
 const refreshFeeds = async () => (worker ? worker.refreshNow() : null);
-const app = await buildServer({ config, store, storeNotices: notices, logger: true, webRoot, opalDistances, cameras, suburbs, foodPlaces, accessibleParking, refreshFeeds });
+const app = await buildServer({ config, store, storeNotices: notices, logger: true, webRoot, opalDistances, cameras, suburbs, foodPlaces, accessibleParking, refreshFeeds, noteDemand: (kinds) => worker?.noteDemand(kinds) });
 logFood = (event) => app.log.info(event);
 logAccessible = (event) => app.log.info(event);
 if (config.ENABLE_ROUTING) app.log.info({ event: 'suburbs', loaded: suburbs?.size ?? 0 });
@@ -57,8 +57,11 @@ process.on('SIGTERM', close);
 
 await app.listen({ port: config.PORT, host: config.HOST });
 // The first fetch of every feed runs once the server is answering, so a slow provider never keeps it from starting;
-// polling then carries on from there.
-const firstFetch = worker
+// polling then carries on from there. When polling pauses while nobody uses the app, nothing is fetched at start-up
+// either: the first request for each kind of data fetches it.
+const pauses = config.WORKER_IDLE_AFTER_SECONDS > 0;
+if (worker && pauses) worker.start();
+const firstFetch = worker && !pauses
   ? worker.runAllOnce().then(
       () => worker?.start(true),
       (error: unknown) => {
@@ -90,7 +93,7 @@ if (config.PROVIDER_CHECK_AT_START && config.DATA_MODE !== 'demo') {
     log: (event) => app.log.info(event),
   });
   // The vehicle feeds the worker just read: which route codes arrive, so the app's line names can be checked.
-  if (worker) {
+  if (worker && !pauses) {
     void firstFetch
       .then(() => store.vehicles({ bbox: null, limit: 20_000 }))
       .then((vehicles) => app.log.info({ event: 'provider-check', ...summariseVehicles(vehicles) }))

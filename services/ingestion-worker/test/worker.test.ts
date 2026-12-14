@@ -107,7 +107,7 @@ describe('ingestion runs', () => {
   it('schedules and stops cleanly', async () => {
     const store = new MemoryStore();
     await syncAllProviders(store);
-    const worker = new IngestionWorker({ store, config: loadConfig({}) });
+    const worker = new IngestionWorker({ store, config: loadConfig({ WORKER_IDLE_AFTER_SECONDS: '0' }) });
     worker.start();
     await new Promise((resolve) => setTimeout(resolve, 200));
     worker.stop();
@@ -124,7 +124,7 @@ describe('refresh', () => {
       return Response.json(carparkBody(new URL(String(input)).searchParams.get('facility') ?? '0'));
     }) as typeof fetch;
     const store = new MemoryStore({ now: () => now });
-    const worker = new IngestionWorker({ store, config: loadConfig({ ...liveTfnswEnv, ...env }), adapters: [createTfnswCarparkAdapter({ facilityIds: ['26', '27'] })], now: () => now, fetch: fetcher });
+    const worker = new IngestionWorker({ store, config: loadConfig({ ...liveTfnswEnv, WORKER_IDLE_AFTER_SECONDS: '0', ...env }), adapters: [createTfnswCarparkAdapter({ facilityIds: ['26', '27'] })], now: () => now, fetch: fetcher });
     return { store, worker, urls, advance: (ms: number) => (now += ms) };
   };
 
@@ -192,5 +192,41 @@ describe('refresh', () => {
     await syncAllProviders(store);
     expect(await worker.refreshNow(['fuel'])).toEqual([]);
     expect(urls).toHaveLength(0);
+  });
+});
+
+describe('polling only while the app is used', () => {
+  it('downloads nothing while nobody asks, fetches on the first request, and pauses again after five quiet minutes', async () => {
+    let now = NOW;
+    const urls: string[] = [];
+    const fetcher = (async (input: string | URL | Request) => {
+      urls.push(String(input));
+      return Response.json(carparkBody(new URL(String(input)).searchParams.get('facility') ?? '0'));
+    }) as typeof fetch;
+    const store = new MemoryStore({ now: () => now });
+    await syncAllProviders(store);
+    const worker = new IngestionWorker({ store, config: liveTfnsw, adapters: [createTfnswCarparkAdapter({ facilityIds: ['26', '27'] })], now: () => now, fetch: fetcher });
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
+    worker.start();
+    await settle();
+    expect(urls).toHaveLength(0);
+    // Asking for fuel or vehicles does not wake the car parks.
+    worker.noteDemand(['fuel', 'transport']);
+    await settle();
+    expect(urls).toHaveLength(0);
+    worker.noteDemand(['parking']);
+    await settle();
+    expect(urls).toHaveLength(2);
+    // While it is in use, its regular polling does the fetching, not every request.
+    now += 30_000;
+    worker.noteDemand(['parking']);
+    await settle();
+    expect(urls).toHaveLength(2);
+    // Back after a pause: fetched again at once.
+    now += 10 * 60_000;
+    worker.noteDemand(['parking']);
+    await settle();
+    expect(urls).toHaveLength(4);
+    worker.stop();
   });
 });
