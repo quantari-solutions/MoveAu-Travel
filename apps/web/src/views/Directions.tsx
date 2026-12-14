@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { LngLatBounds, Marker, type ExpressionSpecification, type GeoJSONSource, type Map as MapLibreMap, type MapLayerMouseEvent } from 'maplibre-gl';
 import type { FeatureCollection } from 'geojson';
-import { api, ApiRequestError, type FoodPick, type FoodSuggestions, type Place, type Route, type RouteCamera, type RouteIncident, type RoutePreference, type TravelMode, type TripBriefing } from '../api';
+import { api, ApiRequestError, type FoodPick, type FoodSuggestions, type Place, type Route, type RouteCamera, type RouteIncident, type RoutePreference, type RouteToll, type TollChoice, type TravelMode, type TripBriefing } from '../api';
 import { Icon, PlaceIcon } from '../components';
 import { recordProblem } from '../diagnostics';
 import { age, dayTime, duration } from '../format';
@@ -54,6 +54,11 @@ type Stage = 'search' | 'preview' | 'navigate';
 
 const MODE_KEY = 'moveau.travelMode.v1';
 const PREFERENCE_KEY = 'moveau.routePreference.v1';
+const TOLLS_KEY = 'moveau.tolls.v1';
+const TOLL_CHOICES: Array<{ id: TollChoice; label: string; hint: string }> = [
+  { id: 'allow', label: 'Tolls OK', hint: 'Toll roads when they are quicker, with the toll shown' },
+  { id: 'avoid', label: 'No tolls', hint: 'Keep off toll roads' },
+];
 const PREFERENCES: Array<{ id: RoutePreference; label: string; hint: string }> = [
   { id: 'fastest', label: 'Fastest', hint: 'Least time by the router\u2019s estimate' },
   { id: 'shortest', label: 'Shortest', hint: 'Fewest kilometres' },
@@ -81,6 +86,22 @@ const STOP_KINDS = [
 ] as const;
 
 const minutes = (seconds: number) => duration(Math.max(1, Math.round(seconds / 60)));
+
+function readTolls(): TollChoice {
+  try {
+    return localStorage.getItem(TOLLS_KEY) === 'avoid' ? 'avoid' : 'allow';
+  } catch {
+    return 'allow';
+  }
+}
+
+/** "Tolls ~$12.50" (Google's estimate), "Toll-free", "Has tolls", or nothing when the tolls are not known. */
+export function tollText(toll: RouteToll | undefined): string | null {
+  if (!toll) return null;
+  if (toll.kind === 'none') return 'Toll-free';
+  if (toll.kind === 'tolled') return 'Has tolls';
+  return toll.aud === 0 ? 'Toll-free' : `Tolls ~$${toll.aud.toFixed(2)}`;
+}
 
 function readPreference(): RoutePreference {
   try {
@@ -210,6 +231,7 @@ export function Directions({
   const [searchNote, setSearchNote] = useState<string | null>(null);
   const [mode] = useState<TravelMode>(readMode);
   const [preference, setPreference] = useState<RoutePreference>(readPreference);
+  const [tolls, setTolls] = useState<TollChoice>(readTolls);
   const [routes, setRoutes] = useState<Route[] | null>(null);
   const [selected, setSelected] = useState(0);
   const [loading, setLoading] = useState(false);
@@ -347,7 +369,7 @@ export function Directions({
       setRouteNote(null);
       origin.current = begin;
       try {
-        const answer = await api.directions({ from: begin, to: end.location, ...(via.length ? { via: via.map((stop) => stop.location) } : {}), mode: travel, alternatives: true, preference: travel === 'drive' ? preference : 'fastest' });
+        const answer = await api.directions({ from: begin, to: end.location, ...(via.length ? { via: via.map((stop) => stop.location) } : {}), mode: travel, alternatives: true, preference: travel === 'drive' ? preference : 'fastest', ...(travel === 'drive' ? { tolls } : {}) });
         setRoutes(answer.data.routes);
         setRouteCredit(answer.meta.notices.find((notice) => notice.startsWith('Route and directions')) ?? null);
         setSelected(0);
@@ -371,7 +393,7 @@ export function Directions({
         setLoading(false);
       }
     },
-    [preference],
+    [preference, tolls],
   );
   useEffect(() => {
     if (stage !== 'preview' || !to || !haveStart) return;
@@ -386,6 +408,13 @@ export function Directions({
       // Remembered for this visit only.
     }
   }, [preference]);
+  useEffect(() => {
+    try {
+      localStorage.setItem(TOLLS_KEY, tolls);
+    } catch {
+      // Remembered for this visit only.
+    }
+  }, [tolls]);
 
   // ── Every way to go, with its cost ────────────────────────────────────
   const startRef = useRef(start);
@@ -569,7 +598,7 @@ export function Directions({
       try {
         const travel = routeRef.current?.mode ?? 'drive';
         const via = stopsRef.current.map((stop) => stop.location);
-        const answer = await api.directions({ from: here, to: to.location, ...(via.length ? { via } : {}), mode: travel, alternatives: false, preference: travel === 'drive' ? preference : 'fastest' });
+        const answer = await api.directions({ from: here, to: to.location, ...(via.length ? { via } : {}), mode: travel, alternatives: false, preference: travel === 'drive' ? preference : 'fastest', ...(travel === 'drive' ? { tolls } : {}) });
         const next = answer.data.routes[0];
         if (!next || !nav.current) return;
         follow(next);
@@ -579,7 +608,7 @@ export function Directions({
         setRerouting(false);
       }
     },
-    [to, preference, say],
+    [to, preference, tolls, say],
   );
 
   /** Guidance continues on a new route (after a reroute, or when the driver takes a better route). Cameras already warned about stay warned. */
@@ -889,7 +918,7 @@ export function Directions({
       try {
         const avoid = closuresAhead(liveIncidentsRef.current, now.snap.metresAlong);
         const via = stopsRef.current.map((stop) => stop.location);
-        const answer = await api.directions({ from: { lng: here.lng, lat: here.lat }, to: to.location, ...(via.length ? { via } : {}), mode: 'drive', alternatives: true, preference, avoid });
+        const answer = await api.directions({ from: { lng: here.lng, lat: here.lat }, to: to.location, ...(via.length ? { via } : {}), mode: 'drive', alternatives: true, preference, tolls, avoid });
         if (cancelled || !nav.current) return;
         const current = routeRef.current;
         if (!current) return;
@@ -924,7 +953,7 @@ export function Directions({
       cancelled = true;
       if (timer) clearTimeout(timer);
     };
-  }, [stage, route?.mode, to, arrived, preference, say]);
+  }, [stage, route?.mode, to, arrived, preference, tolls, say]);
 
   // Cards and offers leave the screen on their own.
   useEffect(() => {
@@ -1311,6 +1340,15 @@ export function Directions({
           ))}
         </div>
       ) : null}
+      {mode === 'drive' ? (
+        <div className="segmented dir-modes dir-pref" role="radiogroup" aria-label="Toll roads">
+          {TOLL_CHOICES.map((item) => (
+            <button key={item.id} type="button" role="radio" aria-checked={tolls === item.id} title={item.hint} onClick={() => { tap(); setTolls(item.id); }}>
+              {item.label}
+            </button>
+          ))}
+        </div>
+      ) : null}
       {!haveStart ? (
         <div className="notice calm" role="status">
           {locationStatus === 'denied' ? (
@@ -1344,7 +1382,7 @@ export function Directions({
                     {shortDistance(item.distanceMetres)}
                     {road ? ` · via ${road}` : ''}
                     {labels.get(index)?.length ? <span className="dir-route-labels">{labels.get(index)!.join(' · ')}</span> : null}
-                    <span className="dir-route-cost">{mode === 'drive' ? (briefing ? driveCostText(item.distanceMetres / 1000, settings.consumption, fuelPrice) : 'Working out the fuel cost…') : 'Free'}</span>
+                    <span className="dir-route-cost">{mode === 'drive' ? (briefing ? driveCostText(item.distanceMetres / 1000, settings.consumption, fuelPrice, tollText(item.toll)) : 'Working out the fuel cost…') : 'Free'}</span>
                   </span>
                   <span className="dir-route-tags">
                     {count ? <span className="tag bad">{count} incident{count === 1 ? '' : 's'}</span> : <span className="tag good">No incidents</span>}

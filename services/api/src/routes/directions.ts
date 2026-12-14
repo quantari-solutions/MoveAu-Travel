@@ -5,10 +5,11 @@ import { GOOGLE_PLACES_DESCRIPTOR } from '@moveau/provider-adapters';
 import { GooglePlacesError, type GooglePlaces } from '../google-places';
 import { ApiError, envelope, latSchema, lngSchema, type AppContext } from '../http';
 import { CAMERA_NOTICE, camerasAlong, mobileRoadsAlong, type Cameras } from '../cameras';
-import { boundsOf, cumulativeAlong, eateriesFromPhoton, EATERY_KINDS, incidentsAlong, placesFromPhoton, type Eatery, ROUTE_PREFERENCES, routeFromTrip, USER_AGENT, valhallaRequest, type Place, type PhotonResponse, type Route, type RoutePreference, type SpeedZone, speedZonesFromTrace, traceRequest, type TravelMode, type ValhallaResponse, type ValhallaTraceResponse } from '../routing';
+import { boundsOf, cumulativeAlong, eateriesFromPhoton, EATERY_KINDS, incidentsAlong, placesFromPhoton, type Eatery, ROUTE_PREFERENCES, TOLL_CHOICES, type TollChoice, routeFromTrip, USER_AGENT, valhallaRequest, type Place, type PhotonResponse, type Route, type RoutePreference, type SpeedZone, speedZonesFromTrace, traceRequest, type TravelMode, type ValhallaResponse, type ValhallaTraceResponse } from '../routing';
 import { networkCode, placesFromStopFinder, stopFinderParams, TfnswError, type TfnswClient } from '../tfnsw';
 import type { SuburbIndex } from '../suburbs';
 const GOOGLE_ROUTE_NOTICE = 'Route and directions: Powered by Google. Travel times do not include live traffic; incidents are live.';
+const TOLL_NOTICE = "Tolls: Google's estimate for a car with an Australian toll tag; the operator's charge can differ by time, vehicle and tag.";
 const ROUTE_NOTICE = 'Route and directions: © OpenStreetMap contributors, routed by Valhalla. Travel times do not include live traffic; incidents are live.';
 const AVOID_LIMIT = 20;
 /** The most stops a route can make between its start and its destination. */
@@ -269,7 +270,7 @@ export function directionsRoutes(app: FastifyInstance, context: AppContext, deps
     },
   );
 
-  app.post<{ Body: { from: { lng: number; lat: number }; to: { lng: number; lat: number }; via?: Array<{ lng: number; lat: number }>; mode?: TravelMode; alternatives?: boolean; preference?: RoutePreference; avoid?: Array<{ lng: number; lat: number }> } }>(
+  app.post<{ Body: { from: { lng: number; lat: number }; to: { lng: number; lat: number }; via?: Array<{ lng: number; lat: number }>; mode?: TravelMode; alternatives?: boolean; preference?: RoutePreference; tolls?: TollChoice; avoid?: Array<{ lng: number; lat: number }> } }>(
     '/directions',
     {
       config: { rateLimit: { max: 40, timeWindow: '1 minute' } },
@@ -287,6 +288,7 @@ export function directionsRoutes(app: FastifyInstance, context: AppContext, deps
             mode: { type: 'string', enum: ['drive', 'walk', 'cycle'], default: 'drive' },
             alternatives: { type: 'boolean', default: true },
             preference: { type: 'string', enum: ROUTE_PREFERENCES, default: 'fastest', description: "'fastest' by the router's estimate (no live traffic), or 'shortest' by distance." },
+            tolls: { type: 'string', enum: TOLL_CHOICES, default: 'allow', description: "'allow' uses toll roads when quicker (each route then carries Google's toll estimate), 'avoid' keeps off them. Drivers only." },
             avoid: { type: 'array', maxItems: AVOID_LIMIT, items: point, description: 'Points to route away from, such as live road closures ahead.' },
           },
         },
@@ -299,10 +301,12 @@ export function directionsRoutes(app: FastifyInstance, context: AppContext, deps
       const via = request.body.via ?? [];
       const alternates = request.body.alternatives === false || mode !== 'drive' || via.length ? 0 : 2;
       const preference: RoutePreference = request.body.preference ?? 'fastest';
+      const tolls: TollChoice = request.body.tolls ?? 'allow';
+      const tollPrices = mode === 'drive' && tolls === 'allow' && context.config.ENABLE_GOOGLE_TOLLS;
       const avoid = (request.body.avoid ?? []).slice(0, AVOID_LIMIT);
       const now = context.now();
       // Rounded to about a metre, so repeated requests while navigating reuse the answer.
-      const key = [from.lng, from.lat, to.lng, to.lat, ...avoid.flatMap((p) => [p.lng, p.lat])].map((value) => value.toFixed(5)).join(',') + `|via:${via.map((p) => `${p.lng.toFixed(5)},${p.lat.toFixed(5)}`).join(';')}|${mode}|${alternates}|${preference}`;
+      const key = [from.lng, from.lat, to.lng, to.lat, ...avoid.flatMap((p) => [p.lng, p.lat])].map((value) => value.toFixed(5)).join(',') + `|via:${via.map((p) => `${p.lng.toFixed(5)},${p.lat.toFixed(5)}`).join(';')}|${mode}|${alternates}|${preference}|${tolls}`;
       let routes = routeCache.get(key, now);
       let source = routeSource.get(key, now) ?? 'osm';
       if (!routes) {
@@ -311,7 +315,7 @@ export function directionsRoutes(app: FastifyInstance, context: AppContext, deps
         const google = deps.googleRoutes && paidApiAllowed(context.config, context.config.ENABLE_GOOGLE_ROUTES).allowed ? deps.googleRoutes : null;
         if (google) {
           try {
-            const found = await google.routes(from, to, mode, alternates, { preference, avoid, via });
+            const found = await google.routes(from, to, mode, alternates, { preference, avoid, via, tolls, tollPrices });
             if (found.length) {
               trips = found;
               source = 'google';
@@ -324,7 +328,7 @@ export function directionsRoutes(app: FastifyInstance, context: AppContext, deps
         if (!trips) {
           // The free OpenStreetMap router, when Google is off or could not answer.
           source = 'osm';
-          const url = `${context.config.VALHALLA_URL.replace(/\/$/, '')}/route?json=${encodeURIComponent(JSON.stringify(valhallaRequest(from, to, mode, alternates, { preference, avoid, via })))}`;
+          const url = `${context.config.VALHALLA_URL.replace(/\/$/, '')}/route?json=${encodeURIComponent(JSON.stringify(valhallaRequest(from, to, mode, alternates, { preference, avoid, via, tolls })))}`;
           const { status, body } = await getJson<ValhallaResponse>(deps, url, 'routing');
           if (!body.trip) {
             // Valhalla answers 400 with an error code when it cannot route between the points (e.g. no road nearby).
@@ -353,7 +357,8 @@ export function directionsRoutes(app: FastifyInstance, context: AppContext, deps
         cameraRoads: mobileRoadsAlong(route.steps, cumulativeAlong(route.geometry), mobileRoads),
       }));
       const routeNotice = source === 'google' ? GOOGLE_ROUTE_NOTICE : ROUTE_NOTICE;
-      return envelope(context, { routes: full }, mode === 'drive' && deps.cameras ? [routeNotice, CAMERA_NOTICE] : [routeNotice]);
+      const notices = [routeNotice, ...(source === 'google' && tollPrices ? [TOLL_NOTICE] : []), ...(mode === 'drive' && deps.cameras ? [CAMERA_NOTICE] : [])];
+      return envelope(context, { routes: full }, notices);
     },
   );
 

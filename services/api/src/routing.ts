@@ -12,6 +12,16 @@ export type TravelMode = 'drive' | 'walk' | 'cycle';
 /** What the router optimises: the quickest route by its own estimate, or the fewest kilometres. */
 export type RoutePreference = 'fastest' | 'shortest';
 export const ROUTE_PREFERENCES: RoutePreference[] = ['fastest', 'shortest'];
+/** Tolls on a driving route: 'allow' takes toll roads when they are quicker, 'avoid' keeps off them. */
+export type TollChoice = 'allow' | 'avoid';
+export const TOLL_CHOICES: TollChoice[] = ['allow', 'avoid'];
+/**
+ * What a route costs in tolls: Google's estimate in Australian dollars for a car with a toll tag,
+ * 'none' when the route was priced and has no toll, or 'tolled' when it uses a toll road but no
+ * price is known (the free router reads OpenStreetMap's toll tags, which carry no prices). Absent
+ * when nothing is known: unknown is never shown as free.
+ */
+export type RouteToll = { kind: 'none' } | { kind: 'estimated'; aud: number } | { kind: 'tolled' };
 
 /** Identifies the app to the routing and geocoding servers, as their usage policies ask. */
 export const USER_AGENT = 'MoveAU/0.2 (travel app; test build)';
@@ -65,6 +75,8 @@ export interface Route {
    * list is empty when the lookup failed. A gap or an empty list means unknown, never a limit.
    */
   speedZones: SpeedZone[];
+  /** Tolls on the route (drivers only); absent when unknown. */
+  toll?: RouteToll;
   /**
    * One entry per leg when the route goes through stops (from → stop A → stop B → to):
    * each leg's length and time, and how far along the whole route it ends. Absent for a route with no stops.
@@ -217,6 +229,8 @@ interface ValhallaManeuver {
   length: number;
   begin_shape_index: number;
   end_shape_index: number;
+  /** True when this stretch is on a toll road (OpenStreetMap's toll tag). */
+  toll?: boolean;
 }
 
 interface ValhallaTrip {
@@ -297,6 +311,10 @@ export interface RouteOptions {
   avoid?: LngLat[];
   /** Stops to make on the way, in order. Valhalla does not offer alternative routes through stops. */
   via?: LngLat[];
+  /** 'avoid' keeps off toll roads (drivers). Default 'allow'. */
+  tolls?: TollChoice;
+  /** Ask Google to price the tolls on each driving route (its Advanced tier). */
+  tollPrices?: boolean;
 }
 
 /** The Valhalla request for a route from A to B. Lengths come back in kilometres. */
@@ -306,7 +324,9 @@ export function valhallaRequest(from: LngLat, to: LngLat, mode: TravelMode, alte
     // Each stop is a "break": the route stops there, and the guidance for that leg ends there.
     locations: [{ lat: from.lat, lon: from.lng }, ...(options.via ?? []).map((point) => ({ lat: point.lat, lon: point.lng, type: 'break' })), { lat: to.lat, lon: to.lng }],
     costing,
-    ...(options.preference === 'shortest' ? { costing_options: { [costing]: { shortest: true } } } : {}),
+    ...(options.preference === 'shortest' || (options.tolls === 'avoid' && mode === 'drive')
+      ? { costing_options: { [costing]: { ...(options.preference === 'shortest' ? { shortest: true } : {}), ...(options.tolls === 'avoid' && mode === 'drive' ? { use_tolls: 0 } : {}) } } }
+      : {}),
     ...(options.avoid?.length ? { exclude_locations: options.avoid.slice(0, 20).map((point) => ({ lat: point.lat, lon: point.lng })) } : {}),
     directions_options: { units: 'kilometers', language: 'en-US' },
     ...(alternates > 0 && !options.via?.length ? { alternates } : {}),
@@ -370,7 +390,9 @@ export function routeFromTrip(trip: ValhallaTrip, mode: TravelMode): Omit<Route,
     travelled += distanceMetres;
     legs.push({ distanceMetres, durationSeconds: Math.round(leg.summary?.time ?? legSeconds), endMetres: travelled });
   });
-  return { mode, distanceMetres: Math.round(trip.summary.length * 1000), durationSeconds: Math.round(trip.summary.time), geometry, steps, ...(legs.length > 1 ? { legs } : {}) };
+  // OpenStreetMap knows which roads are tolled but not what they charge: a toll road makes the route 'tolled', no toll road says nothing.
+  const tolled = mode === 'drive' && trip.legs.some((leg) => leg.maneuvers.some((m) => m.toll));
+  return { mode, ...(tolled ? { toll: { kind: 'tolled' as const } } : {}), distanceMetres: Math.round(trip.summary.length * 1000), durationSeconds: Math.round(trip.summary.time), geometry, steps, ...(legs.length > 1 ? { legs } : {}) };
 }
 
 // ---------------------------------------------------------------------------

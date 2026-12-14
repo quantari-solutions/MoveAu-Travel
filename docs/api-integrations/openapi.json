@@ -2012,6 +2012,15 @@
                     "default": "fastest",
                     "description": "'fastest' by the router's estimate (no live traffic), or 'shortest' by distance."
                   },
+                  "tolls": {
+                    "type": "string",
+                    "enum": [
+                      "allow",
+                      "avoid"
+                    ],
+                    "default": "allow",
+                    "description": "'allow' uses toll roads when quicker (each route then carries Google's toll estimate), 'avoid' keeps off them. Drivers only."
+                  },
                   "avoid": {
                     "type": "array",
                     "maxItems": 20,

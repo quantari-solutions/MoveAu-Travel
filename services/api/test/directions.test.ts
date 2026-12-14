@@ -484,7 +484,7 @@ describe('directions and place search endpoints', () => {
   });
 
   it('routes with Google first when it is switched on, and with the free router when Google refuses', async () => {
-    const googleAnswer = { routes: [{ distanceMeters: 150, duration: '30s', legs: [{ distanceMeters: 150, duration: '30s', steps: [{ distanceMeters: 150, staticDuration: '30s', polyline: { encodedPolyline: "~_ulE_w{w[fEgE" }, navigationInstruction: { maneuver: 'DEPART', instructions: 'Head north on Tower Ct' } }] }] }] };
+    const googleAnswer = { routes: [{ distanceMeters: 150, duration: '30s', travelAdvisory: { tollInfo: { estimatedPrice: [{ currencyCode: 'AUD', units: '4', nanos: 250000000 }] } }, legs: [{ distanceMeters: 150, duration: '30s', steps: [{ distanceMeters: 150, staticDuration: '30s', polyline: { encodedPolyline: "~_ulE_w{w[fEgE" }, navigationInstruction: { maneuver: 'DEPART', instructions: 'Head north on Tower Ct' } }] }] }] };
     let googleWorks = true;
     answer = (url) => (url.includes('routes.googleapis.com') ? (googleWorks ? Response.json(googleAnswer) : Response.json({ error: { status: 'PERMISSION_DENIED' } }, { status: 403 })) : Response.json({ trip: TRIP }));
     const routes = new GoogleRoutes({ apiKey: 'test-key', monthlyRequests: 100, fetch: fakeFetch, now: () => NOW });
@@ -494,12 +494,18 @@ describe('directions and place search endpoints', () => {
     expect(fromGoogle.data.routes[0]).toMatchObject({ distanceMetres: 150, durationSeconds: 30 });
     expect(fromGoogle.data.routes[0].steps[0].instruction).toBe('Head north on Tower Ct.');
     expect(fromGoogle.meta.notices[0]).toContain('Powered by Google');
+    expect(fromGoogle.data.routes[0].toll).toEqual({ kind: 'estimated', aud: 4.25 });
+    expect(fromGoogle.meta.notices.some((notice: string) => notice.startsWith('Tolls:'))).toBe(true);
     expect(calls.some((url) => url.includes('/route?json='))).toBe(false);
+    // Keeping off tolls is its own answer: nothing is priced, and the cache keeps the two apart.
+    const noTolls = (await withGoogle.inject({ method: 'POST', url: '/api/v1/directions', payload: { from: { lng: 150.88, lat: -33.7 }, to: { lng: 150.881, lat: -33.701 }, tolls: 'avoid' } })).json();
+    expect(noTolls.data.routes[0].toll).toBeUndefined();
     // Google refuses: the free router answers, and its credit is shown.
     googleWorks = false;
     const fromOsm = (await withGoogle.inject({ method: 'POST', url: '/api/v1/directions', payload: { from: { lng: 151.0, lat: -33.815 }, to: { lng: 151.01, lat: -33.81 } } })).json();
     expect(fromOsm.data.routes).toHaveLength(1);
     expect(fromOsm.meta.notices[0]).toMatch(/OpenStreetMap/);
+    expect(fromOsm.meta.notices.some((notice: string) => notice.startsWith('Tolls:'))).toBe(false);
     await withGoogle.close();
   });
 

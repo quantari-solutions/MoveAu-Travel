@@ -23,10 +23,13 @@ export function routeFuelCents(km: number, litresPer100Km: number, centsPerLitre
   return Math.round((km * litresPer100Km * centsPerLitre) / 100);
 }
 
-/** The cost line under a driving route: the fuel estimate, and that tolls are not known. */
-export function driveCostText(km: number, litresPer100Km: number, centsPerLitre: number | null): string {
+/**
+ * The cost line under a driving route: the fuel estimate, then the tolls. `tolls` is the route's toll text
+ * ("Tolls ~$12.50", "Toll-free", "Has tolls"); without one the line says the tolls are not known.
+ */
+export function driveCostText(km: number, litresPer100Km: number, centsPerLitre: number | null, tolls: string | null = null): string {
   const fuel = routeFuelCents(km, litresPer100Km, centsPerLitre);
-  return fuel === null ? 'Fuel price unknown · tolls not known' : `Fuel ~${money(fuel)} · tolls not known`;
+  return `${fuel === null ? 'Fuel price unknown' : `Fuel ~${money(fuel)}`} · ${tolls ?? 'tolls not known'}`;
 }
 
 /** One chip per leg worth showing: each ride by its line (or kind), walks by their length; waits folded away. */

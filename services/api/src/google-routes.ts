@@ -18,7 +18,7 @@
  * computations, no more than 10 stops.
  */
 import type { LngLat } from '@moveau/shared-types';
-import { decodePolyline, type Route, type RouteLeg, type RouteOptions, type RouteStep, type TravelMode } from './routing';
+import { decodePolyline, type Route, type RouteLeg, type RouteOptions, type RouteStep, type RouteToll, type TravelMode } from './routing';
 
 export type GoogleRoute = Omit<Route, 'incidents' | 'cameras' | 'cameraRoads' | 'speedZones'>;
 
@@ -67,12 +67,23 @@ interface GoogleLeg {
   steps?: GoogleStep[];
 }
 
+interface GoogleMoney {
+  currencyCode?: string;
+  units?: string | number;
+  nanos?: number;
+}
+
 interface GoogleRouteBody {
   distanceMeters?: number;
   duration?: string;
   polyline?: { encodedPolyline?: string };
   legs?: GoogleLeg[];
+  /** Present when TOLLS were computed and the route has a toll; estimatedPrice when Google could price it. */
+  travelAdvisory?: { tollInfo?: { estimatedPrice?: GoogleMoney[] } };
 }
+
+/** Australian toll tags Google knows: with one named, its prices are the tag prices, as drivers here pay. */
+export const AU_TOLL_PASSES = ['AU_ETOLL_TAG', 'AU_EWAY_TAG', 'AU_LINKT'];
 
 export interface GoogleRoutesResponse {
   routes?: GoogleRouteBody[];
@@ -109,6 +120,9 @@ export function googleRoutesRequest(from: LngLat, to: LngLat, mode: TravelMode, 
     ...(via.length ? { intermediates: via.map(point) } : {}),
     travelMode: TRAVEL_MODE[mode],
     ...(mode === 'drive' ? { routingPreference: 'TRAFFIC_UNAWARE' } : {}),
+    // Tolls: kept off when asked; otherwise priced (Google's Advanced tier) for a car with an Australian tag.
+    ...(mode === 'drive' && options.tolls === 'avoid' ? { routeModifiers: { avoidTolls: true } } : {}),
+    ...(mode === 'drive' && options.tolls !== 'avoid' && options.tollPrices ? { routeModifiers: { tollPasses: AU_TOLL_PASSES }, extraComputations: ['TOLLS'] } : {}),
     // "Shortest" asks for the alternatives too, and the shortest of them is put first.
     computeAlternativeRoutes: (alternates > 0 || options.preference === 'shortest') && !via.length,
     languageCode: 'en-AU',
@@ -128,10 +142,32 @@ export const GOOGLE_ROUTES_FIELDS = [
   'routes.legs.steps.staticDuration',
   'routes.legs.steps.polyline.encodedPolyline',
   'routes.legs.steps.navigationInstruction',
+  'routes.travelAdvisory.tollInfo',
 ].join(',');
 
+/** Google's money as dollars: units plus nanos. Null when it is not in Australian dollars or unreadable. */
+export function audOf(money: GoogleMoney | undefined): number | null {
+  if (!money || (money.currencyCode && money.currencyCode !== 'AUD')) return null;
+  const units = Number(money.units ?? 0);
+  const nanos = Number(money.nanos ?? 0);
+  if (!Number.isFinite(units) || !Number.isFinite(nanos)) return null;
+  return Math.round((units + nanos / 1e9) * 100) / 100;
+}
+
+/**
+ * The tolls on a priced route: Google's estimate, 'tolled' when it names a toll it could not price, 'none'
+ * when it priced the route and found no toll road. Undefined when tolls were not computed, so nothing is claimed.
+ */
+export function tollOf(body: GoogleRouteBody, priced: boolean): RouteToll | undefined {
+  if (!priced) return undefined;
+  const info = body.travelAdvisory?.tollInfo;
+  if (!info) return { kind: 'none' };
+  const aud = (info.estimatedPrice ?? []).map(audOf).filter((value): value is number => value !== null);
+  return aud.length ? { kind: 'estimated', aud: Math.round(aud.reduce((sum, value) => sum + value, 0) * 100) / 100 } : { kind: 'tolled' };
+}
+
 /** One Google route as the app's route: the steps' lines joined into one, each step knowing its stretch of it. */
-export function routeFromGoogle(body: GoogleRouteBody, mode: TravelMode): GoogleRoute | null {
+export function routeFromGoogle(body: GoogleRouteBody, mode: TravelMode, priced = false): GoogleRoute | null {
   const geometry: Array<[number, number]> = [];
   const steps: RouteStep[] = [];
   const legs: RouteLeg[] = [];
@@ -179,8 +215,10 @@ export function routeFromGoogle(body: GoogleRouteBody, mode: TravelMode): Google
   // The whole route's line, if the steps had none.
   if (geometry.length < 2 && body.polyline?.encodedPolyline) geometry.splice(0, geometry.length, ...decodePolyline(body.polyline.encodedPolyline, 5));
   if (geometry.length < 2) return null;
+  const toll = tollOf(body, priced && mode === 'drive');
   return {
     mode,
+    ...(toll ? { toll } : {}),
     distanceMetres: Math.round(body.distanceMeters ?? travelled),
     durationSeconds: seconds(body.duration),
     geometry,
@@ -190,8 +228,8 @@ export function routeFromGoogle(body: GoogleRouteBody, mode: TravelMode): Google
 }
 
 /** Google's routes as the app's, shortest first when asked for, at most three. */
-export function routesFromGoogle(response: GoogleRoutesResponse, mode: TravelMode, preference: RouteOptions['preference'] = 'fastest'): GoogleRoute[] {
-  const routes = (response.routes ?? []).map((route) => routeFromGoogle(route, mode)).filter((route): route is GoogleRoute => route !== null);
+export function routesFromGoogle(response: GoogleRoutesResponse, mode: TravelMode, preference: RouteOptions['preference'] = 'fastest', priced = false): GoogleRoute[] {
+  const routes = (response.routes ?? []).map((route) => routeFromGoogle(route, mode, priced)).filter((route): route is GoogleRoute => route !== null);
   if (preference === 'shortest') routes.sort((a, b) => a.distanceMetres - b.distanceMetres);
   return routes.slice(0, 3);
 }
@@ -268,7 +306,7 @@ export class GoogleRoutes {
       this.options.log?.({ event: 'google-routes', ok: false, status: response.status, googleStatus, reason, ms: elapsed() });
       throw new GoogleRoutesError(response.status, reason ?? googleStatus ?? 'HttpError', `Google directions answered HTTP ${response.status}.`);
     }
-    const routes = routesFromGoogle((await response.json()) as GoogleRoutesResponse, mode, options.preference);
+    const routes = routesFromGoogle((await response.json()) as GoogleRoutesResponse, mode, options.preference, mode === 'drive' && options.tolls !== 'avoid' && !!options.tollPrices);
     this.options.log?.({ event: 'google-routes', ok: true, mode, routes: routes.length, ms: elapsed() });
     return routes;
   }

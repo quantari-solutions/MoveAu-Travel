@@ -11,6 +11,8 @@ describe('every way to go', () => {
     expect(routeFuelCents(53, 8, null)).toBeNull();
     expect(driveCostText(53, 8, 190)).toBe('Fuel ~$8.06 · tolls not known');
     expect(driveCostText(53, 8, null)).toBe('Fuel price unknown · tolls not known');
+    expect(driveCostText(53, 8, 190, 'Tolls ~$12.50')).toBe('Fuel ~$8.06 · Tolls ~$12.50');
+    expect(driveCostText(53, 8, 190, 'Toll-free')).toBe('Fuel ~$8.06 · Toll-free');
   });
 
   it('turns legs into chips: rides by line, walks by length, waits folded away', () => {

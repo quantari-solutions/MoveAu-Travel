@@ -211,6 +211,14 @@ export interface Projection {
 export type TravelMode = 'drive' | 'walk' | 'cycle';
 /** What the router optimises: the quickest route by its estimate, or the fewest kilometres. */
 export type RoutePreference = 'fastest' | 'shortest';
+/** Tolls on a driving route: 'allow' takes toll roads when they are quicker, 'avoid' keeps off them. */
+export type TollChoice = 'allow' | 'avoid';
+/**
+ * What a route costs in tolls: Google's estimate in dollars for a car with an Australian toll tag,
+ * 'none' when Google priced the route and found no toll, or 'tolled' when the route uses a toll road
+ * but no price is known (the free router). Absent when nothing is known.
+ */
+export type RouteToll = { kind: 'none' } | { kind: 'estimated'; aud: number } | { kind: 'tolled' };
 
 /** One manoeuvre of a route, with the words to show and speak. */
 export interface RouteStep {
@@ -283,6 +291,8 @@ export interface Route {
   speedZones?: SpeedZone[];
   /** One per leg when the route goes through stops: its length, time, and where along the route it ends (the stop). */
   legs?: Array<{ distanceMetres: number; durationSeconds: number; endMetres: number }>;
+  /** Tolls on the route (drivers only); absent when unknown. */
+  toll?: RouteToll;
 }
 
 export interface Place {
@@ -462,7 +472,7 @@ export const api = {
   assistant: (body: { text: string; near?: { lng: number; lat: number }; defaults?: { fuelType: FuelType; litres: number; consumption: number }; food?: import('@moveau/shared-types').FoodPreferences; suggestFood?: boolean; opalCard?: import('@moveau/shared-types').OpalCard }) =>
     request<AssistantAnswer>('/assistant/query', { method: 'POST', body: JSON.stringify(body) }),
   /** Routes from A to B with turn-by-turn steps, the live incidents and the cameras on the way. `avoid` keeps the route away from closures. */
-  directions: (body: { from: { lng: number; lat: number }; to: { lng: number; lat: number }; via?: Array<{ lng: number; lat: number }>; mode: TravelMode; alternatives?: boolean; preference?: RoutePreference; avoid?: Array<{ lng: number; lat: number }> }) =>
+  directions: (body: { from: { lng: number; lat: number }; to: { lng: number; lat: number }; via?: Array<{ lng: number; lat: number }>; mode: TravelMode; alternatives?: boolean; preference?: RoutePreference; tolls?: TollChoice; avoid?: Array<{ lng: number; lat: number }> }) =>
     request<{ routes: Route[] }>('/directions', { method: 'POST', body: JSON.stringify(body) }),
   /** Three places to eat on the way (a driving route's shape) and three near the destination. Preferences are sent only with the request. */
   foodSuggest: (body: { along?: Array<{ lng: number; lat: number }>; near?: { lng: number; lat: number }; at?: string; minutes?: number; food?: import('@moveau/shared-types').FoodPreferences }) =>

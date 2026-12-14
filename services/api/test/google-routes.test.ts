@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { GoogleRoutes, googleRoutesRequest, maneuverType, oneLine, routesFromGoogle, seconds, streetOf, type GoogleRoutesResponse } from '../src/google-routes';
+import { audOf, GoogleRoutes, googleRoutesRequest, maneuverType, oneLine, routesFromGoogle, seconds, streetOf, tollOf, type GoogleRoutesResponse } from '../src/google-routes';
 
 const STEP_A = "~_ulE_w{w[fEgE";
 const STEP_B = "ffulEg}{w[?oK";
@@ -52,6 +52,27 @@ describe('Google directions', () => {
     const withStop = googleRoutesRequest({ lng: 151, lat: -33.8 }, { lng: 151.1, lat: -33.9 }, 'drive', 2, { via: [{ lng: 151.05, lat: -33.85 }] });
     expect(withStop).toMatchObject({ computeAlternativeRoutes: false, intermediates: [{ location: { latLng: { latitude: -33.85, longitude: 151.05 } } }] });
     expect(googleRoutesRequest({ lng: 151, lat: -33.8 }, { lng: 151.1, lat: -33.9 }, 'walk', 0)).not.toHaveProperty('routingPreference');
+  });
+
+  it('asks Google to price tolls for an Australian tag, or to keep off toll roads, and never claims a toll it was not told', () => {
+    const priced = googleRoutesRequest({ lng: 151, lat: -33.8 }, { lng: 151.1, lat: -33.9 }, 'drive', 2, { tolls: 'allow', tollPrices: true });
+    expect(priced).toMatchObject({ extraComputations: ['TOLLS'], routeModifiers: { tollPasses: ['AU_ETOLL_TAG', 'AU_EWAY_TAG', 'AU_LINKT'] } });
+    const avoided = googleRoutesRequest({ lng: 151, lat: -33.8 }, { lng: 151.1, lat: -33.9 }, 'drive', 2, { tolls: 'avoid', tollPrices: true });
+    expect(avoided).toMatchObject({ routeModifiers: { avoidTolls: true } });
+    expect(avoided).not.toHaveProperty('extraComputations');
+    expect(googleRoutesRequest({ lng: 151, lat: -33.8 }, { lng: 151.1, lat: -33.9 }, 'walk', 0, { tolls: 'allow', tollPrices: true })).not.toHaveProperty('extraComputations');
+    // Money: units and nanos, Australian dollars only.
+    expect(audOf({ currencyCode: 'AUD', units: '12', nanos: 500000000 })).toBe(12.5);
+    expect(audOf({ currencyCode: 'USD', units: '3' })).toBeNull();
+    const tolled = { travelAdvisory: { tollInfo: { estimatedPrice: [{ currencyCode: 'AUD', units: '8', nanos: 170000000 }] } } };
+    expect(tollOf(tolled, true)).toEqual({ kind: 'estimated', aud: 8.17 });
+    expect(tollOf({ travelAdvisory: { tollInfo: {} } }, true)).toEqual({ kind: 'tolled' });
+    expect(tollOf({}, true)).toEqual({ kind: 'none' });
+    expect(tollOf(tolled, false)).toBeUndefined();
+    // Through the route: priced routes carry the toll, unpriced ones say nothing.
+    const withToll: GoogleRoutesResponse = { routes: [{ ...answer.routes![0]!, ...tolled }] };
+    expect(routesFromGoogle(withToll, 'drive', 'fastest', true)[0]!.toll).toEqual({ kind: 'estimated', aud: 8.17 });
+    expect(routesFromGoogle(withToll, 'drive', 'fastest', false)[0]!.toll).toBeUndefined();
   });
 
   it('counts every call against the monthly cap, and says why Google refused without the key', async () => {
