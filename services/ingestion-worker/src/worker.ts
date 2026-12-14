@@ -169,6 +169,9 @@ export interface FeedRefresh {
   fetchedAt: string | null;
 }
 
+/** A provider request that has not answered in this long is given up on, so one stuck feed never holds up the rest. */
+export const PROVIDER_TIMEOUT_MS = 30_000;
+
 /** Share of a provider allowance a Refresh tap may use; the rest stays for the regular polling. */
 const REFRESH_QUOTA_SHARE = 0.9;
 
@@ -185,7 +188,6 @@ export class IngestionWorker {
   private readonly fetcher: typeof fetch;
   private readonly log: (event: Record<string, unknown>) => void;
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
-  private readonly running = new Set<string>();
   private readonly health = new Map<string, StoredHealth>();
   /** When each job last started a fetch and last fetched successfully. */
   private readonly lastStarted = new Map<string, number>();
@@ -206,10 +208,10 @@ export class IngestionWorker {
   /** Wraps fetch so each request is counted against the provider's SKU. */
   private meteredFetch(providerId: string): typeof fetch {
     const sku = USAGE_SKU[providerId];
-    if (!sku) return this.fetcher;
+    if (!sku) return ((input: string | URL | Request, init?: RequestInit) => this.fetcher(input, { ...init, signal: init?.signal ?? AbortSignal.timeout(PROVIDER_TIMEOUT_MS) })) as typeof fetch;
     const metered = async (input: string | URL | Request, init?: RequestInit) => {
       try {
-        const response = await this.fetcher(input, init);
+        const response = await this.fetcher(input, { ...init, signal: init?.signal ?? AbortSignal.timeout(PROVIDER_TIMEOUT_MS) });
         await this.store.recordUsage(providerId, sku, utcDate(this.now()), response.ok);
         return response;
       } catch (error) {
@@ -391,20 +393,18 @@ export class IngestionWorker {
     this.schedule(job, next);
   }
 
-  start(): void {
+  /** Starts polling. After `runAllOnce`, pass `afterFirstRun` so each feed waits a full interval rather than being fetched twice. */
+  start(afterFirstRun = false): void {
     if (!this.stopped) return;
     this.stopped = false;
-    for (const job of this.plan.jobs) this.schedule(job, 0);
+    for (const job of this.plan.jobs) this.schedule(job, afterFirstRun ? job.intervalSeconds * 1000 : 0);
     this.log({ event: 'worker_started', jobs: this.plan.jobs.map((job) => ({ id: job.id, intervalSeconds: job.intervalSeconds })), skipped: this.plan.skipped });
   }
 
   private schedule(job: Job, delayMs: number): void {
     if (this.stopped) return;
     const timer = setTimeout(async () => {
-      if (this.stopped || this.running.has(job.id)) return;
-      // A Refresh fetch under way: that fetch restarts the timer when it ends.
-      if (this.inFlight.has(job.id)) return;
-      this.running.add(job.id);
+      if (this.stopped) return;
       let next = job.intervalSeconds * 1000;
       try {
         const outcome = await this.runJob(job);
@@ -412,8 +412,8 @@ export class IngestionWorker {
       } catch (error) {
         this.log({ event: 'ingestion_error', jobId: job.id, error: (error as Error).message });
       } finally {
-        this.running.delete(job.id);
-        this.schedule(job, next);
+        // A Refresh fetch meanwhile has set the next poll itself.
+        if (this.timers.get(job.id) === timer) this.schedule(job, next);
       }
     }, delayMs);
     timer.unref?.();

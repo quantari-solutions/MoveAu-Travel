@@ -44,11 +44,7 @@ logCameras = (event) => app.log.info(event);
 void cameras?.load();
 const distancesLoaded = opalDistances?.load() ?? Promise.resolve(null);
 
-if (config.RUN_WORKER_IN_API) {
-  worker = new IngestionWorker({ store, config, log: (event) => app.log.info(event) });
-  await worker.runAllOnce();
-  worker.start();
-}
+if (config.RUN_WORKER_IN_API) worker = new IngestionWorker({ store, config, log: (event) => app.log.info(event) });
 
 const close = async () => {
   worker?.stop();
@@ -60,6 +56,17 @@ process.on('SIGINT', close);
 process.on('SIGTERM', close);
 
 await app.listen({ port: config.PORT, host: config.HOST });
+// The first fetch of every feed runs once the server is answering, so a slow provider never keeps it from starting;
+// polling then carries on from there.
+const firstFetch = worker
+  ? worker.runAllOnce().then(
+      () => worker?.start(true),
+      (error: unknown) => {
+        app.log.warn({ event: 'ingestion_error', error: error instanceof Error ? error.name : 'Error' });
+        worker?.start();
+      },
+    )
+  : Promise.resolve();
 // Says whether the web app is being served, and from where, so a missing build shows in the log (folder names only).
 const webParent = fileURLToPath(new URL('..', `file://${webRoot}/`));
 app.log.info({ event: 'web-app', root: webRoot, served: existsSync(webRoot) && existsSync(`${webRoot}/index.html`), siblings: existsSync(webParent) ? readdirSync(webParent).slice(0, 20) : null });
@@ -84,8 +91,8 @@ if (config.PROVIDER_CHECK_AT_START && config.DATA_MODE !== 'demo') {
   });
   // The vehicle feeds the worker just read: which route codes arrive, so the app's line names can be checked.
   if (worker) {
-    void store
-      .vehicles({ bbox: null, limit: 20_000 })
+    void firstFetch
+      .then(() => store.vehicles({ bbox: null, limit: 20_000 }))
       .then((vehicles) => app.log.info({ event: 'provider-check', ...summariseVehicles(vehicles) }))
       .catch((error: unknown) => app.log.warn({ event: 'provider-check', check: 'vehicle-fields', error: error instanceof Error ? error.name : 'Error' }));
   }

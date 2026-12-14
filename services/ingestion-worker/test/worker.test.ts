@@ -163,6 +163,30 @@ describe('refresh', () => {
     expect(urls).toHaveLength(0);
   });
 
+  it('after the first fetch, polling waits a full interval rather than fetching every feed twice', async () => {
+    const { store, worker, urls } = setup();
+    await syncAllProviders(store);
+    await worker.runAllOnce();
+    worker.start(true);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    worker.stop();
+    expect(urls).toHaveLength(2);
+  });
+
+  it('gives a provider request a time limit, so one stuck feed cannot hold up the rest', async () => {
+    const store = new MemoryStore({ now: () => NOW });
+    await syncAllProviders(store);
+    const signals: Array<AbortSignal | null | undefined> = [];
+    const fetcher = (async (input: string | URL | Request, init?: RequestInit) => {
+      signals.push(init?.signal);
+      return Response.json(carparkBody(new URL(String(input)).searchParams.get('facility') ?? '0'));
+    }) as typeof fetch;
+    const worker = new IngestionWorker({ store, config: liveTfnsw, adapters: [createTfnswCarparkAdapter({ facilityIds: ['26'] })], now: () => NOW, fetch: fetcher });
+    await worker.runAllOnce();
+    expect(signals).toHaveLength(1);
+    expect(signals[0]).toBeInstanceOf(AbortSignal);
+  });
+
   it('only fetches the feeds asked for', async () => {
     const { store, worker, urls } = setup();
     await syncAllProviders(store);
