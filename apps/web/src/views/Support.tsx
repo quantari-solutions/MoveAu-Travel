@@ -4,6 +4,7 @@ import { sendReport, useDiagnostics, type SentReport } from '../diagnostics';
 import { useLocation } from '../location';
 import { isNative, platform } from '../native';
 import type { Settings } from '../settings';
+import { showSimulator, useSimulator } from '../simulator';
 import { checkForUpdate, installUpdate, useUpdates } from '../updates';
 
 /** The app's version and, on a phone, the newest build with a button to update to it. */
@@ -115,6 +116,7 @@ export function ReportCard({ settings, update }: { settings: Settings; update: (
 
 /** Spoken directions on or off. */
 export function NavigationCard({ settings, update }: { settings: Settings; update: (patch: Partial<Settings>) => void }) {
+  const sim = useSimulator();
   return (
     <Card title="Navigation">
       <label className="toggle-row">
@@ -122,6 +124,11 @@ export function NavigationCard({ settings, update }: { settings: Settings; updat
         <span>Speak turn-by-turn directions</span>
       </label>
       <p className="faint">Directions use the voice chosen under Ask MoveAU. While navigating, the screen stays on and MoveAU follows your position; it stops when you end the route.</p>
+      <label className="toggle-row">
+        <input type="checkbox" checked={sim.shown} onChange={(event) => showSimulator(event.target.checked)} />
+        <span>Drive simulator on the map (testing)</span>
+      </label>
+      <p className="faint">Shows a panel on the Map tab that drives a planned route without the car: voice, rerouting, cameras, tolls and closures all work as on the road. Switch it off there to use the GPS again.</p>
     </Card>
   );
 }

@@ -36,6 +36,33 @@ let starting: Promise<void> | null = null;
 /** Counts positions received, so Refresh can wait for the next one. */
 let received = 0;
 
+/** While the drive simulator is on, its car stands in for the phone's GPS; the real position is kept for when it stops. */
+let simulating = false;
+let realFix: Fix | null = null;
+let realStatus: LocationStatus = 'off';
+
+/** The drive simulator's position, or null to go back to the phone's GPS. */
+export function simulate(fix: Fix | null): void {
+  if (fix) {
+    simulating = true;
+    set({ status: 'on', fix });
+  } else if (simulating) {
+    simulating = false;
+    set({ status: realStatus, fix: realFix });
+  }
+}
+
+export function isSimulating(): boolean {
+  return simulating;
+}
+
+/** A reading from the phone: shown, unless the simulator is driving. */
+function fromPhone(next: Partial<LocationState>): void {
+  if (next.fix) realFix = next.fix;
+  if (next.status) realStatus = next.status;
+  if (!simulating) set(next);
+}
+
 function set(next: Partial<LocationState>): void {
   if (next.fix) received++;
   state = { ...state, ...next };
@@ -52,13 +79,13 @@ function fromCoords(coords: { longitude: number; latitude: number; accuracy: num
 function failed(reason: 'denied' | 'unavailable', message: string): void {
   // A refusal is the traveller's choice, not a fault. Anything else is worth knowing about.
   if (reason === 'unavailable') recordProblem('location', message);
-  set({ status: reason });
+  fromPhone({ status: reason });
 }
 
 /** Starts following the phone's position. Safe to call more than once. */
 export function startLocation(): Promise<void> {
   if (stop || starting) return starting ?? Promise.resolve();
-  set({ status: state.fix ? 'on' : 'starting' });
+  if (!simulating) set({ status: state.fix ? 'on' : 'starting' });
   starting = (async () => {
     if (isNative()) {
       const { Geolocation } = await import('@capacitor/geolocation');
@@ -66,7 +93,7 @@ export function startLocation(): Promise<void> {
         const permission = await Geolocation.requestPermissions({ permissions: ['location', 'coarseLocation'] });
         if (permission.location === 'denied' && permission.coarseLocation === 'denied') return failed('denied', 'Location access was refused.');
         const id = await Geolocation.watchPosition({ enableHighAccuracy: true, timeout: 20_000, maximumAge: 2_000, interval: 1_000, minimumUpdateInterval: 500 }, (position, error) => {
-          if (position) set({ status: 'on', fix: fromCoords(position.coords, position.timestamp) });
+          if (position) fromPhone({ status: 'on', fix: fromCoords(position.coords, position.timestamp) });
           else if (error) {
             const text = String((error as Error).message ?? error);
             if (/denied|permission/i.test(text)) failed('denied', text);
@@ -80,12 +107,12 @@ export function startLocation(): Promise<void> {
       }
       return;
     }
-    if (!('geolocation' in navigator)) return set({ status: 'unsupported' });
+    if (!('geolocation' in navigator)) return fromPhone({ status: 'unsupported' });
     const id = navigator.geolocation.watchPosition(
-      (position) => set({ status: 'on', fix: fromCoords(position.coords, position.timestamp) }),
+      (position) => fromPhone({ status: 'on', fix: fromCoords(position.coords, position.timestamp) }),
       (failure) => {
         if (failure.code === failure.PERMISSION_DENIED) failed('denied', failure.message);
-        else if (!state.fix) set({ status: 'starting' });
+        else if (!state.fix) fromPhone({ status: 'starting' });
       },
       { enableHighAccuracy: true, timeout: 20_000, maximumAge: 2_000 },
     );
@@ -114,6 +141,7 @@ export function retryLocation(): Promise<void> {
  * for a new one. Gives the last known position (or null) if none comes in time.
  */
 export async function freshFix(waitMs = 8_000): Promise<Fix | null> {
+  if (simulating) return state.fix;
   if (state.fix && stop && Date.now() - state.fix.at < 3_000) return state.fix;
   // Following starts again; its first position is at most 2 seconds old (maximumAge).
   const before = received;

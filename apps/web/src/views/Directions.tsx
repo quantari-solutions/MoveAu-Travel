@@ -11,6 +11,7 @@ import { clock } from '../format';
 import { rememberTrip } from '../recentTrips';
 import { alongRoute, driveCostText, thinPath } from '../ways';
 import { retryLocation, startLocation, useLocation } from '../location';
+import { playSimulator, simulatorRoute, testClosure, useSimulator } from '../simulator';
 import {
   advance,
   announcement,
@@ -286,8 +287,16 @@ export function Directions({
   routeRef.current = route;
   const offerRef = useRef(offer);
   offerRef.current = offer;
-  const liveIncidentsRef = useRef(liveIncidents);
-  liveIncidentsRef.current = liveIncidents;
+  // A test closure placed from the drive simulator joins the live incidents while it is on this route.
+  const sim = useSimulator();
+  const simIncident = useMemo(() => {
+    if (!sim.on || !sim.closure || stage !== 'navigate' || !route) return null;
+    const item = testClosure(sim.closure, route);
+    return item.metresFromRoute <= 150 ? item : null;
+  }, [sim.on, sim.closure, stage, route]);
+  const incidentsNow = useMemo(() => (simIncident ? [...liveIncidents, simIncident].sort((a, b) => a.metresAlongRoute - b.metresAlongRoute) : liveIncidents), [liveIncidents, simIncident]);
+  const liveIncidentsRef = useRef(incidentsNow);
+  liveIncidentsRef.current = incidentsNow;
 
   // ── Search ────────────────────────────────────────────────────────────
   useEffect(() => {
@@ -603,15 +612,18 @@ export function Directions({
   useEffect(() => () => onNavigating(false), [onNavigating]);
 
   const reroute = useCallback(
-    async (here: { lng: number; lat: number }) => {
+    async (here: { lng: number; lat: number }, words = 'Rerouting.') => {
       if (!to || !nav.current) return;
       nav.current.lastReroute = Date.now();
       setRerouting(true);
-      say('Rerouting.');
+      say(words);
       try {
         const travel = routeRef.current?.mode ?? 'drive';
         const via = stopsRef.current.map((stop) => stop.location);
-        const answer = await api.directions({ from: here, to: to.location, ...(via.length ? { via } : {}), mode: travel, alternatives: false, preference: travel === 'drive' ? preference : 'fastest', ...(travel === 'drive' ? { tolls } : {}) });
+        // Road closures reported ahead are kept away from, as on the first plan.
+        const along = nav.current.along[nav.current.tracker.segment] ?? 0;
+        const avoid = travel === 'drive' ? closuresAhead(liveIncidentsRef.current, along) : [];
+        const answer = await api.directions({ from: here, to: to.location, ...(via.length ? { via } : {}), mode: travel, alternatives: false, preference: travel === 'drive' ? preference : 'fastest', ...(travel === 'drive' ? { tolls } : {}), ...(avoid.length ? { avoid } : {}) });
         const next = answer.data.routes[0];
         if (!next || !nav.current) return;
         follow(next);
@@ -804,6 +816,35 @@ export function Directions({
     ),
   );
 
+  // The drive simulator drives the route being followed, and starts moving when guidance starts.
+  useEffect(() => {
+    if (!sim.on) return;
+    simulatorRoute(stage === 'navigate' ? route : null);
+  }, [sim.on, stage, route]);
+  const wasNavigating = useRef(false);
+  useEffect(() => {
+    if (stage === 'navigate' && !wasNavigating.current && sim.on) playSimulator(true);
+    wasNavigating.current = stage === 'navigate';
+  }, [stage, sim.on]);
+
+  // A closure placed from the simulator is routed around at once, as a reported closure ahead would be.
+  useEffect(() => {
+    if (!simIncident || stage !== 'navigate') return;
+    const here = fixRef.current;
+    if (here) void reroute({ lng: here.lng, lat: here.lat }, 'Road closure reported ahead. Finding a way around it.');
+    // Only when the closure is placed, not on every route change.
+  }, [simIncident?.incident.location.lng, simIncident?.incident.location.lat]);
+
+  // Tolls or the route preference changed while driving: the route is planned again from here at once.
+  const choices = useRef({ tolls, preference });
+  useEffect(() => {
+    const before = choices.current;
+    choices.current = { tolls, preference };
+    if (stage !== 'navigate' || (before.tolls === tolls && before.preference === preference)) return;
+    const here = fixRef.current;
+    if (here) void reroute({ lng: here.lng, lat: here.lat }, tolls !== before.tolls ? (tolls === 'avoid' ? 'Avoiding tolls. Rerouting.' : 'Tolls allowed. Rerouting.') : 'Rerouting.');
+  }, [tolls, preference, stage, reroute]);
+
   // Every new position moves the guidance on.
   useEffect(() => {
     if (stage !== 'navigate' || !fix || !nav.current || !route || arrived) return;
@@ -844,7 +885,7 @@ export function Directions({
         } else if (kmh === null || limit === null || kmh < limit + 5) state.over = false;
       }
       // A live incident coming up is said once, when it is within 3 km.
-      for (const item of incidentsAhead(liveIncidents, now.snap.metresAlong, 3_000)) {
+      for (const item of incidentsAhead(liveIncidentsRef.current, now.snap.metresAlong, 3_000)) {
         if (state.heard.has(item.incident.id)) continue;
         state.heard.add(item.incident.id);
         say(`${item.incident.isClosure ? 'Road closure' : item.incident.title} reported ahead, in ${spokenDistance(item.metresAlongRoute - now.snap.metresAlong)}.`);
@@ -1067,7 +1108,7 @@ export function Directions({
   );
 
   const labels = useMemo(() => routeLabels(routes ?? []), [routes]);
-  const incidentsOnRoute = useMemo(() => (stage === 'navigate' ? liveIncidents : (route?.incidents ?? [])), [stage, liveIncidents, route]);
+  const incidentsOnRoute = useMemo(() => (stage === 'navigate' ? incidentsNow : (route?.incidents ?? [])), [stage, incidentsNow, route]);
 
   // ── Views ─────────────────────────────────────────────────────────────
   if (stage === 'navigate' && route) {
@@ -1189,6 +1230,11 @@ export function Directions({
             ) : null}
             {!arrived && stops[0] ? <span className="faint nav-next-stop">Next stop: {stops[0].name}</span> : null}
           </div>
+          {route.mode === 'drive' ? (
+            <button type="button" className="btn-outline small nav-tolls" aria-pressed={tolls === 'avoid'} title="Take or avoid toll roads; the route is planned again from here" onClick={() => { tap(); setTolls((value) => (value === 'avoid' ? 'allow' : 'avoid')); }}>
+              {tolls === 'avoid' ? 'No tolls' : 'Tolls OK'}
+            </button>
+          ) : null}
           <button type="button" className="icon-btn" aria-label={voiceOn ? 'Mute directions' : 'Speak directions'} aria-pressed={voiceOn} onClick={() => { setVoiceOn((on) => !on); speech.cancel(); }}>
             <Icon name={voiceOn ? 'volume' : 'mute'} />
           </button>

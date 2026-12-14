@@ -7,6 +7,7 @@ import { api, type AccessibleSpot, type CongestionLevel, type FuelItem, type Par
 import { Icon } from '../components';
 import { addCheck, recordProblem } from '../diagnostics';
 import { retryLocation, useLocation } from '../location';
+import { SimulatorPanel } from './SimulatorPanel';
 import { useDirectionsRequest, useMapFocus } from '../mapFocus';
 import { basemapChoices } from '../mapStyle';
 import { AERIAL_LAYER, AERIAL_SOURCE, aerialCovers, aerialLayer, aerialSource, buildingSource, CAR_PARK_3D, CAR_PARK_3D_CAMERA, CAR_PARK_MAX_ZOOM, carParkBuildings, MAP_MAX_ZOOM } from '../parking3d';
@@ -1131,6 +1132,7 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
         </div>
       ) : null}
 
+      <SimulatorPanel />
       {directionsOpen ? <Directions key={destination ? `${destination.location.lng},${destination.location.lat}` : 'search'} map={mapRef.current} ready={ready} settings={settings} initialDestination={destination} onClose={closeDirections} onNavigating={onNavigating} onPreview={onPreview} /> : null}
     </div>
   );

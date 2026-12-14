@@ -4562,3 +4562,82 @@ button.row:active {
 @keyframes food-offer-timer {
   to { transform: scaleX(0); }
 }
+
+/* Drive simulator: testing panel on the map */
+.sim-panel,
+.sim-pill {
+  position: absolute;
+  z-index: 9;
+  right: max(10px, env(safe-area-inset-right));
+  top: calc(env(safe-area-inset-top) + 150px);
+  pointer-events: auto;
+}
+.sim-panel {
+  width: min(270px, calc(100vw - 20px));
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 16px;
+  border: 1px solid var(--accent);
+  font-size: 13px;
+}
+.sim-panel p {
+  margin: 0;
+}
+.sim-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.sim-head strong {
+  flex: 1;
+}
+.sim-switch {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 700;
+}
+.sim-status strong {
+  font-size: 18px;
+}
+.sim-seek {
+  width: 100%;
+  accent-color: var(--accent);
+}
+.sim-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.sim-row > .btn-outline.small {
+  flex: 1;
+}
+.sim-speeds {
+  flex: 1;
+}
+.sim-speeds button {
+  padding: 6px 0;
+  font-size: 12px;
+}
+.sim-note {
+  color: var(--accent-text);
+  font-weight: 700;
+  font-size: 11px;
+}
+.sim-pill {
+  padding: 8px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--accent);
+  font-weight: 800;
+  font-size: 12px;
+  color: inherit;
+}
+.sim-pill.on {
+  background: var(--accent);
+  color: #111;
+}
+.nav-tolls[aria-pressed='true'] {
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
