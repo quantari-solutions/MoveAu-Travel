@@ -19,7 +19,6 @@ import { simulate, getLocation, type Fix } from './location';
  * as a real closure would be.
  */
 
-const SHOWN_KEY = 'moveau.simulator.v1';
 /** Seconds of real time between simulated GPS readings: twice a second, so fast playback does not jump far. */
 const TICK_MS = 500;
 /** How quickly the car speeds up and slows down, m/s². */
@@ -43,8 +42,6 @@ export const SPEEDS = [1, 2, 5, 10] as const;
 export type SimSpeed = (typeof SPEEDS)[number];
 
 export interface SimulatorState {
-  /** The simulator's panel is shown on the map (switched in Profile). */
-  shown: boolean;
   /** The simulator is driving instead of the GPS. */
   on: boolean;
   playing: boolean;
@@ -70,20 +67,13 @@ interface Drive {
   detour: { from: Point; heading: number; metres: number } | null;
 }
 
-let state: SimulatorState = { shown: readShown(), on: false, playing: false, speed: 1, hasRoute: false, metres: 0, total: 0, kmh: 0, detouring: false, closure: null };
+let state: SimulatorState = { on: false, playing: false, speed: 1, hasRoute: false, metres: 0, total: 0, kmh: 0, detouring: false, closure: null };
 let drive: Drive | null = null;
 let timer: ReturnType<typeof setInterval> | null = null;
 let last = 0;
 let parked: Point | null = null;
 const listeners = new Set<() => void>();
 
-function readShown(): boolean {
-  try {
-    return localStorage.getItem(SHOWN_KEY) === 'on';
-  } catch {
-    return false;
-  }
-}
 
 function set(next: Partial<SimulatorState>): void {
   state = { ...state, ...next };
@@ -218,16 +208,6 @@ function halt(): void {
   timer = null;
 }
 
-/** Shows or hides the simulator's panel on the map. Hiding it also stops it. */
-export function showSimulator(shown: boolean): void {
-  try {
-    localStorage.setItem(SHOWN_KEY, shown ? 'on' : 'off');
-  } catch {
-    // Not kept; it is shown for this session.
-  }
-  if (!shown) setSimulatorOn(false);
-  set({ shown });
-}
 
 /** Switches the simulator on (the car replaces the GPS) or off (the GPS comes back). */
 export function setSimulatorOn(on: boolean): void {

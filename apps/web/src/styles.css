@@ -4568,8 +4568,8 @@ button.row:active {
 .sim-pill {
   position: absolute;
   z-index: 9;
-  right: max(10px, env(safe-area-inset-right));
-  top: calc(env(safe-area-inset-top) + 150px);
+  left: max(10px, env(safe-area-inset-left));
+  top: 130px;
   pointer-events: auto;
 }
 .sim-panel {
@@ -4640,4 +4640,15 @@ button.row:active {
 .nav-tolls[aria-pressed='true'] {
   border-color: var(--accent);
   color: var(--accent-text);
+}
+.fab.sim .sim-fab-text {
+  font-size: 13px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+}
+.fab.glass.sim.on,
+.fab.sim.on {
+  background: var(--accent) !important;
+  color: #111;
+  border-color: var(--accent);
 }

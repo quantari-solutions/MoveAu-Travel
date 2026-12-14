@@ -5,17 +5,17 @@ import { placeTestClosure, playSimulator, seekSimulator, setSimulatorOn, setSimu
 const km = (metres: number) => (metres / 1000).toFixed(1);
 
 /**
- * The drive simulator's controls, floating on the map while it is switched on in Profile. For testing only:
+ * The drive simulator's controls, floating on the map while the SIM button has it switched on. For testing only:
  * the car it drives stands in for the GPS, so everything on the Map tab reacts as it would on the road.
  */
 export function SimulatorPanel() {
   const sim = useSimulator();
   const [open, setOpen] = useState(true);
-  if (!sim.shown) return null;
+  if (!sim.on) return null;
   if (!open) {
     return (
       <button type="button" className={`sim-pill glass${sim.on ? ' on' : ''}`} aria-label="Open the drive simulator" onClick={() => { tap(); setOpen(true); }}>
-        SIM{sim.on ? ` · ${sim.kmh} km/h` : ''}
+        SIM ON · {sim.kmh} km/h
       </button>
     );
   }
@@ -25,13 +25,11 @@ export function SimulatorPanel() {
         <strong>Drive simulator</strong>
         <label className="sim-switch">
           <input type="checkbox" checked={sim.on} onChange={(event) => { tap(); setSimulatorOn(event.target.checked); }} />
-          <span>{sim.on ? 'On' : 'Off'}</span>
+          <span>On</span>
         </label>
         <button type="button" className="icon-btn small" aria-label="Make the simulator small" onClick={() => { tap(); setOpen(false); }}>–</button>
       </div>
-      {!sim.on ? (
-        <p className="faint">Switch on to drive a route without the car. The GPS is set aside until you switch off.</p>
-      ) : !sim.hasRoute ? (
+      {!sim.hasRoute ? (
         <p className="faint">Plan a drive and press Start: the simulated car drives it from the start of the route.</p>
       ) : (
         <>
@@ -71,7 +69,7 @@ export function SimulatorPanel() {
           </div>
         </>
       )}
-      {sim.on ? <p className="sim-note">Simulated drive: not your real position.</p> : null}
+      <p className="sim-note">Simulated drive: not your real position. Switch off to go live.</p>
     </section>
   );
 }

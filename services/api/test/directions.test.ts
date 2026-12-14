@@ -233,7 +233,7 @@ describe('directions and place search endpoints', () => {
   let app: FastifyInstance;
   let store: MemoryStore;
   const calls: string[] = [];
-  let answer: (url: string) => Response = () => new Response('{}', { status: 500 });
+  let answer: (url: string) => Response | Promise<Response> = () => new Response('{}', { status: 500 });
   const fakeFetch = (async (input: string | URL | Request) => {
     const url = String(input);
     calls.push(url);
@@ -516,6 +516,12 @@ describe('directions and place search endpoints', () => {
     expect(fromOsm.data.routes).toHaveLength(1);
     expect(fromOsm.meta.notices[0]).toMatch(/OpenStreetMap/);
     expect(fromOsm.meta.notices.some((notice: string) => notice.startsWith('Tolls:'))).toBe(false);
+    // Google refuses and the free router cannot be reached: the answer says it is Google's key setting.
+    answer = (url) => (url.includes('routes.googleapis.com') ? Response.json({ error: { status: 'PERMISSION_DENIED', message: 'Requests are blocked.' } }, { status: 403 }) : Promise.reject(new TypeError('fetch failed')));
+    const both = await withGoogle.inject({ method: 'POST', url: '/api/v1/directions', payload: { from: { lng: 151.02, lat: -33.82 }, to: { lng: 151.03, lat: -33.81 } } });
+    expect(both.statusCode).toBe(503);
+    expect(both.json().error.code).toBe('GOOGLE_ROUTES_REFUSED');
+    expect(both.json().error.message).toMatch(/Routes API/);
     await withGoogle.close();
   });
 

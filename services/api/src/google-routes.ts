@@ -297,14 +297,17 @@ export class GoogleRoutes {
       // Google's status and reason, safe to log: never the key, never the places asked about.
       let reason: string | undefined;
       let googleStatus: string | undefined;
+      let googleMessage: string | undefined;
       try {
-        const error = ((await response.json()) as { error?: { status?: string; details?: Array<{ reason?: string }> } }).error;
+        const error = ((await response.json()) as { error?: { status?: string; message?: string; details?: Array<{ reason?: string }> } }).error;
         googleStatus = error?.status;
         reason = error?.details?.find((detail) => typeof detail.reason === 'string')?.reason;
+        // Google's own words say which setting refuses (API not enabled, key restricted, billing). Anything that looks like a key is removed.
+        googleMessage = typeof error?.message === 'string' ? error.message.replace(/AIza[0-9A-Za-z_-]{20,}/g, '[key]').slice(0, 300) : undefined;
       } catch {
         // No readable reason.
       }
-      this.options.log?.({ event: 'google-routes', ok: false, status: response.status, googleStatus, reason, ms: elapsed() });
+      this.options.log?.({ event: 'google-routes', ok: false, status: response.status, googleStatus, reason, googleMessage, ms: elapsed() });
       throw new GoogleRoutesError(response.status, reason ?? googleStatus ?? 'HttpError', `Google directions answered HTTP ${response.status}.`);
     }
     const routes = routesFromGoogle((await response.json()) as GoogleRoutesResponse, mode, options.preference, mode === 'drive' && options.tolls !== 'avoid' && !!options.tollPrices);

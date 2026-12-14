@@ -8,6 +8,7 @@ import { Icon } from '../components';
 import { addCheck, recordProblem } from '../diagnostics';
 import { retryLocation, useLocation } from '../location';
 import { SimulatorPanel } from './SimulatorPanel';
+import { setSimulatorOn, useSimulator } from '../simulator';
 import { useDirectionsRequest, useMapFocus } from '../mapFocus';
 import { basemapChoices } from '../mapStyle';
 import { AERIAL_LAYER, AERIAL_SOURCE, aerialCovers, aerialLayer, aerialSource, buildingSource, CAR_PARK_3D, CAR_PARK_3D_CAMERA, CAR_PARK_MAX_ZOOM, carParkBuildings, MAP_MAX_ZOOM } from '../parking3d';
@@ -186,6 +187,7 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
   const navigatingRef = useRef(false);
   navigatingRef.current = navigating;
   const { status: locationStatus, fix } = useLocation();
+  const simOn = useSimulator().on;
   // While a live location share runs, each new fix goes to the people it was shared with.
   const share = useLiveShare(fix);
 
@@ -999,6 +1001,9 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
           </button> : null}
           <button type="button" className={`fab glass satellite${satellite ? ' on' : ''}`} aria-label={satellite ? 'Street map' : 'Satellite'} title={satellite ? 'Street map' : 'Satellite'} aria-pressed={satellite} onClick={() => { tap(); onSettings({ mapStyle: satellite ? 'light' : 'satellite' }); }}>
             <Icon name="layers" />
+          </button>
+          <button type="button" className={`fab glass sim${simOn ? ' on' : ''}`} aria-label={simOn ? 'Turn the drive simulator off and use the GPS' : 'Turn the drive simulator on (testing)'} title={simOn ? 'Simulator on: tap to go live' : 'Simulator off: tap to test'} aria-pressed={simOn} onClick={() => { tap(); setSimulatorOn(!simOn); }}>
+            <span className="sim-fab-text">SIM</span>
           </button>
           <button type="button" className={`fab glass locate ${follow}`} aria-label={followLabel} title={followLabel} aria-pressed={follow !== 'off'} onClick={locate}>
             <Icon name={follow === 'compass' ? 'compass' : 'locate'} />

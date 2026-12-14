@@ -10,6 +10,7 @@ import { networkCode, placesFromStopFinder, stopFinderParams, TfnswError, type T
 import type { SuburbIndex } from '../suburbs';
 const GOOGLE_ROUTE_NOTICE = 'Route and directions: Powered by Google. Travel times do not include live traffic; incidents are live.';
 const GOOGLE_TRAFFIC_NOTICE = 'Route and directions: Powered by Google, with live traffic and known closures for leaving now; NSW incidents are live.';
+const GOOGLE_REFUSED_MESSAGE = "Google Maps refused directions for MoveAU: the Routes API is not allowed on the app's Google key, and the backup router is down. Directions work again once the Routes API is enabled for the key in Google Cloud.";
 /** A route within this many metres of a closure the app asked to avoid still goes through it. */
 const CLOSURE_METRES = 75;
 const TOLL_NOTICE = "Tolls: Google's estimate for a car with an Australian toll tag; the operator's charge can differ by time, vehicle and tag.";
@@ -315,6 +316,7 @@ export function directionsRoutes(app: FastifyInstance, context: AppContext, deps
       let source = routeSource.get(key, now) ?? 'osm';
       if (!routes) {
         let trips: Array<Omit<Route, 'incidents' | 'cameras' | 'cameraRoads' | 'speedZones'>> | null = null;
+        let googleRefused: string | null = null;
         // Google's directions first, when switched on, keyed, paid for and within the month's allowance.
         const google = deps.googleRoutes && paidApiAllowed(context.config, context.config.ENABLE_GOOGLE_ROUTES).allowed ? deps.googleRoutes : null;
         if (google) {
@@ -330,6 +332,7 @@ export function directionsRoutes(app: FastifyInstance, context: AppContext, deps
               request.log.info({ event: 'directions-google-through-closure', routes: found.length });
             }
           } catch (error) {
+            if (error instanceof GoogleRoutesError && (error.status === 401 || error.status === 403)) googleRefused = error.code;
             // The places asked about are never logged; only why Google could not answer.
             request.log.warn({ event: 'directions-google-failed', code: error instanceof GoogleRoutesError ? error.code : 'Error', status: error instanceof GoogleRoutesError ? error.status : null });
           }
@@ -338,10 +341,19 @@ export function directionsRoutes(app: FastifyInstance, context: AppContext, deps
           // The free OpenStreetMap router, when Google is off or could not answer.
           source = 'osm';
           const url = `${context.config.VALHALLA_URL.replace(/\/$/, '')}/route?json=${encodeURIComponent(JSON.stringify(valhallaRequest(from, to, mode, alternates, { preference, avoid, via, tolls })))}`;
-          const { status, body } = await getJson<ValhallaResponse>(deps, url, 'routing');
+          let answer: { status: number; body: ValhallaResponse };
+          try {
+            answer = await getJson<ValhallaResponse>(deps, url, 'routing');
+          } catch (error) {
+            // Both refused: say plainly that it is Google's key setting, so the app can tell the traveller and stop retrying fast.
+            if (googleRefused) throw new ApiError(503, 'GOOGLE_ROUTES_REFUSED', GOOGLE_REFUSED_MESSAGE);
+            throw error;
+          }
+          const { status, body } = answer;
           if (!body.trip) {
             // Valhalla answers 400 with an error code when it cannot route between the points (e.g. no road nearby).
             if (status === 400) throw new ApiError(422, 'NO_ROUTE', `No ${mode === 'drive' ? 'driving' : mode === 'walk' ? 'walking' : 'cycling'} route was found between these places.`);
+            if (googleRefused) throw new ApiError(503, 'GOOGLE_ROUTES_REFUSED', GOOGLE_REFUSED_MESSAGE);
             throw new ApiError(502, 'UPSTREAM_ERROR', `The routing service could not answer (HTTP ${status}).`);
           }
           trips = [body.trip, ...(body.alternates ?? []).map((alternate) => alternate.trip)].map((trip) => routeFromTrip(trip, mode));

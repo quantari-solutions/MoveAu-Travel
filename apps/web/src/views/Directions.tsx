@@ -54,15 +54,10 @@ import { requestTrip } from '../mapFocus';
 type Stage = 'search' | 'preview' | 'navigate';
 
 const MODE_KEY = 'moveau.travelMode.v1';
-const PREFERENCE_KEY = 'moveau.routePreference.v1';
 const TOLLS_KEY = 'moveau.tolls.v1';
 const TOLL_CHOICES: Array<{ id: TollChoice; label: string; hint: string }> = [
-  { id: 'allow', label: 'Tolls OK', hint: 'Toll roads when they are quicker, with the toll shown' },
+  { id: 'allow', label: 'Tolls', hint: 'Toll roads when they are quicker, with the toll shown' },
   { id: 'avoid', label: 'No tolls', hint: 'Keep off toll roads' },
-];
-const PREFERENCES: Array<{ id: RoutePreference; label: string; hint: string }> = [
-  { id: 'fastest', label: 'Fastest', hint: 'Least time by the router\u2019s estimate' },
-  { id: 'shortest', label: 'Shortest', hint: 'Fewest kilometres' },
 ];
 /** How long a camera card and a route offer stay on screen. */
 const CAMERA_CARD_MS = 8_000;
@@ -104,13 +99,6 @@ export function tollText(toll: RouteToll | undefined): string | null {
   return toll.aud === 0 ? 'Toll-free' : `Tolls ~$${toll.aud.toFixed(2)}`;
 }
 
-function readPreference(): RoutePreference {
-  try {
-    return localStorage.getItem(PREFERENCE_KEY) === 'shortest' ? 'shortest' : 'fastest';
-  } catch {
-    return 'fastest';
-  }
-}
 
 /** Which route is the quickest and which the shortest, for the labels on the route cards. */
 function routeLabels(routes: Route[]): Map<number, string[]> {
@@ -231,7 +219,8 @@ export function Directions({
   const [results, setResults] = useState<Place[] | null>(null);
   const [searchNote, setSearchNote] = useState<string | null>(null);
   const [mode] = useState<TravelMode>(readMode);
-  const [preference, setPreference] = useState<RoutePreference>(readPreference);
+  // Fastest first, as Google Maps does. The Fastest/Shortest buttons were removed; a spoken "shortest route" still works for the trip.
+  const [preference, setPreference] = useState<RoutePreference>('fastest');
   const [tolls, setTolls] = useState<TollChoice>(readTolls);
   const [routes, setRoutes] = useState<Route[] | null>(null);
   const [selected, setSelected] = useState(0);
@@ -401,15 +390,16 @@ export function Directions({
         setRoutes(null);
         const status = error instanceof ApiRequestError ? error.status : -1;
         setRouteNote(
-          status === 422
+          status === 422 || status === 503
             ? (error as Error).message
             : status === 0
               ? 'Connecting to MoveAU. The server may take up to a minute to wake up; trying again…'
               : "Directions aren't available just now. Trying again…",
         );
         if (status !== 422) {
-          if (status !== 0) recordProblem('directions', (error as Error).message, { report: true });
-          setTimeout(() => setRetry((value) => value + 1), status === 0 ? 8_000 : 20_000);
+          if (status !== 0 && status !== 503) recordProblem('directions', (error as Error).message, { report: true });
+          // Google refusing is a setting on the key: asked again once a minute, not every 20 seconds.
+          setTimeout(() => setRetry((value) => value + 1), status === 0 ? 8_000 : status === 503 ? 60_000 : 20_000);
         }
       } finally {
         setLoading(false);
@@ -423,13 +413,6 @@ export function Directions({
     // A new position does not reload the preview; the route starts where the traveller was when it was asked for.
   }, [stage, to, from, mode, haveStart, retry, loadRoutes, stopKey]);
 
-  useEffect(() => {
-    try {
-      localStorage.setItem(PREFERENCE_KEY, preference);
-    } catch {
-      // Remembered for this visit only.
-    }
-  }, [preference]);
   useEffect(() => {
     try {
       localStorage.setItem(TOLLS_KEY, tolls);
@@ -1232,7 +1215,7 @@ export function Directions({
           </div>
           {route.mode === 'drive' ? (
             <button type="button" className="btn-outline small nav-tolls" aria-pressed={tolls === 'avoid'} title="Take or avoid toll roads; the route is planned again from here" onClick={() => { tap(); setTolls((value) => (value === 'avoid' ? 'allow' : 'avoid')); }}>
-              {tolls === 'avoid' ? 'No tolls' : 'Tolls OK'}
+              {tolls === 'avoid' ? 'No tolls' : 'Tolls'}
             </button>
           ) : null}
           <button type="button" className="icon-btn" aria-label={voiceOn ? 'Mute directions' : 'Speak directions'} aria-pressed={voiceOn} onClick={() => { setVoiceOn((on) => !on); speech.cancel(); }}>
@@ -1390,15 +1373,6 @@ export function Directions({
         </button>
         {fields}
       </div>
-      {mode === 'drive' ? (
-        <div className="segmented dir-modes dir-pref" role="radiogroup" aria-label="Which route first">
-          {PREFERENCES.map((item) => (
-            <button key={item.id} type="button" role="radio" aria-checked={preference === item.id} title={item.hint} onClick={() => { tap(); setPreference(item.id); }}>
-              {item.label}
-            </button>
-          ))}
-        </div>
-      ) : null}
       {mode === 'drive' ? (
         <div className="segmented dir-modes dir-pref" role="radiogroup" aria-label="Toll roads">
           {TOLL_CHOICES.map((item) => (
