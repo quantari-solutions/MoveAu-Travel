@@ -1,18 +1,22 @@
 /**
- * The journey in the opening, drawn in real 3D (WebGL through three.js):
- * a lit, shadowed world with a city street at night, a station platform, an
- * underground metro station, a light rail stop and a harbour wharf with
- * moving water, and in it the traveller who gets into a car and boards a
- * train, a metro, a light rail and a ferry before stepping off in a suburb
- * by the water as the rain comes down. Every frame is placed from the pure
- * timeline in `introScene.ts`, so the story runs at the screen's own frame
- * rate and never slows down on a slow phone (it drops frames instead). The
- * canvas is drawn at the screen's pixel density, up to 2x, so it is sharp.
+ * The journey in the opening, drawn in real 3D (WebGL through three.js) in
+ * a neon look: a city street at night, a station platform, an underground
+ * metro station, a light rail stop and a harbour wharf with moving water,
+ * all dark gloss with their edges in cyan light over a glowing grid. In it
+ * the traveller, a realistic figure in a suit and helmet with gold light
+ * lines (`introTraveller.ts`), gets into a car and boards a train, a metro,
+ * a light rail and a ferry, each outlined in gold, before stepping off in a
+ * suburb by the water as the rain comes down. Every frame is placed from
+ * the pure timeline in `introScene.ts`, so the story runs at the screen's
+ * own frame rate; `AdaptiveQuality` trims pixel density and then the bloom
+ * if a phone can't draw 60 frames a second.
  */
 import * as THREE from 'three';
 import { ARRIVAL_MS, DOOR_X, journeyAt, type LegKind } from './introScene';
 import { seg } from './introTimeline';
-import { car, ferry, lightRail, LIT_WINDOW, metro, person, train, type CarModel, type VehicleModel } from './models3d';
+import { AdaptiveQuality, bloomComposer, gridFloor, neonPlace, neonReflections, neonVehicle } from './introNeon';
+import { loadTraveller } from './introTraveller';
+import { car, ferry, lightRail, LIT_WINDOW, metro, person, train, type CarModel, type PersonModel, type VehicleModel } from './models3d';
 
 export interface JourneyWorld {
   /** Draw the moment `t` ms into the opening at the given opacity (0 draws nothing). */
@@ -40,11 +44,11 @@ interface Stage {
   sky: [number, number];
 }
 const STAGE: Record<EnvKind, Stage> = {
-  street: { floor: 0.15, walkZ: -2.4, doorZ: -0.9, vehicleY: 0, distance: 9.5, fog: new THREE.FogExp2(0x070910, 0.022), sky: [0x02030a, 0x1a2238] },
-  station: { floor: 1.1, walkZ: -3.1, doorZ: -1.5, vehicleY: 0, distance: 19, fog: new THREE.FogExp2(0x06070c, 0.02), sky: [0x02030a, 0x121826] },
-  underground: { floor: 1.05, walkZ: -3.1, doorZ: -1.5, vehicleY: 0, distance: 17.5, fog: null, sky: [0x0a0c12, 0x0a0c12] },
-  stop: { floor: 0.3, walkZ: -2.7, doorZ: -1.3, vehicleY: 0, distance: 18, fog: new THREE.FogExp2(0x07090f, 0.02), sky: [0x02030a, 0x1b2135] },
-  harbour: { floor: 0.4, walkZ: -4.8, doorZ: -2.3, vehicleY: -0.9, distance: 21, fog: new THREE.FogExp2(0x060a14, 0.012), sky: [0x02040c, 0x16243e] },
+  street: { floor: 0.15, walkZ: -2.4, doorZ: -0.9, vehicleY: 0, distance: 9.5, fog: new THREE.FogExp2(0x01030a, 0.018), sky: [0x000105, 0x03141f] },
+  station: { floor: 1.1, walkZ: -3.1, doorZ: -1.5, vehicleY: 0, distance: 19, fog: new THREE.FogExp2(0x01030a, 0.016), sky: [0x000105, 0x03121c] },
+  underground: { floor: 1.05, walkZ: -3.1, doorZ: -1.5, vehicleY: 0, distance: 17.5, fog: null, sky: [0x010307, 0x010307] },
+  stop: { floor: 0.3, walkZ: -2.7, doorZ: -1.3, vehicleY: 0, distance: 18, fog: new THREE.FogExp2(0x01030a, 0.016), sky: [0x000105, 0x03141f] },
+  harbour: { floor: 0.4, walkZ: -4.8, doorZ: -2.3, vehicleY: -0.9, distance: 21, fog: new THREE.FogExp2(0x01040c, 0.01), sky: [0x000105, 0x04182a] },
 };
 
 /** A small deterministic random source, so the world is the same every time it plays. */
@@ -247,8 +251,8 @@ function waterMaterial(): THREE.ShaderMaterial {
       time: { value: 0 },
       rain: { value: 0 },
       rings: { value: Array.from({ length: RINGS }, () => new THREE.Vector4(0, 0, -10, 0)) },
-      deep: { value: new THREE.Color(0x0c2443) },
-      sky: { value: new THREE.Color(0x3c5a86) },
+      deep: { value: new THREE.Color(0x010812) },
+      sky: { value: new THREE.Color(0x0a3448) },
       sunDir: { value: new THREE.Vector3(0.3, 0.6, 0.74).normalize() },
       lamp: { value: new THREE.Vector3(5.5, 4.5, -2.8) },
     },
@@ -299,14 +303,14 @@ function waterMaterial(): THREE.ShaderMaterial {
         float fresnel = pow(1.0 - max(dot(n, view), 0.0), 3.0);
         vec3 colour = mix(deep, sky, 0.25 + 0.75 * fresnel);
         vec3 sunRef = reflect(-sunDir, n);
-        colour += vec3(0.9, 0.95, 1.0) * pow(max(dot(sunRef, view), 0.0), 220.0) * 0.35;
+        colour += vec3(0.3, 0.9, 1.0) * pow(max(dot(sunRef, view), 0.0), 220.0) * 0.25;
         // The wharf lamp's glitter on the water.
         vec3 toLamp = normalize(lamp - vPos);
         vec3 lampRef = reflect(-toLamp, n);
-        float glitter = pow(max(dot(lampRef, view), 0.0), 60.0);
-        colour += vec3(1.0, 0.85, 0.55) * glitter * 0.6 / (1.0 + 0.02 * dot(lamp - vPos, lamp - vPos));
+        float glitter = pow(max(dot(lampRef, view), 0.0), 140.0);
+        colour += vec3(0.25, 0.9, 1.0) * glitter * 0.6 / (1.0 + 0.02 * dot(lamp - vPos, lamp - vPos));
         // Rain pricks the surface.
-        float pricks = rain * 0.08 * (0.5 + 0.5 * sin(vPos.x * 37.0 + time * 9.0) * sin(vPos.z * 41.0 - time * 7.0));
+        float pricks = rain * 0.025 * (0.5 + 0.5 * sin(vPos.x * 37.0 + time * 9.0) * sin(vPos.z * 41.0 - time * 7.0));
         colour += vec3(pricks);
         gl_FragColor = vec4(colour, 1.0);
       }`,
@@ -336,7 +340,8 @@ function harbour(rnd: () => number, water: THREE.ShaderMaterial): THREE.Group {
   g.add(lamp(0xffd9a0, 110, 22, 5.5, 4.5, -2.8));
   // The suburb along the shore, to the traveller's right, and the city across the water.
   for (let i = 0; i < 6; i++) g.add(house(rnd, -16 - i * 9.5, 10 + rnd() * 3 + i * 1.5, 0.05 * i));
-  for (let i = 0; i < 4; i++) g.add(house(rnd, -12 - i * 9, -4 - i * 7, Math.PI / 2 - 0.1 * i));
+  // These stand clear of the camera's view, so their lit windows never sit across the ferry.
+  for (let i = 0; i < 4; i++) g.add(house(rnd, -22 - i * 9, -4 - i * 7, Math.PI / 2 - 0.1 * i));
   g.add(block(90, 1.2, 26, 0x1d2a1f, -40, -0.6, 10));
   for (const [tx, tz] of [[-13, 4], [-20, 16], [-28, 7], [-36, 18], [-9, -12], [-15, -20]]) g.add(tree(tx!, tz!, 1.4));
   skyline(g, rnd, -30, 60, 60, 80, 14, 40);
@@ -353,7 +358,7 @@ function rain(count: number, rnd: () => number): { lines: THREE.LineSegments; fa
   const seeds = Array.from({ length: count }, () => ({ x: -14 + rnd() * 28, z: -14 + rnd() * 26, y: rnd() * 16, speed: 9 + rnd() * 4, len: 0.35 + rnd() * 0.35 }));
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  const material = new THREE.LineBasicMaterial({ color: 0xbcd0ec, transparent: true, opacity: 0 });
+  const material = new THREE.LineBasicMaterial({ color: new THREE.Color(0x7fe9ff).multiplyScalar(1.3), transparent: true, opacity: 0 });
   const lines = new THREE.LineSegments(geometry, material);
   lines.frustumCulled = false;
   return {
@@ -401,35 +406,32 @@ export function createJourneyWorld(canvas: HTMLCanvasElement): JourneyWorld | nu
 }
 
 function buildWorld(canvas: HTMLCanvasElement): JourneyWorld {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' });
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  // No canvas antialiasing: the bloom's own render target is multisampled. No shadow maps: the neon look needs none, and they cost.
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: 'high-performance' });
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.25;
+  renderer.toneMappingExposure = 1.1;
   const scene = new THREE.Scene();
+  scene.environment = neonReflections(renderer);
   // Wide, as a phone is tall and narrow: the whole vehicle fits across the screen.
   const camera = new THREE.PerspectiveCamera(68, 1, 0.3, 300);
   const rnd = random(20261212);
 
-  const hemi = new THREE.HemisphereLight(0x46587a, 0x101014, 1.3);
-  const key = new THREE.DirectionalLight(0xbfd0ff, 1.6);
+  const hemi = new THREE.HemisphereLight(0x2a6a88, 0x05070c, 0.5);
+  const key = new THREE.DirectionalLight(0x9fe8ff, 0.7);
   key.position.set(8, 14, -7);
-  key.castShadow = true;
-  key.shadow.mapSize.set(2048, 2048);
-  key.shadow.camera.left = -18;
-  key.shadow.camera.right = 18;
-  key.shadow.camera.top = 18;
-  key.shadow.camera.bottom = -18;
-  key.shadow.camera.near = 1;
-  key.shadow.camera.far = 60;
-  key.shadow.bias = -0.0006;
-  key.shadow.normalBias = 0.02;
   scene.add(hemi, key, key.target);
   const dome = sky();
   scene.add(dome.dome);
 
   const water = waterMaterial();
-  const envs: Record<EnvKind, THREE.Group> = { street: street(rnd), station: station(rnd), underground: underground(), stop: stop(rnd), harbour: harbour(rnd, water) };
+  const envs: Record<EnvKind, THREE.Group> = {
+    street: neonPlace(street(rnd)),
+    station: neonPlace(station(rnd)),
+    underground: neonPlace(underground()),
+    stop: neonPlace(stop(rnd)),
+    harbour: neonPlace(harbour(rnd, water)),
+  };
+  for (const kind of ['street', 'station', 'underground', 'stop'] as const) envs[kind].add(gridFloor(0.004));
   for (const env of Object.values(envs)) {
     env.visible = false;
     scene.add(env);
@@ -440,8 +442,31 @@ function buildWorld(canvas: HTMLCanvasElement): JourneyWorld {
     scene.add(v.group);
   }
   (vehicles.car as CarModel).lights(true);
-  const traveller = person();
+  for (const v of Object.values(vehicles)) neonVehicle(v.group);
+  // The simple figure stands in until the realistic one has loaded (a moment), and stays if it can't be read.
+  let traveller: PersonModel = person();
   scene.add(traveller.group);
+  let disposed = false;
+  let lastPlace: Parameters<typeof place> | null = null;
+  void loadTraveller()
+    .then((real) => {
+      if (disposed) {
+        real.dispose();
+        return;
+      }
+      scene.remove(traveller.group);
+      traveller.group.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (m.isMesh) {
+          m.geometry.dispose();
+          (m.material as THREE.Material).dispose();
+        }
+      });
+      traveller = real;
+      scene.add(real.group);
+      if (lastPlace) place(...lastPlace);
+    })
+    .catch(() => undefined);
   const drops = rain(700, rnd);
   scene.add(drops.lines);
   const rings = water.uniforms.rings!.value as THREE.Vector4[];
@@ -456,12 +481,13 @@ function buildWorld(canvas: HTMLCanvasElement): JourneyWorld {
     dome.set(stage.sky[0], stage.sky[1]);
   };
 
-  const place = (stage: Stage, personX: number, board: number, alpha: number, stride: number, facing: number) => {
+  function place(stage: Stage, personX: number, board: number, alpha: number, stride: number, facing: number) {
+    lastPlace = [stage, personX, board, alpha, stride, facing];
     traveller.group.position.set(personX, stage.floor, stage.walkZ + (stage.doorZ - stage.walkZ) * board);
     traveller.group.rotation.y = facing;
     traveller.walk(stride);
     traveller.fade(alpha);
-  };
+  }
 
   const look = (stage: Stage, u: number, aim: number) => {
     // A slow dolly in and a drift across, as a camera on a track would move; never a jolt.
@@ -470,8 +496,22 @@ function buildWorld(canvas: HTMLCanvasElement): JourneyWorld {
     camera.lookAt(aim, stage.floor + 1.2, 0);
   };
 
+  const { composer, bloom } = bloomComposer(renderer, scene, camera);
+  let size = { width: 1, height: 1 };
+  let useBloom = true;
+  const quality = new AdaptiveQuality((ratio, withBloom) => {
+    renderer.setPixelRatio(Math.min(ratio, window.devicePixelRatio || 1));
+    renderer.setSize(size.width, size.height, false);
+    composer.setPixelRatio(renderer.getPixelRatio());
+    composer.setSize(size.width, size.height);
+    // The bloom at half the screen's resolution: it is a soft glow, and half costs a quarter.
+    bloom.resolution.set(size.width / 2, size.height / 2);
+    useBloom = withBloom;
+  });
+
   let lastKind: EnvKind | null = null;
   const render = (t: number, opacity: number) => {
+    quality.tick(performance.now());
     const f = journeyAt(t);
     if ((f.phase !== 'leg' && f.phase !== 'arrival') || opacity <= 0) {
       canvas.style.opacity = '0';
@@ -524,18 +564,22 @@ function buildWorld(canvas: HTMLCanvasElement): JourneyWorld {
       camera.position.y += 0.6 * seg(f.u, 0.4, 0.6);
     }
     canvas.style.opacity = Math.min(1, opacity * f.wipe).toFixed(3);
-    renderer.render(scene, camera);
+    if (useBloom) composer.render();
+    else renderer.render(scene, camera);
   };
 
   return {
     render,
     resize: (width, height) => {
-      renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
-      renderer.setSize(width, height, false);
+      size = { width, height };
+      quality.start();
       camera.aspect = width / Math.max(1, height);
       camera.updateProjectionMatrix();
     },
     dispose: () => {
+      disposed = true;
+      composer.dispose();
+      scene.environment?.dispose();
       scene.traverse((o) => {
         const m = o as THREE.Mesh;
         if (m.geometry) m.geometry.dispose();
