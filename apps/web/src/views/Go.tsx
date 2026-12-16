@@ -8,6 +8,7 @@ import { tap } from '../native';
 import { searchPlaces } from '../places';
 import { useVoiceInput } from '../voice';
 import { History } from './History';
+import { OpeningNotice } from './OpeningNotice';
 import { PlaceField, type Spot } from './Trips';
 
 /**
@@ -24,7 +25,7 @@ export function Go() {
     startLocation();
   }, []);
 
-  const place = (spot: Spot): Place => ({ name: spot.name, address: '', location: spot.location, kind: spot.stopId ? 'stop' : 'place', ...(spot.stopId ? { stopId: spot.stopId } : {}) });
+  const place = (spot: Spot): Place => ({ name: spot.name, address: '', location: spot.location, kind: spot.stopId ? 'stop' : 'place', ...(spot.stopId ? { stopId: spot.stopId } : {}), ...(spot.googleId ? { googleId: spot.googleId } : {}) });
   const drive = (spot: Spot) => {
     tap();
     requestDirections(place(spot));
@@ -45,7 +46,7 @@ export function Go() {
           setNote(`I couldn't find ${query}. Try a suburb, station, street or place name, or type it.`);
           return;
         }
-        const spot: Spot = { name: found.name, location: found.location, ...(found.stopId ? { stopId: found.stopId } : {}) };
+        const spot: Spot = { name: found.name, location: found.location, ...(found.stopId ? { stopId: found.stopId } : {}), ...(found.googleId ? { googleId: found.googleId } : {}) };
         setTo(spot);
         setNote(null);
         if (travel === 'drive') drive(spot);
@@ -79,6 +80,7 @@ export function Go() {
       {to ? (
         <div className="go-choices" aria-label={`How to get to ${to.name}`}>
           <p className="go-to">How do you want to get to <strong>{to.name}</strong>?</p>
+          <OpeningNotice googleId={to.googleId ?? null} />
           <button type="button" className="go-choice drive" onClick={() => drive(to)}>
             <span className="go-choice-icon"><Icon name="drive" /></span>
             <span className="go-choice-main">

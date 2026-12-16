@@ -409,6 +409,29 @@ export function directionsRoutes(app: FastifyInstance, context: AppContext, deps
     },
   );
 
+  // When a Google place is open: asked only for a destination the traveller picked, by Google's id alone.
+  app.get<{ Querystring: { id: string } }>(
+    '/places/hours',
+    {
+      config: { rateLimit: { max: 60, timeWindow: '1 minute' } },
+      schema: {
+        tags: ['directions'],
+        summary: 'Opening hours of a Google place: open now, next close and open, closed for good',
+        querystring: { type: 'object', required: ['id'], properties: { id: { type: 'string', minLength: 10, maxLength: 300, pattern: '^[A-Za-z0-9_-]+$' } } },
+      },
+    },
+    async (request) => {
+      const google = deps.googlePlaces && paidApiAllowed(context.config, context.config.ENABLE_GOOGLE_PLACES).allowed ? deps.googlePlaces : null;
+      if (!google) throw new ApiError(503, 'NOT_AVAILABLE', 'Opening hours need Google Places, which is off on this server.');
+      try {
+        return envelope(context, await google.hours(request.query.id), ['Opening hours: Powered by Google.']);
+      } catch (error) {
+        if (error instanceof GooglePlacesError) throw new ApiError(error.status === 404 ? 404 : 503, error.code === 'MonthlyCapReached' ? 'CAP_REACHED' : 'UPSTREAM_ERROR', error.message);
+        throw error;
+      }
+    },
+  );
+
   app.get<{ Querystring: { q: string; lng?: number; lat?: number } }>(
     '/places/search',
     {

@@ -112,6 +112,8 @@ export interface Place {
   modes?: string[];
   /** 'google' for a place from Google Places, so the app can show "Powered by Google" as Google's terms require. */
   source?: 'google';
+  /** Google's place id, so the app can ask when the place is open. */
+  googleId?: string;
   /** Google's average rating (1 to 5) and how many people gave one; only when Google was asked for them. */
   rating?: number;
   ratings?: number;

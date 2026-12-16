@@ -2063,6 +2063,32 @@
         }
       }
     },
+    "/api/v1/places/hours": {
+      "get": {
+        "summary": "Opening hours of a Google place: open now, next close and open, closed for good",
+        "tags": [
+          "directions"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 10,
+              "maxLength": 300,
+              "pattern": "^[A-Za-z0-9_-]+$"
+            },
+            "in": "query",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
     "/api/v1/places/search": {
       "get": {
         "summary": "Find a place or address in Australia",

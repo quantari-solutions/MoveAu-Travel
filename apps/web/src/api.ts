@@ -309,6 +309,17 @@ export interface Place {
   ratings?: number;
   /** 'google' for a place from Google Places: the list then says "Powered by Google". */
   source?: 'google';
+  /** Google's place id, so the app can ask when it is open. */
+  googleId?: string;
+}
+
+/** When a Google place is open; null means Google did not say. */
+export interface PlaceHours {
+  openNow: boolean | null;
+  nextCloseAt: number | null;
+  nextOpenAt: number | null;
+  businessStatus: string | null;
+  week: string[];
 }
 
 export interface ProblemReport {
@@ -437,6 +448,7 @@ export async function speakAudio(text: string): Promise<Blob> {
 
 export const api = {
   voiceStatus: () => request<VoiceStatus>('/voice/status'),
+  placeHours: (googleId: string) => request<PlaceHours>(`/places/hours?id=${encodeURIComponent(googleId)}`),
   meta: () => request<{ version: string; dataMode: string; store: string; environment: string }>('/meta'),
   parkingNearby: (lng: number, lat: number, radius = 2500, categories?: string) =>
     request<ParkingItem[]>(`/parking/nearby?lng=${lng}&lat=${lat}&radius=${radius}${categories ? `&categories=${categories}` : ''}`),

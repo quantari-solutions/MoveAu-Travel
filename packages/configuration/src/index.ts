@@ -227,6 +227,13 @@ export const envSchema = z.object({
    */
   GOOGLE_RATINGS_MONTHLY_SEARCHES: nonNegativeInt(900),
   /**
+   * Opening-hours lookups a month (Google Place Details, hours and business
+   * status only), so a trip to a place that is closed or closing soon says so.
+   * Billed as Place Details Enterprise; each place is asked about at most once
+   * every half hour. 0 never asks.
+   */
+  GOOGLE_HOURS_MONTHLY_LOOKUPS: nonNegativeInt(800),
+  /**
    * Driving, walking and cycling directions from Google's Routes API, the
    * routing Google Maps uses. Paid: it also needs ENABLE_PAID_APIS, a budget
    * and GOOGLE_MAPS_API_KEY with the Routes API enabled on the key. On by

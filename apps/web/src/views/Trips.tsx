@@ -12,6 +12,8 @@ import { foodToSend, opalCardToSend, type Settings } from '../settings';
 import { useApi } from '../settings';
 import { readRecentTrips, rememberTrip, type RecentTrip } from '../recentTrips';
 import { Board } from './Board';
+import { OpeningNotice } from './OpeningNotice';
+import { boardOptions } from '../board';
 
 const SORTS = ['fastest', 'cheapest', 'fewest_transfers', 'least_walking'] as const;
 
@@ -167,6 +169,8 @@ export interface Spot {
   location: { lng: number; lat: number };
   /** Transport for NSW's stop id when the traveller picked a station or stop. */
   stopId?: string | null;
+  /** Google's place id, so the trip can say whether the place is open. */
+  googleId?: string | null;
 }
 type When = 'now' | 'depart' | 'arrive';
 const HERE = 'My location';
@@ -187,7 +191,7 @@ interface Suggestion {
   /** Transport for NSW's stop id for a station or stop. */
   stopId?: string | null;
   /** The place itself, for its icon: a train, bus, ferry and so on for a stop. */
-  place?: { kind: string | null; modes?: string[] | null; name?: string };
+  place?: { kind: string | null; modes?: string[] | null; name?: string; googleId?: string };
 }
 
 /**
@@ -287,7 +291,8 @@ export function PlaceField({ label, value, onPick, onHere, here = true }: { labe
     if (item.here || !item.location) onHere();
     else {
       setText(item.name);
-      onPick(item.stopId ? { name: item.name, location: item.location, stopId: item.stopId } : { name: item.name, location: item.location });
+      const googleId = (item.place as { googleId?: string } | undefined)?.googleId;
+      onPick({ name: item.name, location: item.location, ...(item.stopId ? { stopId: item.stopId } : {}), ...(googleId ? { googleId } : {}) });
     }
   };
 
@@ -478,7 +483,7 @@ function PlanTrip({ settings, theme }: { settings: Settings; theme: 'dark' | 'li
       setError(null);
       clearFocus();
     } else if (wanted) {
-      const end = { name: wanted.name, location: wanted.location, ...(wanted.stopId ? { stopId: wanted.stopId } : {}) };
+      const end = { name: wanted.name, location: wanted.location, ...(wanted.stopId ? { stopId: wanted.stopId } : {}), ...(wanted.googleId ? { googleId: wanted.googleId } : {}) };
       const known = getLocation().fix;
       if (!known) {
         setTo(end);
@@ -616,6 +621,13 @@ function PlanTrip({ settings, theme }: { settings: Settings; theme: 'dark' | 'li
           Next leg: {laterLegs[0]!.from.name} → {laterLegs[0]!.to.name}
           <span className="faint"> · {laterLegs.length} more {laterLegs.length === 1 ? 'leg' : 'legs'}</span>
         </button>
+      ) : null}
+      {briefing ? (
+        <OpeningNotice
+          googleId={planned.current?.to.googleId ?? null}
+          name={briefing.to.name}
+          arriveAt={boardOptions(briefing.modes.find((mode) => mode.kind === 'public_transport') ?? null)[0]?.arriveAt ?? null}
+        />
       ) : null}
       {briefing ? (
         <Board

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { OpeningNotice } from './OpeningNotice';
 import { LngLatBounds, Marker, type ExpressionSpecification, type GeoJSONSource, type Map as MapLibreMap, type MapLayerMouseEvent } from 'maplibre-gl';
 import type { FeatureCollection } from 'geojson';
 import { api, ApiRequestError, type FoodPick, type FoodSuggestions, type Place, type Route, type RouteCamera, type RouteIncident, type RoutePreference, type RouteToll, type TollChoice, type TravelMode, type TripBriefing } from '../api';
@@ -1425,6 +1426,7 @@ export function Directions({
           ))}
         </div>
       ) : null}
+      <OpeningNotice googleId={to?.googleId ?? null} name={to?.name} arriveAt={routes?.[selected] ? Date.now() + routes[selected]!.durationSeconds * 1000 : null} />
       {!haveStart ? (
         <div className="notice calm" role="status">
           {locationStatus === 'denied' ? (

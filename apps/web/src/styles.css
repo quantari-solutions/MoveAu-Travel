@@ -4827,3 +4827,11 @@ button.row:active {
 .go-choice-main strong { font-size: 18px; }
 .go-choice-main .faint { font-size: 13px; line-height: 1.35; }
 .go-recent { margin-top: 8px; }
+
+/* Closed, or closing before you'd get there: from Google's opening hours. */
+.opening-notice { display: flex; gap: 10px; align-items: flex-start; margin: 10px 0; padding: 12px 14px; border-radius: 14px; font-size: 14px; line-height: 1.4; }
+.opening-notice svg { flex: none; width: 18px; height: 18px; margin-top: 1px; }
+.opening-notice.bad { background: rgba(255, 69, 58, .14); border: 1px solid rgba(255, 69, 58, .45); color: #ffb4ae; }
+.opening-notice.warn { background: rgba(255, 159, 10, .14); border: 1px solid rgba(255, 159, 10, .45); color: #ffd08a; }
+.opening-notice strong { color: inherit; }
+.opening-notice .faint { font-size: 12px; }

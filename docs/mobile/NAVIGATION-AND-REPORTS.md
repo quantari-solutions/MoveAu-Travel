@@ -78,6 +78,10 @@ The app opens on **Where to?**. Type a place, or tap the microphone and say it (
 
 **Microphone on iPhone.** The level meter that ends a spoken request at a pause is now started inside the tap; Safari kept one started later paused, so it heard only silence and said "I didn't hear anything". When the level can't be read, the request records for 7 seconds (or until the microphone is tapped again) and is always sent.
 
+## Closed or closing soon (16 Dec 2026)
+
+When the destination is a Google place (a restaurant, shop or business found through Google Places), the app asks Google when it is open and warns in red or amber before you go: "Closed now. Opens tomorrow 11:00 am", "Closes at 10:30 pm, before you'd get there (about 10:52 pm)", "Closes soon, at 10:30 pm", or "Google lists this place as permanently/temporarily closed". The arrival time is the selected driving route's, or the next public transport way's. It shows on Where to, in Drive directions and on Plan trip. Nothing shows when Google has no hours for the place: unknown is never "closed". Only Google's place id is sent. The server uses Place Details with the hours fields only (billed as Place Details Enterprise), at most once per place every half hour, capped by `GOOGLE_HOURS_MONTHLY_LOOKUPS` (default 800 a month).
+
 ## Drive tab: driving only. Plan trip tab: everything else
 
 The tab bar reads **Drive**, Nearby, **Public Transport**, Saved, Profile. In the code and in these notes the first two are still the map tab (`#map`) and the Trips tab (`#trips`): only the words on the tabs changed, so saved links and the screens behind them are the same.

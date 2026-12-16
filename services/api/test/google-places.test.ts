@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cleanKey, eateriesFromGoogle, googleErrorReason, GooglePlaces, GooglePlacesError, kindWords, placesFromGoogle } from '../src/google-places';
+import { cleanKey, eateriesFromGoogle, googleErrorReason, GooglePlaces, GooglePlacesError, hoursFromGoogle, kindWords, placesFromGoogle } from '../src/google-places';
 
 const ANSWER = {
   places: [
@@ -77,8 +77,8 @@ describe('Google Places for every kind of place', () => {
       ],
     };
     expect(placesFromGoogle(answer)).toEqual([
-      { name: 'Koala Living', address: 'Camden Valley Way, Casula NSW 2170', location: { lng: 150.9, lat: -33.95 }, kind: 'furniture_store', source: 'google' },
-      { name: 'Koala Living Auburn', address: '300 Parramatta Rd, Auburn NSW 2144', location: { lng: 151.03, lat: -33.85 }, kind: 'furniture_store', source: 'google' },
+      { name: 'Koala Living', address: 'Camden Valley Way, Casula NSW 2170', location: { lng: 150.9, lat: -33.95 }, kind: 'furniture_store', source: 'google', googleId: 'ChIJa' },
+      { name: 'Koala Living Auburn', address: '300 Parramatta Rd, Auburn NSW 2144', location: { lng: 151.03, lat: -33.85 }, kind: 'furniture_store', source: 'google', googleId: 'ChIJb' },
     ]);
   });
 
@@ -107,5 +107,34 @@ describe('when Google refuses', () => {
     expect(cleanKey('  "AIzaABC"  ')).toBe('AIzaABC');
     expect(cleanKey('key=AIzaABC')).toBe('AIzaABC');
     expect(cleanKey('AIzaABC')).toBe('AIzaABC');
+  });
+});
+
+describe('opening hours from Google', () => {
+  it('reads open now, the next close and open, and closed for good; unknown stays unknown', () => {
+    expect(hoursFromGoogle({ businessStatus: 'OPERATIONAL', currentOpeningHours: { openNow: true, nextCloseTime: '2026-12-16T11:30:00Z', weekdayDescriptions: ['Monday: 11:00 AM – 10:30 PM'] } })).toEqual({ openNow: true, nextCloseAt: Date.parse('2026-12-16T11:30:00Z'), nextOpenAt: null, businessStatus: 'OPERATIONAL', week: ['Monday: 11:00 AM – 10:30 PM'] });
+    expect(hoursFromGoogle({})).toEqual({ openNow: null, nextCloseAt: null, nextOpenAt: null, businessStatus: null, week: [] });
+  });
+
+  it('asks Place Details for hours only, by id, once per half hour, within the monthly cap', async () => {
+    const seen: Array<{ url: string; mask: string | null }> = [];
+    let now = Date.parse('2026-12-16T12:00:00Z');
+    const fetchImpl = (async (url: string, init?: RequestInit) => {
+      seen.push({ url, mask: new Headers(init?.headers).get('X-Goog-FieldMask') });
+      return Response.json({ businessStatus: 'OPERATIONAL', currentOpeningHours: { openNow: false, nextOpenTime: '2026-12-17T00:00:00Z' } });
+    }) as typeof fetch;
+    const google = new GooglePlaces({ apiKey: 'k', monthlySearches: 5, monthlyHoursLookups: 2, fetch: fetchImpl, now: () => now });
+    expect((await google.hours('ChIJ2')).openNow).toBe(false);
+    await google.hours('ChIJ2');
+    expect(seen).toHaveLength(1);
+    expect(seen[0]!.url).toBe('https://places.googleapis.com/v1/places/ChIJ2');
+    expect(seen[0]!.mask).toBe('businessStatus,currentOpeningHours,regularOpeningHours');
+    await google.hours('ChIJ1');
+    now += 31 * 60_000;
+    await expect(google.hours('ChIJ2')).rejects.toMatchObject({ code: 'MonthlyCapReached' });
+  });
+
+  it('keeps Google\'s id on places, so the app can ask for hours', () => {
+    expect(placesFromGoogle(ANSWER).find((place) => place.name === 'Chatkazz Bella Vista')?.googleId).toBe('ChIJ2');
   });
 });

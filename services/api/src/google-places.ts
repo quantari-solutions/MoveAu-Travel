@@ -56,6 +56,41 @@ export class GooglePlacesError extends Error {
   }
 }
 
+/** When a place is open, from Google: open now, the next close and open times, and whether it has closed for good. */
+export interface PlaceHours {
+  /** null when Google does not say (no hours listed). */
+  openNow: boolean | null;
+  /** Epoch ms of the next closing and opening, when Google gives them. */
+  nextCloseAt: number | null;
+  nextOpenAt: number | null;
+  /** 'OPERATIONAL', 'CLOSED_TEMPORARILY' or 'CLOSED_PERMANENTLY', when Google says. */
+  businessStatus: string | null;
+  /** "Monday: 11:00 am – 10:30 pm" and so on, as Google writes them. */
+  week: string[];
+}
+
+interface GoogleHoursAnswer {
+  businessStatus?: string;
+  currentOpeningHours?: { openNow?: boolean; nextCloseTime?: string; nextOpenTime?: string; weekdayDescriptions?: string[] };
+  regularOpeningHours?: { weekdayDescriptions?: string[] };
+}
+
+/** Google's answer as the app's hours; unknown stays unknown (null), never guessed. */
+export function hoursFromGoogle(answer: GoogleHoursAnswer): PlaceHours {
+  const current = answer.currentOpeningHours;
+  const time = (iso: string | undefined) => {
+    const at = iso ? Date.parse(iso) : NaN;
+    return Number.isFinite(at) ? at : null;
+  };
+  return {
+    openNow: typeof current?.openNow === 'boolean' ? current.openNow : null,
+    nextCloseAt: time(current?.nextCloseTime),
+    nextOpenAt: time(current?.nextOpenTime),
+    businessStatus: typeof answer.businessStatus === 'string' ? answer.businessStatus : null,
+    week: (current?.weekdayDescriptions ?? answer.regularOpeningHours?.weekdayDescriptions ?? []).filter((line) => typeof line === 'string').slice(0, 7),
+  };
+}
+
 export interface GooglePlacesOptions {
   apiKey: string;
   /** Searches per calendar month (UTC); 0 stops it. */
@@ -65,6 +100,8 @@ export interface GooglePlacesOptions {
    * answer); 0 never asks. Once used up, searches carry on without ratings.
    */
   monthlyRatingSearches?: number;
+  /** Opening-hours lookups (Place Details) per calendar month; 0 never asks. */
+  monthlyHoursLookups?: number;
   fetch: typeof fetch;
   now?: () => number;
   log?: (event: Record<string, unknown>) => void;
@@ -97,7 +134,7 @@ export function placesFromGoogle(response: GooglePlacesResponse): Place[] {
     // "Koala Living, Camden Valley Way, Casula NSW 2170": the name is not repeated in the address.
     const address = full.replace(/,?\s*Australia$/i, '').replace(new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')},\\s*`, 'i'), '').trim();
     const rated = ratingOf(place);
-    places.push({ name, address, location: { lng: place.location.longitude, lat: place.location.latitude }, kind: place.primaryType ?? (place.types?.[0] ?? null), source: 'google', ...(rated ?? {}) });
+    places.push({ name, address, location: { lng: place.location.longitude, lat: place.location.latitude }, kind: place.primaryType ?? (place.types?.[0] ?? null), source: 'google', ...(place.id ? { googleId: place.id } : {}), ...(rated ?? {}) });
   }
   return places;
 }
@@ -135,6 +172,9 @@ export class GooglePlaces {
   private month = '';
   private searchesThisMonth = 0;
   private ratingSearchesThisMonth = 0;
+  private hoursThisMonth = 0;
+  /** Hours already asked for, by Google id, for half an hour: the same place opened again is free. */
+  private readonly hoursCache = new Map<string, { at: number; hours: PlaceHours }>();
 
   private readonly options: GooglePlacesOptions;
 
@@ -155,7 +195,44 @@ export class GooglePlaces {
       this.month = month;
       this.searchesThisMonth = 0;
       this.ratingSearchesThisMonth = 0;
+      this.hoursThisMonth = 0;
     }
+  }
+
+  /**
+   * When a place is open, from Google's Place Details (opening hours and
+   * business status only). Billed as Place Details Enterprise, so it is capped
+   * each month and cached for half an hour per place. Only Google's id goes.
+   */
+  async hours(googleId: string): Promise<PlaceHours> {
+    const now = (this.options.now ?? Date.now)();
+    const cached = this.hoursCache.get(googleId);
+    if (cached && now - cached.at < 30 * 60_000) return cached.hours;
+    this.rollMonth();
+    if (this.hoursThisMonth >= (this.options.monthlyHoursLookups ?? 0)) {
+      throw new GooglePlacesError(503, 'MonthlyCapReached', 'This month’s allowance for opening hours is used up.');
+    }
+    let response: Response;
+    try {
+      response = await this.options.fetch(`https://places.googleapis.com/v1/places/${encodeURIComponent(googleId)}`, {
+        headers: { 'X-Goog-Api-Key': this.options.apiKey, 'X-Goog-FieldMask': 'businessStatus,currentOpeningHours,regularOpeningHours' },
+        signal: AbortSignal.timeout(8_000),
+      });
+    } catch {
+      this.options.log?.({ event: 'google-hours', ok: false, code: 'Unreachable', ms: (this.options.now ?? Date.now)() - now });
+      throw new GooglePlacesError(502, 'Unreachable', 'Google Places did not answer.');
+    }
+    this.hoursThisMonth += 1;
+    if (!response.ok) {
+      const why = googleErrorReason(await response.text().catch(() => ''), '');
+      this.options.log?.({ event: 'google-hours', ok: false, code: 'HttpError', status: response.status, ...why, ms: (this.options.now ?? Date.now)() - now });
+      throw new GooglePlacesError(response.status === 404 ? 404 : 502, 'HttpError', `Google Places could not answer (HTTP ${response.status}).`);
+    }
+    const hours = hoursFromGoogle((await response.json()) as GoogleHoursAnswer);
+    this.options.log?.({ event: 'google-hours', ok: true, known: hours.openNow !== null, ms: (this.options.now ?? Date.now)() - now });
+    if (this.hoursCache.size > 300) this.hoursCache.clear();
+    this.hoursCache.set(googleId, { at: now, hours });
+    return hours;
   }
 
   /** Places to eat matching the words typed, anywhere in Australia, nearest the rounded position first when one is given. */
