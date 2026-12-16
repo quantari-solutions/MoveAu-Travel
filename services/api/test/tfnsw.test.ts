@@ -5,7 +5,7 @@ import { MemoryStore } from '@moveau/database';
 import { normaliseCarpark, parseCarparkHistory } from '@moveau/provider-adapters';
 import { bestLiveJourney, liveDisruptions, liveLegs, type LiveTransitJourney, type ParkingRecordLike } from '@moveau/trips';
 import { buildServer } from '../src/index';
-import { parkAndRideCandidates, plannerGap, rideToStationCandidates, stopToStop } from '../src/live-trips';
+import { LATE_FIRST_MS, parkAndRideCandidates, plannerGap, rideToStationCandidates, stopToStop, wantsLongerWalk } from '../src/live-trips';
 import { checkProviders, summariseVehicles } from '../src/provider-check';
 import { mergePlaces } from '../src/routes/directions';
 import { sydneyDate, thinReadings } from '../src/routes/parking';
@@ -109,6 +109,11 @@ describe('Transport for NSW readers', () => {
     expect(sydneyDateTime(NOW)).toEqual({ date: '20261208', time: '0900' });
     const params = tripParams(CASTLE_HILL.location, CHATSWOOD.location, NOW, 'arrive');
     expect(params).toMatchObject({ depArrMacro: 'arr', itdDate: '20261208', itdTime: '0900', type_origin: 'coord', name_origin: '151.004000:-33.729700:EPSG:4326', name_destination: '151.180600:-33.796900:EPSG:4326', outputFormat: 'rapidJSON' });
+  });
+
+  it('lets the walk reach a station, not only the nearest bus stop, and further when asked', () => {
+    expect(tripParams(CASTLE_HILL.location, CHATSWOOD.location, NOW, 'depart')).toMatchObject({ itOptionsActive: '1', useProxFootSearch: 'true', trITMOTvalue100: '20' });
+    expect(tripParams(CASTLE_HILL.location, CHATSWOOD.location, NOW, 'depart', 40).trITMOTvalue100).toBe('40');
   });
 
   it('asks by stop id when the traveller picked a station or stop, so the journey starts and ends at that stop', () => {
@@ -608,3 +613,18 @@ describe('Opal fares when the planner gives none', () => {
   });
 });
 
+
+
+describe('a longer walk when the nearest stops have finished', () => {
+  const here = { lng: 150.87, lat: -33.69 };
+  const there = { lng: 151.1, lat: -33.87 };
+  it('asks again when nothing leaves for a long while, or nothing was found, from a coordinate', () => {
+    expect(wantsLongerWalk([], NOW, 'depart', here, there)).toBe(true);
+    expect(wantsLongerWalk([{ departAt: NOW + LATE_FIRST_MS + 60_000 }], NOW, 'depart', here, there)).toBe(true);
+    expect(wantsLongerWalk([{ departAt: NOW + 10 * 60_000 }], NOW, 'depart', here, there)).toBe(false);
+  });
+  it('does not for arrive-by trips or station to station', () => {
+    expect(wantsLongerWalk([], NOW, 'arrive', here, there)).toBe(false);
+    expect(wantsLongerWalk([], NOW, 'depart', { ...here, stopId: '1' }, { ...there, stopId: '2' })).toBe(false);
+  });
+});

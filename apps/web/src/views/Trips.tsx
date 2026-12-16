@@ -478,7 +478,7 @@ function PlanTrip({ settings, theme }: { settings: Settings; theme: 'dark' | 'li
       setError(null);
       clearFocus();
     } else if (wanted) {
-      const end = { name: wanted.name, location: wanted.location };
+      const end = { name: wanted.name, location: wanted.location, ...(wanted.stopId ? { stopId: wanted.stopId } : {}) };
       const known = getLocation().fix;
       if (!known) {
         setTo(end);

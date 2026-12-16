@@ -4801,3 +4801,29 @@ button.row:active {
 .js-here { color: var(--success); font-weight: 600; }
 .js-stop-time { flex: none; font-variant-numeric: tabular-nums; color: var(--text-muted); }
 .js-stop-time.live { color: var(--success); }
+
+/* Where to: the front screen. One field, a microphone, then Drive or Public transport. */
+.go-head { margin: 6px 0 10px; }
+.go-from { display: flex; align-items: center; gap: 6px; margin: 4px 0 0; font-size: 14px; }
+.go-from svg { width: 15px; height: 15px; color: var(--accent-text); }
+.go-search { display: flex; align-items: flex-end; gap: 10px; }
+.go-field { flex: 1; min-width: 0; }
+.go-mic { flex: none; width: 52px; height: 52px; border-radius: 50%; border: 1px solid var(--line, rgba(255,255,255,.12)); background: var(--surface-2, #1c1c1e); color: var(--accent-text); display: grid; place-items: center; cursor: pointer; }
+.go-mic svg { width: 22px; height: 22px; }
+.go-mic.on { background: var(--accent, #f5c242); color: #111; box-shadow: 0 0 0 6px rgba(245, 194, 66, .22); animation: go-pulse 1.2s ease-in-out infinite; }
+@keyframes go-pulse { 50% { box-shadow: 0 0 0 12px rgba(245, 194, 66, .08); } }
+@media (prefers-reduced-motion: reduce) { .go-mic.on { animation: none; } }
+.go-heard { margin: 10px 2px 0; font-size: 15px; color: var(--accent-text); }
+.go-hint { margin: 14px 2px 18px; }
+.go-choices { display: grid; gap: 10px; margin: 16px 0 22px; }
+.go-to { margin: 0 2px 2px; font-size: 15px; }
+.go-choice { display: flex; align-items: center; gap: 14px; width: 100%; text-align: left; padding: 16px; border-radius: 18px; border: 1px solid var(--line, rgba(255,255,255,.12)); background: var(--surface, #141416); color: inherit; cursor: pointer; font: inherit; }
+.go-choice > svg { width: 18px; height: 18px; flex: none; color: var(--accent-text); }
+.go-choice-icon { flex: none; width: 46px; height: 46px; border-radius: 14px; display: grid; place-items: center; }
+.go-choice-icon svg { width: 24px; height: 24px; }
+.go-choice.drive .go-choice-icon { background: rgba(142, 142, 147, .22); color: #d1d1d6; }
+.go-choice.transit .go-choice-icon { background: rgba(247, 144, 30, .2); color: #f7901e; }
+.go-choice-main { flex: 1; min-width: 0; display: grid; gap: 3px; }
+.go-choice-main strong { font-size: 18px; }
+.go-choice-main .faint { font-size: 13px; line-height: 1.35; }
+.go-recent { margin-top: 8px; }

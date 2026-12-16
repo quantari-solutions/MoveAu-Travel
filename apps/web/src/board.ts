@@ -28,8 +28,24 @@ export function countdown(departAt: number, now: number): string {
   const minutes = Math.round((departAt - now) / 60_000);
   if (minutes <= -1) return 'Gone';
   if (minutes <= 0) return 'Now';
-  if (minutes > 90) return clock(departAt);
+  if (minutes > 90) return dayClock(departAt, now);
   return `${minutes} ${minutes === 1 ? 'min' : 'mins'}`;
+}
+
+const sydneyDay = (at: number) => new Intl.DateTimeFormat('en-AU', { timeZone: 'Australia/Sydney', year: 'numeric', month: '2-digit', day: '2-digit' }).format(at);
+
+/** "7:55 am" today, "Tomorrow 7:55 am", or "Thu 7:55 am", in Sydney time. */
+export function dayClock(at: number, now: number): string {
+  if (sydneyDay(at) === sydneyDay(now)) return clock(at);
+  if (sydneyDay(at) === sydneyDay(now + 24 * 60 * 60_000)) return `Tomorrow ${clock(at)}`;
+  return `${new Intl.DateTimeFormat('en-AU', { timeZone: 'Australia/Sydney', weekday: 'short' }).format(at)} ${clock(at)}`;
+}
+
+/** When the next way leaves much later (the services near you have finished for now), a plain sentence saying so. */
+export function lateNotice(next: { departAt: number } | null, now: number, driveMinutes: number | null): string | null {
+  if (!next || next.departAt - now <= 90 * 60_000) return null;
+  const drive = driveMinutes ? ` Driving takes about ${driveMinutes} min.` : '';
+  return `Nothing leaves near you until ${dayClock(next.departAt, now).replace(/^Tomorrow/, 'tomorrow at')}.${drive}`;
 }
 
 /** "Schofields Platform 1": the stop with its platform when one is named, "Station" dropped to keep it short. */

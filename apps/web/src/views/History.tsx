@@ -41,7 +41,7 @@ export function groupByDay(history: RecentTrip[], now = Date.now()): Array<{ day
   return groups;
 }
 
-export function History() {
+export function History({ embedded = false }: { embedded?: boolean } = {}) {
   const [history, setHistory] = useState<RecentTrip[]>(() => readHistory());
   const [confirm, setConfirm] = useState(false);
   const open = (item: RecentTrip) => {
@@ -55,9 +55,9 @@ export function History() {
   };
   const groups = groupByDay(history);
   return (
-    <div className="page">
-      <ScreenTitle title="History" sub="Every trip and destination you asked for, kept on this phone. Tap one to go again." />
-      {!history.length ? (
+    <div className={embedded ? 'go-recent' : 'page'}>
+      {embedded ? (history.length ? <h3 className="group-title">Recent: tap to go again</h3> : null) : <ScreenTitle title="History" sub="Every trip and destination you asked for, kept on this phone. Tap one to go again." />}
+      {!history.length && !embedded ? (
         <Card title="Nothing yet">
           <p className="faint">Plan a trip on the Plan trip tab, or ask for directions on the map, and it will be here for next time.</p>
         </Card>

@@ -18,14 +18,14 @@ import { useSpeech } from './voice';
 import { beforeRefresh, onRefresh, refreshAll, useJustRefreshed, useRefresh } from './refresh';
 import { checkForUpdate, installUpdate, useUpdateChecks, useUpdates } from './updates';
 import { LiveMap } from './views/LiveMap';
-import { History } from './views/History';
+import { Go } from './views/Go';
 import { Profile } from './views/Profile';
 import { Saved } from './views/Saved';
 import { Trips } from './views/Trips';
 
 const TABS = [
+  { id: 'go', label: 'Where to', icon: 'search' },
   { id: 'map', label: 'Drive', icon: 'map' },
-  { id: 'history', label: 'History', icon: 'history' },
   { id: 'trips', label: 'Plan trip', icon: 'trips' },
   { id: 'saved', label: 'Saved', icon: 'saved' },
   { id: 'profile', label: 'Profile', icon: 'profile' },
@@ -35,8 +35,8 @@ type Tab = (typeof TABS)[number]['id'];
 // Plain names (#map) so links survive hosts that only pass a simple hash; older #/map and #home links still work.
 const fromHash = (): Tab => {
   const id = location.hash.replace(/^#\/?/, '');
-  if (id === 'home' || id === 'nearby') return 'history';
-  return (TABS.find((tab) => tab.id === id)?.id ?? 'map') as Tab;
+  if (id === 'home' || id === 'nearby' || id === 'history') return 'go';
+  return (TABS.find((tab) => tab.id === id)?.id ?? 'go') as Tab;
 };
 
 startDiagnostics();
@@ -173,8 +173,8 @@ export function App() {
   useEffect(
     () =>
       startNative(() => {
-        if (fromHash() === 'map') return false;
-        location.hash = 'map';
+        if (fromHash() === 'go') return false;
+        location.hash = 'go';
         return true;
       }),
     [],
@@ -197,11 +197,11 @@ export function App() {
     <div className={`app on-${tab}`}>
       {intro ? <Intro onDone={endIntro} /> : null}
       <header className="topbar">
-        <a className="topbar-logo" href="#map" aria-label="MoveAU map">
+        <a className="topbar-logo" href="#go" aria-label="MoveAU: where to?">
           <img src={`${import.meta.env.BASE_URL}moveau-mark.png`} alt="" width={28} height={28} />
         </a>
         {/* The map has its own search ("Where to?"), so Ask MoveAU sits on the other screens only. */}
-        {tab === 'map' ? (
+        {tab === 'map' || tab === 'go' ? (
           <span className="topbar-brand">
             <span className="brand-name gradient-text">MoveAU</span>
           </span>
@@ -270,7 +270,7 @@ export function App() {
 
       <main className="main" id="main" ref={main}>
         {tab === 'map' ? <LiveMap settings={settings} onSettings={update} theme={settings.mapStyle === 'dark' ? theme : 'light'} savedToggle={toggleSaved} isSaved={isSaved} onBoard={onBoard} /> : null}
-        {tab === 'history' ? <History /> : null}
+        {tab === 'go' ? <Go /> : null}
         {tab === 'trips' ? <Trips settings={settings} live={mode !== 'demo'} theme={settings.mapStyle === 'dark' ? theme : 'light'} /> : null}
         {tab === 'saved' ? <Saved saved={saved} toggle={toggleSaved} isSaved={isSaved} go={go} /> : null}
         {tab === 'profile' ? <Profile settings={settings} update={update} /> : null}

@@ -1130,7 +1130,7 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
               onClose={() => setSelected(null)}
               onNearby={() => {
                 setSelected(null);
-                location.hash = 'history';
+                location.hash = 'go';
               }}
             />
           )}

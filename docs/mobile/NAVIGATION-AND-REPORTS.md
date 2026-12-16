@@ -70,6 +70,14 @@ Nearby follows the saved profile and says so: the greeting uses your name, the f
 
 The Saved tab has **Favourite restaurants** above the car parks and fuel stations. **Find a restaurant anywhere in Australia** searches by name with the phone's rough position ranking nearby ones first; a star saves one. The search runs over **Google Places** (practically every restaurant, cafe and takeaway in Australia) when the server has `ENABLE_GOOGLE_PLACES`, `GOOGLE_MAPS_API_KEY` and the paid-API guard set (see the Render notes), and over **OpenStreetMap** (Photon, eateries only) otherwise or whenever Google is off, over its monthly cap or down. OpenStreetMap only knows the restaurants volunteers have mapped, so a chain's newer branches can be missing there; Google is the complete list. A saved restaurant shows its address, and tapping it opens Directions to it on the Drive map. Favourites stay on the phone; only the typed name goes to the server. OpenStreetMap has no offers, discounts, prices or ratings, and MoveAU shows none rather than invent them.
 
+## Where to: the front screen (16 Dec 2026)
+
+The app opens on **Where to?**. Type a place, or tap the microphone and say it ("take me to Burwood station", "Honest Restaurant Bella Vista by train"). Then pick **Drive** (directions on the Drive tab, Powered by Google, with Google's live traffic when the Routes API is on for the key) or **Public transport** (Plan trip, from Transport for NSW's Trip Planner, the same open data TripView uses). Both start from the phone's position. Saying "by car" or "by train" goes straight there. Recent trips (the old History tab) are listed underneath, one tap to go again.
+
+**Tonight, not tomorrow.** The Trip Planner is now allowed a walk of up to 20 minutes at each end (TfNSW's default is about 10), so from a house it reaches the station, not only the nearest bus stop. If the first way still leaves more than 90 minutes after the time asked for, MoveAU asks again with up to 40 minutes' walk and keeps whichever leaves sooner. A way that leaves on another day says so ("Tomorrow 7:55 am"), and the board says plainly "Nothing leaves near you until tomorrow at 7:55 am. Driving takes about 47 min."
+
+**Microphone on iPhone.** The level meter that ends a spoken request at a pause is now started inside the tap; Safari kept one started later paused, so it heard only silence and said "I didn't hear anything". When the level can't be read, the request records for 7 seconds (or until the microphone is tapped again) and is always sent.
+
 ## Drive tab: driving only. Plan trip tab: everything else
 
 The tab bar reads **Drive**, Nearby, **Public Transport**, Saved, Profile. In the code and in these notes the first two are still the map tab (`#map`) and the Trips tab (`#trips`): only the words on the tabs changed, so saved links and the screens behind them are the same.

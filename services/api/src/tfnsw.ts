@@ -238,7 +238,15 @@ const coordParam = (point: LngLat) => `${point.lng.toFixed(6)}:${point.lat.toFix
 export type TripEnd = LngLat & { stopId?: string | null };
 
 /** By stop id when the traveller named a station or stop, so the planner starts or ends at that stop itself; otherwise by coordinate. */
-export function tripParams(from: TripEnd, to: TripEnd, at: number, timeKind: 'depart' | 'arrive'): Record<string, string> {
+/**
+ * How far the planner may walk at either end, in minutes. TfNSW's default is short (about 10 minutes),
+ * which from a house can reach only the nearest bus stop: at night, with that stop's buses finished,
+ * it offered tomorrow morning's school bus instead of a 15-minute walk to the station.
+ */
+export const WALK_MINUTES = 20;
+export const LONGER_WALK_MINUTES = 40;
+
+export function tripParams(from: TripEnd, to: TripEnd, at: number, timeKind: 'depart' | 'arrive', walkMinutes: number = WALK_MINUTES): Record<string, string> {
   const { date, time: clock } = sydneyDateTime(at);
   return {
     outputFormat: 'rapidJSON',
@@ -251,6 +259,9 @@ export function tripParams(from: TripEnd, to: TripEnd, at: number, timeKind: 'de
     type_destination: to.stopId ? 'stop' : 'coord',
     name_destination: to.stopId ? to.stopId : coordParam(to),
     calcNumberOfTrips: '6',
+    itOptionsActive: '1',
+    useProxFootSearch: 'true',
+    trITMOTvalue100: String(walkMinutes),
     TfNSWTR: 'true',
     version: TP_VERSION,
   };

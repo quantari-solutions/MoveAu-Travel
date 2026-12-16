@@ -139,3 +139,17 @@ describe('step by step', () => {
     expect(journeyLine({ legs: [walkIn, bus, metro, walkOut] })).toBe('12 min walk → Bus 601 → Metro M1 → 4 min walk');
   });
 });
+
+import { dayClock, lateNotice } from './board';
+
+describe('departures on another day', () => {
+  const night = Date.parse('2026-12-16T21:00:00+11:00');
+  const morning = Date.parse('2026-12-17T07:55:00+11:00');
+  it('says tomorrow, and says plainly that nothing leaves until then', () => {
+    expect(dayClock(morning, night)).toMatch(/^Tomorrow 7:55/);
+    expect(dayClock(night + 10 * 60_000, night)).toMatch(/^9:10/);
+    expect(countdown(morning, night)).toMatch(/^Tomorrow/);
+    expect(lateNotice({ departAt: morning }, night, 47)).toMatch(/^Nothing leaves near you until tomorrow at 7:55.*Driving takes about 47 min\.$/);
+    expect(lateNotice({ departAt: night + 20 * 60_000 }, night, 47)).toBeNull();
+  });
+});

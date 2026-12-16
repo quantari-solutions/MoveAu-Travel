@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { OPAL_CARD_LABELS } from '@moveau/shared-types';
 import type { TransitOption, TripBriefing, TripMode } from '../api';
 import type { JourneyLeg } from '@moveau/shared-types';
-import { boardAlerts, boardEnds, boardOptions, boardStatus, changesOf, countdown, isRide, journeyLine, journeySegments, journeySteps, leaveBy, legStatus, otherWays, ridePosition, smartLabels, stopPatterns, stopText, versusNext, walkMinutes, type Step } from '../board';
+import { boardAlerts, boardEnds, boardOptions, boardStatus, changesOf, countdown, dayClock, isRide, journeyLine, lateNotice, journeySegments, journeySteps, leaveBy, legStatus, otherWays, ridePosition, smartLabels, stopPatterns, stopText, versusNext, walkMinutes, type Step } from '../board';
 import { requestDirections } from '../mapFocus';
 import { Icon } from '../components';
 import { clock, duration } from '../format';
@@ -157,7 +157,7 @@ function NextCard({ option, from, to, now, labels, patterns, open, toggle, onRid
           <p className="section-label">{gone ? 'Just left' : 'Next'}</p>
           <p className="jl-countdown">{gone ? clock(option.departAt) : countdown(option.departAt, now)}</p>
           <p className="jl-leave">
-            {go.walk > 0 && first ? `Leave by ${clock(go.at)}: ${go.walk} min walk to ${stopText(first.from ?? ends.from.name, first.fromPlatform)}` : first ? `${RIDE_LABELS[first.mode]} ${first.line ?? ''} leaves ${clock(go.at)} from ${stopText(ends.from.name, ends.from.platform)}` : `Leave at ${clock(go.at)}`}
+            {go.walk > 0 && first ? `Leave by ${dayClock(go.at, now)}: ${go.walk} min walk to ${stopText(first.from ?? ends.from.name, first.fromPlatform)}` : first ? `${RIDE_LABELS[first.mode]} ${first.line ?? ''} leaves ${clock(go.at)} from ${stopText(ends.from.name, ends.from.platform)}` : `Leave at ${clock(go.at)}`}
           </p>
         </div>
         <Lines option={option} />
@@ -196,7 +196,7 @@ function LaterRow({ option, next, now, labels, patterns, open, toggle, onRide }:
     <li className={`jl-row${open ? ' open' : ''}`}>
       <button type="button" className="jl-row-head" aria-expanded={open} onClick={() => { tap(); toggle(); }}>
         <span className="jl-row-when">
-          <strong>{clock(option.departAt)}</strong>
+          <strong>{dayClock(option.departAt, now)}</strong>
           <span className="faint">{countdown(option.departAt, now)}</span>
         </span>
         <span className="jl-row-main">
@@ -257,6 +257,7 @@ export function Board({ briefing, settings, loading, onRide, onRideMode }: { bri
           <span className="jl-drive-go">Directions <Icon name="chevron" /></span>
         </button>
       ) : null}
+      {lateNotice(next, now, drive?.journey?.totalMinutes ?? null) ? <p className="notice calm" role="status">{lateNotice(next, now, drive?.journey?.totalMinutes ?? null)}</p> : null}
       {options.length ? <h3 className="group-title">By public transport: {options.length} {options.length === 1 ? 'way' : 'ways'}</h3> : null}
       {alerts.length ? (
         <div className="jl-alerts">

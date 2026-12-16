@@ -163,6 +163,8 @@ const QUIET_LEVEL = 0.02;
 const CLOUD_PAUSE_MS = 1600;
 /** The longest a cloud recording may run; the server refuses longer ones. */
 const CLOUD_LIMIT_MS = 28_000;
+/** Without a level meter, how long a request is recorded for (a tap on the microphone ends it sooner). */
+const UNMETERED_MS = 7_000;
 
 /** The recording format this browser can make that the hearing service reads, or null. */
 export function recordingType(): string | null {
@@ -195,11 +197,22 @@ function useCloudVoiceInput(onHeard: OnHeard, onFailed: () => void): VoiceInput 
 
   const stop = useCallback(() => session.current?.stop(), []);
   const start = useCallback(() => {
+    // The level meter's audio context is made here, inside the tap: Safari on iPhone keeps one made
+    // later (after the microphone prompt) paused, so it reads silence and the request never ends well.
+    const AudioCtx = (window as unknown as { AudioContext?: typeof AudioContext; webkitAudioContext?: typeof AudioContext }).AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    let audio: AudioContext | null = null;
+    try {
+      audio = AudioCtx ? new AudioCtx() : null;
+      void audio?.resume().catch(() => undefined);
+    } catch {
+      audio = null;
+    }
     void (async () => {
       setError(null);
       setInterim('');
       const type = recordingType();
       if (!type) {
+        void audio?.close().catch(() => undefined);
         failedRef.current();
         return;
       }
@@ -207,6 +220,7 @@ function useCloudVoiceInput(onHeard: OnHeard, onFailed: () => void): VoiceInput 
       try {
         stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
       } catch {
+        void audio?.close().catch(() => undefined);
         setError(ERROR_TEXT['not-allowed'] ?? null);
         return;
       }
@@ -218,14 +232,20 @@ function useCloudVoiceInput(onHeard: OnHeard, onFailed: () => void): VoiceInput 
       let lastSound = started;
       let ended = false;
       // The microphone level, read a few times a second: speech, then a pause, ends the recording.
-      const AudioCtx = (window as unknown as { AudioContext?: typeof AudioContext; webkitAudioContext?: typeof AudioContext }).AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-      const audio = AudioCtx ? new AudioCtx() : null;
       let analyser: AnalyserNode | null = null;
       if (audio) {
-        analyser = audio.createAnalyser();
-        analyser.fftSize = 512;
-        audio.createMediaStreamSource(stream).connect(analyser);
+        try {
+          await audio.resume();
+          analyser = audio.createAnalyser();
+          analyser.fftSize = 512;
+          audio.createMediaStreamSource(stream).connect(analyser);
+        } catch {
+          analyser = null;
+        }
       }
+      // When the level cannot be read (no meter, or the browser keeps it paused), the recording runs
+      // for a fixed stretch instead, or until the microphone is tapped again, and is always sent.
+      const metered = !!analyser && audio?.state === 'running';
       const samples = analyser ? new Uint8Array(analyser.fftSize) : null;
       const level = () => {
         if (!analyser || !samples) return 1;
@@ -270,8 +290,13 @@ function useCloudVoiceInput(onHeard: OnHeard, onFailed: () => void): VoiceInput 
         if (recorder.state !== 'inactive') recorder.stop();
         else void recorder.onstop?.(new Event('stop'));
       };
+      if (!metered) spoke = true;
       const meter = setInterval(() => {
         const now = Date.now();
+        if (!metered) {
+          if (now - started > UNMETERED_MS) finish();
+          return;
+        }
         if (level() > QUIET_LEVEL) {
           spoke = true;
           lastSound = now;

@@ -4,7 +4,7 @@ import { bestLiveJourney, type LiveParkAndRide, type LiveRideToStation, type Liv
 import { routeFromTrip, USER_AGENT, valhallaRequest, type TravelMode, type ValhallaResponse } from './routing';
 import type { GoogleRoutes } from './google-routes';
 import type { RailDistances } from './opal-fares';
-import { journeysFromTrip, shapeOf, TfnswError, tripParams, type TfnswClient, type TripEnd } from './tfnsw';
+import { journeysFromTrip, LONGER_WALK_MINUTES, shapeOf, TfnswError, tripParams, type TfnswClient, type TripEnd } from './tfnsw';
 
 /**
  * Gathers the live parts of a trip briefing: public transport and Park&Ride
@@ -100,10 +100,29 @@ export function stopToStop(journeys: LiveTransitJourney[], fromName: string, toN
   return chosen.slice(0, keep);
 }
 
+/** A first departure this long after the time asked for means the nearby stops have finished for now. */
+export const LATE_FIRST_MS = 90 * 60_000;
+
+/** Whether a longer walk is worth asking for: nothing found, or nothing until much later (a stop's last bus has gone). */
+export function wantsLongerWalk(journeys: Array<{ departAt: number }>, at: number, timeKind: 'depart' | 'arrive', from: TripEnd, to: TripEnd): boolean {
+  if (timeKind !== 'depart' || (from.stopId && to.stopId)) return false;
+  const first = Math.min(...journeys.map((journey) => journey.departAt));
+  return !journeys.length || first - at > LATE_FIRST_MS;
+}
+
 async function planTransit(deps: LiveTripDeps, from: TripEnd, to: TripEnd, at: number, timeKind: 'depart' | 'arrive', purpose: string): Promise<LiveTransitJourney[]> {
+  const journeys = await askPlanner(deps, from, to, at, timeKind, purpose);
+  if (!wantsLongerWalk(journeys, at, timeKind, from, to)) return journeys;
+  // The nearest stops have nothing soon: ask again letting the walk reach a station further away.
+  const further = await askPlanner(deps, from, to, at, timeKind, `${purpose}-longer-walk`, LONGER_WALK_MINUTES).catch(() => []);
+  const firstOf = (list: LiveTransitJourney[]) => Math.min(...list.map((journey) => journey.departAt));
+  return further.length && (!journeys.length || firstOf(further) < firstOf(journeys)) ? further : journeys;
+}
+
+async function askPlanner(deps: LiveTripDeps, from: TripEnd, to: TripEnd, at: number, timeKind: 'depart' | 'arrive', purpose: string, walkMinutes?: number): Promise<LiveTransitJourney[]> {
   const started = Date.now();
   try {
-    const body = await deps.tfnsw!.get('/v1/tp/trip', tripParams(from, to, at, timeKind));
+    const body = await deps.tfnsw!.get('/v1/tp/trip', tripParams(from, to, at, timeKind, walkMinutes));
     const { journeys, skipped } = journeysFromTrip(body, { rail: deps.rail?.() ?? null });
     // Counts only: no places or times in the log.
     // When nothing could be read, the answer's field names (never its values) show what TfNSW sent.
