@@ -922,7 +922,7 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
               Try again
             </button>
             <a className="btn-outline" href="#trips" style={{ display: 'inline-block', marginTop: 12 }}>
-              Go to Public Transport
+              Plan by public transport
             </a>
           </div>
         </div>

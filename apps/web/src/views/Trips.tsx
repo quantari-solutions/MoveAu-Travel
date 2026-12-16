@@ -399,8 +399,20 @@ async function rideMode(briefing: TripBriefing, mode: TripMode): Promise<RideReq
 /** Where from, where to, and when: public transport as a departures board, then every other way that isn't driving. */
 function PlanTrip({ settings, theme }: { settings: Settings; theme: 'dark' | 'light' }) {
   const [ride, setRide] = useState<RideRequest | null>(null);
-  // Both blank each time Trips opens, so the traveller picks the station, stop or suburb they mean; cleared again once a trip is planned.
-  const [from, setFrom] = useState<Spot | null>(null);
+  // A trip starts from where the traveller is: From is My location as soon as the phone knows it, and only To needs picking.
+  const fix = useLocation().fix;
+  const [from, setFrom] = useState<Spot | null>(() => {
+    const known = getLocation().fix;
+    return known ? { name: HERE, location: { lng: known.lng, lat: known.lat } } : null;
+  });
+  const fromTouched = useRef(false);
+  useEffect(() => {
+    void startLocation();
+  }, []);
+  useEffect(() => {
+    if (!fix || fromTouched.current) return;
+    setFrom((current) => (current && current.name !== HERE ? current : { name: HERE, location: { lng: fix.lng, lat: fix.lat } }));
+  }, [fix]);
   const [to, setTo] = useState<Spot | null>(null);
   const [when, setWhen] = useState<When>('now');
   const [at, setAt] = useState(() => localValue(Date.now() + 30 * 60_000));
@@ -439,9 +451,9 @@ function PlanTrip({ settings, theme }: { settings: Settings; theme: 'dark' | 'li
         if (ticket === latest.current) {
           setBriefing(response.data);
           planned.current = { from: start, to: end };
-          // The trip is on the board; the fields go blank for the next one.
-          setFrom(null);
-          setTo(null);
+          // The fields keep the trip, so it is clear what the answer is for; change To for the next one.
+          setFrom(start);
+          setTo(end);
         }
       } catch (failure) {
         if (ticket === latest.current) {
@@ -459,8 +471,8 @@ function PlanTrip({ settings, theme }: { settings: Settings; theme: 'dark' | 'li
   useEffect(() => {
     if (focus) {
       planned.current = { from: focus.from, to: focus.to };
-      setFrom(null);
-      setTo(null);
+      setFrom(focus.from);
+      setTo(focus.to);
       setWhen('now');
       setBriefing(focus);
       setError(null);
@@ -550,13 +562,14 @@ function PlanTrip({ settings, theme }: { settings: Settings; theme: 'dark' | 'li
     <>
       <form className="trip-form card" onSubmit={submit} aria-label="Plan a trip">
         <div className="trip-places">
-          <PlaceField label="From" value={from} onPick={(spot) => { setNote(null); setFrom(spot); }} onHere={() => void pickHere('from')()} />
+          <PlaceField label="From" value={from} onPick={(spot) => { setNote(null); fromTouched.current = spot.name !== HERE; setFrom(spot); }} onHere={() => { fromTouched.current = false; void pickHere('from')(); }} />
           <button
             type="button"
             className="icon-btn trip-swap"
             aria-label="Swap start and destination"
             onClick={() => {
               tap();
+              fromTouched.current = true;
               setFrom(to);
               setTo(from);
             }}
@@ -664,7 +677,7 @@ export function Trips({ settings, live = false, theme = 'dark' }: { settings: Se
   }, [focus]);
   return (
     <div className="page">
-      <ScreenTitle title="Public Transport">
+      <ScreenTitle title="Plan a trip">
         {SECTIONS.filter(([id]) => !(live && id === 'commute')).length > 1 ? <div className="segmented" role="tablist" aria-label="Trips">
           {SECTIONS.filter(([id]) => !(live && id === 'commute')).map(([id, label]) => (
             <button key={id} type="button" role="tab" aria-selected={section === id} aria-pressed={section === id} onClick={() => setSection(id)}>

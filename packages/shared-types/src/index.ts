@@ -351,6 +351,17 @@ export interface CostItem {
 export const LEG_MODES = ['walk', 'drive', 'cycle', 'train', 'metro', 'bus', 'coach', 'ferry', 'light_rail', 'wait', 'park'] as const;
 export type LegMode = (typeof LEG_MODES)[number];
 
+/** A stop a service calls at on a leg, with its time: real-time when tracked, else the timetable's. */
+export interface LegStop {
+  name: string;
+  /** The platform, stand or wharf, when the planner names one. */
+  platform: string | null;
+  /** When the service is there (departure, or arrival at the last stop), epoch ms; null when the planner gives no time. */
+  at: number | null;
+  /** True when `at` is a real-time estimate rather than the timetable. */
+  live: boolean;
+}
+
 export interface JourneyLeg {
   mode: LegMode;
   label: string;
@@ -374,6 +385,10 @@ export interface JourneyLeg {
   toLocation?: LngLat | null;
   /** The line the leg follows on the map, thinned, when the planner gives it: for the 3D ride-along. */
   path?: LngLat[];
+  /** For a ride: where the service is heading (its destination sign), when the planner says. */
+  towards?: string | null;
+  /** For a ride: every stop it calls at from boarding to getting off, in order, when the planner lists them. */
+  stops?: LegStop[];
 }
 
 // ---------------------------------------------------------------------------

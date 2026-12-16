@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { JourneyLeg } from '@moveau/shared-types';
-import { bandMode, boardAlerts, boardEnds, boardStatus, countdown, legLine, legStatus, otherWays, stopText } from './board';
+import { bandMode, boardAlerts, boardEnds, boardStatus, countdown, journeyLine, journeySteps, legLine, legStatus, otherWays, ridePosition, stopPatterns, stopText } from './board';
 
 const T0 = Date.parse('2026-12-08T07:58:00+11:00');
 const minute = 60_000;
@@ -93,5 +93,49 @@ describe('smart departures', () => {
     expect(versusNext(change, direct)).toEqual(['arrives 8 min earlier', 'saves $1.00', '7 min less walking']);
     expect(versusNext(direct, change)).toEqual(['no changes']);
     expect(versusNext(direct, direct)).toEqual([]);
+  });
+});
+
+describe('step by step', () => {
+  const stop = (name: string, at: number | null, live = true, platform: string | null = null) => ({ name, platform, at, live });
+  // Schofields to Burwood: an all-stops train and a limited-stops one, then the walk.
+  const allStops = ride({
+    from: 'Schofields Station', fromPlatform: 'Platform 2', to: 'Burwood Station', toPlatform: 'Platform 3', line: 'T1', towards: 'Central', startAt: T0, endAt: T0 + 60 * minute,
+    stops: [stop('Schofields Station', T0, true, 'Platform 2'), stop('Riverstone Station', T0 + 4 * minute), stop('Blacktown Station', T0 + 15 * minute), stop('Strathfield Station', T0 + 50 * minute), stop('Burwood Station', T0 + 60 * minute)],
+  });
+  const limited = ride({
+    from: 'Schofields Station', to: 'Burwood Station', line: 'T1', startAt: T0 + 10 * minute, endAt: T0 + 55 * minute,
+    stops: [stop('Schofields Station', T0 + 10 * minute), stop('Blacktown Station', T0 + 20 * minute), stop('Burwood Station', T0 + 55 * minute)],
+  });
+  const walkIn = { mode: 'walk' as const, label: 'Walk to Schofields Station', durationMinutes: 12, distanceKm: 0.85, state: 'ESTIMATED' as const, to: 'Schofields Station' };
+  const walkOut = { mode: 'walk' as const, label: 'Walk', durationMinutes: 4, distanceKm: 0.3, state: 'ESTIMATED' as const, to: null };
+
+  it('says which train calls at every stop and which has limited stops, only when two of them compare', () => {
+    expect(stopPatterns([{ legs: [walkIn, allStops] }, { legs: [walkIn, limited] }])).toEqual([['All stops'], ['Limited stops']]);
+    expect(stopPatterns([{ legs: [allStops] }])).toEqual([[null]]);
+    // A bus between other stops does not compare with the train.
+    const bus = ride({ mode: 'bus', from: 'Schofields Station', to: 'Tallawong Station', line: '601', stops: [stop('Schofields Station', T0), stop('Tallawong Station', T0 + 9 * minute)] });
+    expect(stopPatterns([{ legs: [allStops] }, { legs: [bus] }])).toEqual([[null], [null]]);
+  });
+
+  it('knows where the service is now from its stop times', () => {
+    expect(ridePosition(allStops, T0 - 6 * minute)).toEqual({ kind: 'before', minutes: 6 });
+    expect(ridePosition(allStops, T0 + 4 * minute)).toEqual({ kind: 'at', index: 1 });
+    expect(ridePosition(allStops, T0 + 8 * minute)).toEqual({ kind: 'between', index: 1 });
+    expect(ridePosition(allStops, T0 + 61 * minute)).toEqual({ kind: 'arrived' });
+    expect(ridePosition({ stops: [], startAt: undefined, endAt: undefined }, T0)).toEqual({ kind: 'unknown' });
+  });
+
+  it('writes the journey as steps a person would follow, and as one line', () => {
+    const steps = journeySteps({ legs: [walkIn, { mode: 'wait', label: 'Wait', durationMinutes: 3, distanceKm: null, state: 'SCHEDULED', from: 'Schofields Station', fromPlatform: 'Platform 2' }, allStops, walkOut] }, ['All stops']);
+    expect(steps.map((step) => [step.kind, step.text, step.pattern ?? null])).toEqual([
+      ['walk', 'Walk 12 min (850 m) to Schofields Platform 2', null],
+      ['wait', 'Wait 3 min on Platform 2', null],
+      ['ride', allStops.label, 'All stops'],
+      ['walk', 'Walk 4 min (300 m) to your destination', null],
+    ]);
+    const bus = ride({ mode: 'bus', line: '601' });
+    const metro = ride({ mode: 'metro', line: 'M1' });
+    expect(journeyLine({ legs: [walkIn, bus, metro, walkOut] })).toBe('12 min walk → Bus 601 → Metro M1 → 4 min walk');
   });
 });

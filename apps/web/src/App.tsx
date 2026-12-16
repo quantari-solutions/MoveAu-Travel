@@ -26,7 +26,7 @@ import { Trips } from './views/Trips';
 const TABS = [
   { id: 'map', label: 'Drive', icon: 'map' },
   { id: 'history', label: 'History', icon: 'history' },
-  { id: 'trips', label: 'Public Transport', icon: 'trips' },
+  { id: 'trips', label: 'Plan trip', icon: 'trips' },
   { id: 'saved', label: 'Saved', icon: 'saved' },
   { id: 'profile', label: 'Profile', icon: 'profile' },
 ] as const;

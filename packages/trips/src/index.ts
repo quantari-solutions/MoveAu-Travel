@@ -33,6 +33,7 @@ import {
   type OpalCard,
   type OpeningPeriod,
   type ParkingAvailabilityState,
+  type LegStop,
   type ParkingCategory,
   type ParkingFacility,
   type ParkingOccupancy,
@@ -116,6 +117,9 @@ export interface LiveLeg {
   fromLocation?: LngLat | null;
   toLocation?: LngLat | null;
   path?: LngLat[];
+  /** For a ride: its destination sign, and the stops it calls at from boarding to getting off. */
+  towards?: string | null;
+  stops?: LegStop[];
 }
 
 export interface LiveAlert {
@@ -686,6 +690,8 @@ export function liveLegs(journey: LiveTransitJourney, startAt: number): JourneyL
         ...(item.mode !== 'walk' && item.mode !== 'cycle' ? { lateMinutes: item.live ? (item.lateMinutes ?? 0) : null } : {}),
         ...(item.fromLocation !== undefined ? { fromLocation: item.fromLocation, toLocation: item.toLocation ?? null } : {}),
         ...(item.path && item.path.length >= 2 ? { path: item.path } : {}),
+        ...(item.towards ? { towards: item.towards } : {}),
+        ...(item.stops && item.stops.length >= 2 ? { stops: item.stops } : {}),
       });
     }
     cursor = end;

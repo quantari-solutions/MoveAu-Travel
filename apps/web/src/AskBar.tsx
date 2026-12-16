@@ -60,7 +60,7 @@ function OptionView({ option, onMap, onTrips }: { option: AssistantOption; onMap
         </button>
       ) : option.kind === 'journey' && option.best ? (
         <button type="button" className="btn-primary" onClick={onTrips}>
-          Compare in Public Transport
+          Compare in Plan trip
         </button>
       ) : null}
     </div>
@@ -449,7 +449,7 @@ export function AskBar({ settings, update, go }: { settings: Settings; update: (
                     </div>
                   ))}
                   <button type="button" className="btn-primary block" onClick={onTrips}>
-                    {data.trips && data.trips.length > 1 ? 'Open the legs in Public Transport' : 'Open in Public Transport'}
+                    {data.trips && data.trips.length > 1 ? 'Open the legs in Plan trip' : 'Open in Plan trip'}
                   </button>
                 </>
               ) : (

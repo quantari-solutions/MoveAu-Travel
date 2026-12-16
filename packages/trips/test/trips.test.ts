@@ -271,3 +271,24 @@ describe('the briefing', () => {
     expect(briefing.recommendation).toMatch(/would be quicker, but .+ safer choice/);
   });
 });
+
+describe('live legs carry what a ride shows step by step', () => {
+  it('keeps the destination sign and the stops called at, and leaves walks without them', async () => {
+    const { liveLegs } = await import('../src/index');
+    const start = Date.parse('2026-12-08T07:50:00+11:00');
+    const stops = [
+      { name: 'Schofields Station', platform: 'Platform 2', at: start + 10 * 60_000, live: true },
+      { name: 'Burwood Station', platform: null, at: start + 60 * 60_000, live: true },
+    ];
+    const legs = liveLegs({
+      departAt: start, arriveAt: start + 60 * 60_000, lines: ['T1'], fareCents: null, fareEstimates: null, alerts: [], delays: [],
+      legs: [
+        { mode: 'walk', label: 'Walk to Schofields Station', startAt: start, endAt: start + 8 * 60_000, distanceKm: 0.6, line: null, live: false },
+        { mode: 'train', label: 'T1', startAt: start + 10 * 60_000, endAt: start + 60 * 60_000, distanceKm: null, line: 'T1', live: true, towards: 'Central', stops },
+      ],
+    } as Parameters<typeof liveLegs>[0], start);
+    expect(legs.map((leg) => leg.mode)).toEqual(['walk', 'wait', 'train']);
+    expect(legs[2]).toMatchObject({ towards: 'Central', stops });
+    expect(legs[0]).not.toHaveProperty('stops');
+  });
+});

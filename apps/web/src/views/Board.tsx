@@ -2,7 +2,9 @@ import { useNow } from '../clock';
 import { useState } from 'react';
 import { OPAL_CARD_LABELS } from '@moveau/shared-types';
 import type { TransitOption, TripBriefing, TripMode } from '../api';
-import { boardAlerts, boardEnds, boardOptions, boardStatus, changesOf, countdown, isRide, journeySegments, leaveBy, legLine, legStatus, otherWays, smartLabels, stopText, versusNext, walkMinutes } from '../board';
+import type { JourneyLeg } from '@moveau/shared-types';
+import { boardAlerts, boardEnds, boardOptions, boardStatus, changesOf, countdown, isRide, journeyLine, journeySegments, journeySteps, leaveBy, legStatus, otherWays, ridePosition, smartLabels, stopPatterns, stopText, versusNext, walkMinutes, type Step } from '../board';
+import { requestDirections } from '../mapFocus';
 import { Icon } from '../components';
 import { clock, duration } from '../format';
 import { tap } from '../native';
@@ -58,41 +60,92 @@ function Status({ option }: { option: Pick<TransitOption, 'legs' | 'live'> }) {
   return <span className={`jl-status ${status.tone}`}><span className="jl-dot" aria-hidden="true" /> {status.text}</span>;
 }
 
-/** Every leg in order, as a timeline: platforms, times, line, direction and status for rides; walks and waits in between. */
-function Legs({ option }: { option: TransitOption }) {
+/** Where the service is now, from its stop times: real-time when the planner tracks it, else the timetable (and it says so). */
+function Position({ leg, now }: { leg: JourneyLeg; now: number }) {
+  const position = ridePosition(leg, now);
+  const stops = leg.stops ?? [];
+  const live = stops.some((stop) => stop.live) || leg.state === 'LIVE';
+  const by = live ? 'live' : 'by the timetable';
+  if (position.kind === 'before') return <span className="js-pos">{position.minutes <= 0 ? 'Due now' : `Leaves in ${position.minutes} min`}</span>;
+  if (position.kind === 'at') return <span className="js-pos on">Now at {stops[position.index]!.name} <span className="faint">({by})</span></span>;
+  if (position.kind === 'between') return <span className="js-pos on">Now between {stops[position.index]!.name} and {stops[position.index + 1]?.name ?? 'the next stop'} <span className="faint">({by})</span></span>;
+  if (position.kind === 'arrived') return <span className="js-pos faint">Arrived</span>;
+  return null;
+}
+
+/** A ride: what to catch and where from, where it is now, every stop it calls at, and where to get off. */
+function RideStep({ step, now }: { step: Step; now: number }) {
+  const leg = step.leg;
+  const [showStops, setShowStops] = useState(false);
+  const state = legStatus(leg);
+  const towards = leg.towards ?? (leg.label.includes('(towards ') ? leg.label.slice(leg.label.indexOf('(towards ') + 9, -1) : null);
+  const stops = leg.stops ?? [];
+  const position = ridePosition(leg, now);
+  const here = position.kind === 'at' || position.kind === 'between' ? position.index : -1;
   return (
-    <ol className="jl-legs">
-      {option.legs.map((leg, index) => {
-        const ride = isRide(leg);
-        const state = ride ? legStatus(leg) : null;
-        const towards = leg.label.includes('(towards ') ? leg.label.slice(leg.label.indexOf('(towards ') + 1, -1) : null;
-        return (
-          <li key={index} className={`jl-leg ${leg.mode}`}>
-            <span className={`jl-leg-mark ${leg.mode}`} aria-hidden="true" />
-            <span className="jl-leg-main">
-              {ride ? (
-                <>
-                  <span className="jl-leg-row"><strong>{leg.from ? stopText(leg.from, leg.fromPlatform) : 'Board'}</strong>{leg.startAt ? <span className="jl-leg-time">{clock(leg.startAt)}</span> : null}</span>
-                  <span className="jl-leg-sub">
-                    {leg.line ? <span className={`jl-line ${leg.mode}`}>{leg.line}</span> : null}
-                    <span>{RIDE_LABELS[leg.mode]}{towards ? ` ${towards}` : ''} · {duration(leg.durationMinutes)}</span>
-                    {state ? <span className={`jl-status ${state.tone}`}>{state.text}</span> : null}
-                  </span>
-                  <span className="jl-leg-row"><span>{leg.to ? stopText(leg.to, leg.toPlatform) : 'Get off'}</span>{leg.endAt ? <span className="jl-leg-time faint">{clock(leg.endAt)}</span> : null}</span>
-                </>
-              ) : (
-                <span className="jl-leg-row faint"><span>{legLine(leg)}</span></span>
-              )}
-            </span>
+    <li className={`js-step ride ${leg.mode}`}>
+      <span className={`js-mark ${leg.mode}`} aria-hidden="true"><Icon name={leg.mode} /></span>
+      <div className="js-body">
+        <p className="js-title">
+          <span className={`jl-line ${leg.mode}`}><Icon name={leg.mode} /><span className="jl-line-mode">{RIDE_LABELS[leg.mode]}</span>{leg.line ? <span className="jl-line-no">{leg.line}</span> : null}</span>
+          {towards ? <span>towards <strong>{towards}</strong></span> : null}
+          {step.pattern ? <span className={`tag ${step.pattern === 'Limited stops' ? 'good' : 'neutral'}`}>{step.pattern}</span> : null}
+        </p>
+        <p className="js-row">
+          <span>Board at <strong>{leg.from ? stopText(leg.from, null) : 'the stop'}</strong>{leg.fromPlatform ? <> · <strong className="js-platform">{leg.fromPlatform}</strong></> : null}</span>
+          {leg.startAt ? <span className="js-time">{clock(leg.startAt)}</span> : null}
+        </p>
+        <p className="js-row js-status">
+          <span className={`jl-status ${state.tone}`}><span className="jl-dot" aria-hidden="true" /> {state.text}</span>
+          <Position leg={leg} now={now} />
+        </p>
+        {stops.length > 2 ? (
+          <>
+            <button type="button" className="link-btn js-stops-btn" aria-expanded={showStops} onClick={() => { tap(); setShowStops((value) => !value); }}>
+              {showStops ? 'Hide the stops' : `${stops.length - 1} stops · ${duration(leg.durationMinutes)} · show every stop`}
+            </button>
+            {showStops ? (
+              <ol className="js-stops" aria-label={`Stops on the ${leg.line ?? RIDE_LABELS[leg.mode]}`}>
+                {stops.map((stop, index) => (
+                  <li key={`${stop.name}:${index}`} className={`js-stop${index === here ? ' here' : ''}${index < here ? ' passed' : ''}${index === 0 || index === stops.length - 1 ? ' end' : ''}`}>
+                    <span className="js-stop-dot" aria-hidden="true" />
+                    <span className="js-stop-name">{stop.name}{stop.platform ? <span className="faint"> · {stop.platform}</span> : null}{index === here ? <span className="js-here"> ← {position.kind === 'between' ? 'just left' : 'here now'}</span> : null}</span>
+                    <span className={`js-stop-time${stop.live ? ' live' : ''}`}>{stop.at ? clock(stop.at) : ''}</span>
+                  </li>
+                ))}
+              </ol>
+            ) : null}
+          </>
+        ) : null}
+        <p className="js-row">
+          <span>Get off at <strong>{leg.to ? stopText(leg.to, null) : 'your stop'}</strong>{leg.toPlatform ? <> · {leg.toPlatform}</> : null}</span>
+          {leg.endAt ? <span className="js-time">{clock(leg.endAt)}</span> : null}
+        </p>
+      </div>
+    </li>
+  );
+}
+
+/** The journey as steps to follow: walk here, catch this from that platform, get off there, walk on. */
+function Steps({ option, patterns, now }: { option: TransitOption; patterns: Array<'Limited stops' | 'All stops' | null>; now: number }) {
+  return (
+    <ol className="js-steps" aria-label="Step by step">
+      {journeySteps(option, patterns).map((step, index) =>
+        step.kind === 'ride' ? (
+          <RideStep key={index} step={step} now={now} />
+        ) : (
+          <li key={index} className={`js-step ${step.kind}`}>
+            <span className={`js-mark ${step.leg.mode}`} aria-hidden="true"><Icon name={step.kind === 'walk' ? (step.leg.mode === 'cycle' ? 'cycle' : 'walk') : 'history'} /></span>
+            <div className="js-body"><p className="js-row"><span>{step.text}</span>{step.leg.startAt && step.kind === 'walk' ? <span className="js-time faint">{clock(step.leg.startAt)}</span> : null}</p></div>
           </li>
-        );
-      })}
+        ),
+      )}
     </ol>
   );
 }
 
 /** The next journey, large: the countdown, when to set off, the ends and platforms, the status and the lines. */
-function NextCard({ option, from, to, now, labels, open, toggle, onRide }: { option: TransitOption; from: string; to: string; now: number; labels: string[]; open: boolean; toggle: () => void; onRide?: (option: TransitOption) => void }) {
+function NextCard({ option, from, to, now, labels, patterns, open, toggle, onRide }: { option: TransitOption; from: string; to: string; now: number; labels: string[]; patterns: Array<'Limited stops' | 'All stops' | null>; open: boolean; toggle: () => void; onRide?: (option: TransitOption) => void }) {
   const ends = boardEnds(option, from, to);
   const go = leaveBy(option);
   const gone = option.departAt < now - 60_000;
@@ -110,6 +163,7 @@ function NextCard({ option, from, to, now, labels, open, toggle, onRide }: { opt
         <Lines option={option} />
       </div>
       <Strip option={option} />
+      <p className="jl-row-plain">{journeyLine(option)}</p>
       <div className="jl-next-ends">
         <span><strong>{clock(ends.from.at)}</strong> {stopText(ends.from.name, ends.from.platform)}</span>
         <span className="jl-arrow" aria-hidden="true">→</span>
@@ -124,10 +178,10 @@ function NextCard({ option, from, to, now, labels, open, toggle, onRide }: { opt
       </div>
       {labels.length ? <div className="jl-tags">{labels.map((label) => <span key={label} className={`tag ${label === 'Trackwork' ? 'bad' : label === 'All tracked' || label === 'Avoids trackwork' ? 'good' : 'neutral'}`}>{label}</span>)}</div> : null}
       <div className="jl-actions">
-        <button type="button" className="link-btn jl-more" aria-expanded={open} onClick={() => { tap(); toggle(); }}>{open ? 'Hide the legs' : 'Every leg, platform and time'}</button>
+        <button type="button" className="link-btn jl-more" aria-expanded={open} onClick={() => { tap(); toggle(); }}>{open ? 'Hide the steps' : 'Step by step: platforms, stops and times'}</button>
         {onRide ? <button type="button" className="jl-ride" onClick={() => { tap(); onRide(option); }}><Icon name="ride" /> Ride it in 3D</button> : null}
       </div>
-      {open ? <Legs option={option} /> : null}
+      {open ? <Steps option={option} patterns={patterns} now={now} /> : null}
       {open ? <p className="faint jl-note">{option.fare.label}: {fareText(option)}. {option.fare.explanation}</p> : null}
       {open && option.disruptions.length ? <ul className="cells inset">{option.disruptions.map((item) => <DisruptionItem key={item.id} item={item} />)}</ul> : null}
     </section>
@@ -135,7 +189,7 @@ function NextCard({ option, from, to, now, labels, open, toggle, onRide }: { opt
 }
 
 /** A later journey, compact: when, the strip, how long, what it costs, and why it might beat the next one. */
-function LaterRow({ option, next, now, labels, open, toggle, onRide }: { option: TransitOption; next: TransitOption; now: number; labels: string[]; open: boolean; toggle: () => void; onRide?: (option: TransitOption) => void }) {
+function LaterRow({ option, next, now, labels, patterns, open, toggle, onRide }: { option: TransitOption; next: TransitOption; now: number; labels: string[]; patterns: Array<'Limited stops' | 'All stops' | null>; open: boolean; toggle: () => void; onRide?: (option: TransitOption) => void }) {
   const why = versusNext(option, next);
   const picks = labels.filter((label) => label !== 'All tracked');
   return (
@@ -147,6 +201,7 @@ function LaterRow({ option, next, now, labels, open, toggle, onRide }: { option:
         </span>
         <span className="jl-row-main">
           <Strip option={option} />
+          <span className="jl-row-plain">{journeyLine(option)}{patterns.some(Boolean) ? ` · ${patterns.filter(Boolean).join(', ')}` : ''}</span>
           <span className="jl-row-sub">
             <span>arrives <strong>{clock(option.arriveAt)}</strong> · {duration(option.totalMinutes)} · {changesOf(option) === 0 ? 'direct' : `${changesOf(option)} ${changesOf(option) === 1 ? 'change' : 'changes'}`}</span>
             <span className="jl-fare">{fareText(option)}</span>
@@ -166,7 +221,7 @@ function LaterRow({ option, next, now, labels, open, toggle, onRide }: { option:
       {open ? (
         <div className="jl-row-body">
           {onRide ? <button type="button" className="jl-ride" onClick={() => { tap(); onRide(option); }}><Icon name="ride" /> Ride it in 3D</button> : null}
-          <Legs option={option} />
+          <Steps option={option} patterns={patterns} now={now} />
           <p className="faint jl-note">{option.fare.label}: {fareText(option)}. {option.fare.explanation}</p>
           {option.disruptions.length ? <ul className="cells inset">{option.disruptions.map((item) => <DisruptionItem key={item.id} item={item} />)}</ul> : null}
         </div>
@@ -181,7 +236,11 @@ export function Board({ briefing, settings, loading, onRide, onRideMode }: { bri
   const options = boardOptions(transit);
   const alerts = boardAlerts(briefing, transit, options);
   const labels = smartLabels(options);
-  const [open, setOpen] = useState<number | null>(null);
+  const patterns = stopPatterns(options);
+  // The next journey opens step by step at once: what to do first is the first thing to see.
+  const [open, setOpen] = useState<number | null>(0);
+  const drive = briefing.modes.find((mode) => mode.kind === 'drive' && mode.available && mode.journey) ?? null;
+  const driveKm = drive?.journey ? Math.round(drive.journey.legs.reduce((sum, leg) => sum + (leg.distanceKm ?? 0), 0) * 10) / 10 : 0;
   const [showAlerts, setShowAlerts] = useState(false);
   const others = otherWays(briefing);
   const next = options[0] ?? null;
@@ -191,6 +250,14 @@ export function Board({ briefing, settings, loading, onRide, onRideMode }: { bri
       <div className="trip-head">
         <h2>{briefing.from.name} <span className="accent">→</span> {briefing.to.name}</h2>
       </div>
+      {drive?.journey ? (
+        <button type="button" className="jl-drive" onClick={() => { tap(); requestDirections({ name: briefing.to.name, address: '', location: briefing.to.location, kind: 'place' }); }}>
+          <span className="jl-line drive"><Icon name="drive" /><span className="jl-line-mode">Drive</span></span>
+          <span className="jl-drive-main"><strong>{duration(drive.journey.totalMinutes)}</strong> by car{driveKm ? <span className="faint"> · {driveKm} km</span> : null}</span>
+          <span className="jl-drive-go">Directions <Icon name="chevron" /></span>
+        </button>
+      ) : null}
+      {options.length ? <h3 className="group-title">By public transport: {options.length} {options.length === 1 ? 'way' : 'ways'}</h3> : null}
       {alerts.length ? (
         <div className="jl-alerts">
           <button type="button" className={`jl-alert-bar${showAlerts ? ' open' : ''}`} aria-expanded={showAlerts} onClick={() => { tap(); setShowAlerts((value) => !value); }}>
@@ -202,16 +269,16 @@ export function Board({ briefing, settings, loading, onRide, onRideMode }: { bri
         </div>
       ) : null}
       {next ? (
-        <NextCard option={next} from={briefing.from.name} to={briefing.to.name} now={now} labels={labels[0] ?? []} open={open === 0} toggle={() => setOpen(open === 0 ? null : 0)} onRide={onRide} />
+        <NextCard option={next} from={briefing.from.name} to={briefing.to.name} now={now} labels={labels[0] ?? []} patterns={patterns[0] ?? []} open={open === 0} toggle={() => setOpen(open === 0 ? null : 0)} onRide={onRide} />
       ) : (
         <p className="notice calm" role="status">{transit?.reason ?? 'Public transport could not be planned for this trip.'}</p>
       )}
       {later.length ? (
         <section className="group">
-          <h3 className="group-title">Later, and why you might wait</h3>
+          <h3 className="group-title">More options, and why you might pick one</h3>
           <ol className="jl-rows" aria-label="Later journeys">
             {later.map((option, index) => (
-              <LaterRow key={`${option.departAt}:${index}`} option={option} next={next!} now={now} labels={labels[index + 1] ?? []} open={open === index + 1} toggle={() => setOpen(open === index + 1 ? null : index + 1)} onRide={onRide} />
+              <LaterRow key={`${option.departAt}:${index}`} option={option} next={next!} now={now} labels={labels[index + 1] ?? []} patterns={patterns[index + 1] ?? []} open={open === index + 1} toggle={() => setOpen(open === index + 1 ? null : index + 1)} onRide={onRide} />
             ))}
           </ol>
         </section>

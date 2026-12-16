@@ -4652,3 +4652,152 @@ button.row:active {
   color: #111;
   border-color: var(--accent);
 }
+
+/* ── Step by step (Plan trip) ─────────────────────────────────────────── */
+.jl-row-plain {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-muted);
+  line-height: 1.35;
+}
+.jl-drive {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  margin: 0 0 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--border-accent);
+  border-radius: 14px;
+  background: var(--card);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.jl-line.drive { background: var(--text-faint); }
+.jl-drive-main { flex: 1; min-width: 0; font-size: 14px; }
+.jl-drive-go { display: inline-flex; align-items: center; gap: 4px; color: var(--accent-text); font-weight: 600; font-size: 13px; }
+.jl-drive-go svg { width: 14px; height: 14px; }
+.js-steps {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 0;
+}
+.js-step {
+  position: relative;
+  display: flex;
+  gap: 12px;
+  padding: 0 0 14px;
+}
+/* The line joining the steps, from each mark down to the next. */
+.js-step:not(:last-child)::before {
+  content: '';
+  position: absolute;
+  left: 15px;
+  top: 32px;
+  bottom: 0;
+  width: 2px;
+  background: var(--border-accent);
+}
+.js-step.ride.train:not(:last-child)::before { background: var(--line-train); }
+.js-step.ride.metro:not(:last-child)::before { background: var(--line-metro); }
+.js-step.ride.bus:not(:last-child)::before { background: var(--line-bus); }
+.js-step.ride.coach:not(:last-child)::before { background: var(--line-coach); }
+.js-step.ride.ferry:not(:last-child)::before { background: var(--line-ferry); }
+.js-step.ride.light_rail:not(:last-child)::before { background: var(--line-light_rail); }
+.js-mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--bg-alt);
+  border: 2px solid var(--border-accent);
+  color: var(--text-muted);
+}
+.js-mark svg { width: 16px; height: 16px; }
+.js-mark.train { background: var(--line-train); border-color: var(--line-train); color: #fff; }
+.js-mark.metro { background: var(--line-metro); border-color: var(--line-metro); color: #fff; }
+.js-mark.bus { background: var(--line-bus); border-color: var(--line-bus); color: #fff; }
+.js-mark.coach { background: var(--line-coach); border-color: var(--line-coach); color: #fff; }
+.js-mark.ferry { background: var(--line-ferry); border-color: var(--line-ferry); color: #fff; }
+.js-mark.light_rail { background: var(--line-light_rail); border-color: var(--line-light_rail); color: #fff; }
+.js-body {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 6px;
+  padding-top: 5px;
+}
+.js-title {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  font-size: 14px;
+}
+.js-row {
+  margin: 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+  font-size: 14px;
+  line-height: 1.35;
+}
+.js-time {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+.js-platform { color: var(--accent-text); }
+.js-status { justify-content: flex-start; flex-wrap: wrap; font-size: 12px; }
+.js-pos { color: var(--text-muted); }
+.js-pos.on { color: var(--success); font-weight: 600; }
+.js-stops-btn { justify-self: start; font-size: 13px; padding: 0; }
+.js-stops {
+  list-style: none;
+  margin: 0;
+  padding: 2px 0 2px 2px;
+  display: grid;
+  gap: 0;
+}
+.js-stop {
+  position: relative;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 4px 0 4px 18px;
+  font-size: 13px;
+}
+.js-stop::before {
+  content: '';
+  position: absolute;
+  left: 4px;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--border-accent);
+}
+.js-stop-dot {
+  position: absolute;
+  left: 1px;
+  top: 10px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--card);
+  border: 2px solid var(--text-faint);
+}
+.js-stop.end .js-stop-dot { border-color: var(--accent-text); background: var(--accent-text); }
+.js-stop.passed { color: var(--text-faint); }
+.js-stop.here .js-stop-dot { border-color: var(--success); background: var(--success); box-shadow: 0 0 0 4px rgba(46, 207, 138, 0.25); }
+.js-stop-name { flex: 1; min-width: 0; }
+.js-here { color: var(--success); font-weight: 600; }
+.js-stop-time { flex: none; font-variant-numeric: tabular-nums; color: var(--text-muted); }
+.js-stop-time.live { color: var(--success); }

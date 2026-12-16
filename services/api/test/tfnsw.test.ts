@@ -50,6 +50,13 @@ const TRIP = {
           },
           destination: { name: 'Chatswood Station', type: 'stop', arrivalTimePlanned: '2026-12-07T22:30:00Z', arrivalTimeEstimated: '2026-12-07T22:33:00Z' },
           transportation: { disassembledName: 'M1', number: 'Metro North West & Bankstown Line', product: { class: 2, name: 'Sydney Metro' }, destination: { name: 'Sydenham' } },
+          stopSequence: [
+            { name: 'Castle Hill Station, Platform 1', disassembledName: 'Platform 1', type: 'platform', parent: { name: 'Castle Hill Station, Castle Hill', disassembledName: 'Castle Hill Station' }, departureTimePlanned: '2026-12-07T22:10:00Z', departureTimeEstimated: '2026-12-07T22:13:00Z' },
+            { name: 'Hills Showground Station', type: 'stop', arrivalTimePlanned: '2026-12-07T22:12:00Z', departureTimePlanned: '2026-12-07T22:12:30Z' },
+            { name: 'Epping Station, Platform 2', disassembledName: 'Platform 2', type: 'platform', parent: { disassembledName: 'Epping Station' }, departureTimeEstimated: '2026-12-07T22:24:00Z' },
+            { name: 'Chatswood Station', type: 'stop', arrivalTimePlanned: '2026-12-07T22:30:00Z', arrivalTimeEstimated: '2026-12-07T22:33:00Z' },
+            { type: 'stop' },
+          ],
           infos: [
             { id: 'alert-1', priority: 'high', subtitle: '<b>Lifts</b> out of service at Chatswood', content: '<p>Use the ramp.</p>' },
             { id: 'alert-1', priority: 'high', subtitle: 'Lifts out of service at Chatswood' },
@@ -166,6 +173,15 @@ describe('Transport for NSW readers', () => {
     expect(journey!.legs.map((item) => [item.fromLocation, item.toLocation, item.path ?? []])).toEqual([
       [null, null, []],
       [null, null, []],
+    ]);
+    // A ride lists where it is heading and every stop it calls at, with platforms and live or timetabled times; a walk has neither.
+    expect(journey!.legs[0]).not.toHaveProperty('stops');
+    expect(journey!.legs[1]!.towards).toBe('Sydenham');
+    expect(journey!.legs[1]!.stops).toEqual([
+      { name: 'Castle Hill Station', platform: 'Platform 1', at: Date.parse('2026-12-07T22:13:00Z'), live: true },
+      { name: 'Hills Showground Station', platform: null, at: Date.parse('2026-12-07T22:12:30Z'), live: false },
+      { name: 'Epping Station', platform: 'Platform 2', at: Date.parse('2026-12-07T22:24:00Z'), live: true },
+      { name: 'Chatswood Station', platform: null, at: Date.parse('2026-12-07T22:33:00Z'), live: true },
     ]);
     expect(journeysFromTrip({ error: 'x' })).toEqual({ journeys: [], skipped: {} });
   });

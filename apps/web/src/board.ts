@@ -162,3 +162,110 @@ export function versusNext(option: TransitOption, next: TransitOption): string[]
   if (lessWalk >= 3) notes.push(`${lessWalk} min less walking`);
   return notes;
 }
+
+// ---------------------------------------------------------------------------
+// Step by step: the journey in plain words, the stops each ride calls at,
+// where the service is now, and limited stops against all stops.
+// ---------------------------------------------------------------------------
+
+const cleanStop = (name: string | null | undefined): string => (name ?? '').toLowerCase().replace(/,.*$/, '').replace(/\s+(station|wharf|interchange|light rail)$/i, '').trim();
+
+/**
+ * "Limited stops" or "All stops" for each ride of each journey: where two or
+ * more journeys ride the same kind of service between the same two stops and
+ * call at a different number of stops on the way, the one with the most is
+ * "All stops" and the others "Limited stops". Null where nothing compares, so
+ * no ride is called express on a guess. Keyed by journey, then ride index.
+ */
+export function stopPatterns(options: Array<Pick<TransitOption, 'legs'>>): Array<Array<'Limited stops' | 'All stops' | null>> {
+  const key = (leg: JourneyLeg) => `${leg.mode}|${cleanStop(leg.from)}|${cleanStop(leg.to)}`;
+  const counts = new Map<string, number[]>();
+  for (const option of options) {
+    for (const leg of option.legs.filter(isRide)) {
+      if (!leg.stops?.length || !leg.from || !leg.to) continue;
+      counts.set(key(leg), [...(counts.get(key(leg)) ?? []), leg.stops.length]);
+    }
+  }
+  return options.map((option) =>
+    option.legs.filter(isRide).map((leg) => {
+      const seen = counts.get(key(leg));
+      if (!leg.stops?.length || !seen || new Set(seen).size < 2) return null;
+      return leg.stops.length === Math.max(...seen) ? 'All stops' : 'Limited stops';
+    }),
+  );
+}
+
+/** Where a ride's service is, by its stop times (real-time when tracked): not yet left, between two stops, at a stop, or arrived. */
+export type RidePosition =
+  | { kind: 'before'; minutes: number }
+  | { kind: 'at'; index: number }
+  | { kind: 'between'; index: number }
+  | { kind: 'arrived' }
+  | { kind: 'unknown' };
+
+export function ridePosition(leg: Pick<JourneyLeg, 'stops' | 'startAt' | 'endAt'>, now: number): RidePosition {
+  const stops = leg.stops ?? [];
+  const times = stops.map((stop) => stop.at);
+  const first = times[0] ?? leg.startAt ?? null;
+  const last = times[times.length - 1] ?? leg.endAt ?? null;
+  if (first === null || last === null) return { kind: 'unknown' };
+  if (now < first - 30_000) return { kind: 'before', minutes: Math.max(0, Math.round((first - now) / 60_000)) };
+  if (now >= last) return { kind: 'arrived' };
+  for (let index = 0; index < stops.length; index++) {
+    const at = times[index];
+    if (at === null || at === undefined) continue;
+    if (Math.abs(now - at) <= 30_000) return { kind: 'at', index };
+    const next = times.slice(index + 1).find((value) => value !== null && value !== undefined);
+    if (next !== undefined && next !== null && now > at && now < next) return { kind: 'between', index };
+  }
+  return { kind: 'unknown' };
+}
+
+/** One step of a journey, in plain words: what to do, where, and when. */
+export interface Step {
+  kind: 'walk' | 'wait' | 'ride' | 'other';
+  leg: JourneyLeg;
+  /** "Walk 12 min to Schofields Station", "Wait 4 min on Platform 2". */
+  text: string;
+  /** For a ride, "Limited stops" or "All stops" when the journeys found compare; null otherwise. */
+  pattern?: 'Limited stops' | 'All stops' | null;
+}
+
+const metres = (km: number | null) => (km === null ? '' : km < 1 ? ` (${Math.round((km * 1000) / 10) * 10} m)` : ` (${km.toFixed(1)} km)`);
+
+/** The journey as steps to follow, first to last, the way a person would say it. */
+export function journeySteps(option: Pick<TransitOption, 'legs'>, patterns: Array<'Limited stops' | 'All stops' | null> = []): Step[] {
+  const steps: Step[] = [];
+  let ride = 0;
+  option.legs.forEach((leg, index) => {
+    if (leg.mode === 'walk' || leg.mode === 'cycle') {
+      const next = option.legs.slice(index + 1).find(isRide);
+      const where = leg.to ? (next && cleanStop(next.from) === cleanStop(leg.to) && next.fromPlatform ? stopText(leg.to, next.fromPlatform) : leg.to) : 'your destination';
+      steps.push({ kind: 'walk', leg, text: `${leg.mode === 'walk' ? 'Walk' : 'Cycle'} ${leg.durationMinutes} min${metres(leg.distanceKm)} to ${where}` });
+    } else if (leg.mode === 'wait') {
+      const at = leg.fromPlatform ? ` on ${leg.fromPlatform}` : leg.from ? ` at ${leg.from}` : '';
+      steps.push({ kind: 'wait', leg, text: `Wait ${leg.durationMinutes} min${at}` });
+    } else if (isRide(leg)) {
+      steps.push({ kind: 'ride', leg, text: leg.label, pattern: patterns[ride] ?? null });
+      ride++;
+    } else {
+      steps.push({ kind: 'other', leg, text: leg.label });
+    }
+  });
+  return steps;
+}
+
+/** "12 min walk, then T1, then 4 min walk": the whole journey in one line, for a list of options. */
+export function journeyLine(option: Pick<TransitOption, 'legs'>): string {
+  const parts: string[] = [];
+  for (const leg of option.legs) {
+    if (leg.mode === 'wait') continue;
+    if (leg.mode === 'walk' || leg.mode === 'cycle') {
+      if (leg.durationMinutes >= 1) parts.push(`${leg.durationMinutes} min ${leg.mode}`);
+    } else if (isRide(leg)) {
+      const word: Record<string, string> = { train: 'Train', metro: 'Metro', bus: 'Bus', coach: 'Coach', ferry: 'Ferry', light_rail: 'Light rail' };
+      parts.push([word[leg.mode] ?? 'Service', leg.line].filter(Boolean).join(' '));
+    }
+  }
+  return parts.join(' → ');
+}

@@ -5,7 +5,7 @@ import { tap } from '../native';
 import { clearHistory, forgetTrip, readHistory, type RecentTrip } from '../recentTrips';
 
 /**
- * History: every trip planned on the Public Transport tab and every place
+ * History: every trip planned on the Plan trip tab and every place
  * directions were asked for on the map, latest first, kept on this phone
  * only. One tap plans it again; nothing has to be typed twice.
  */
@@ -59,7 +59,7 @@ export function History() {
       <ScreenTitle title="History" sub="Every trip and destination you asked for, kept on this phone. Tap one to go again." />
       {!history.length ? (
         <Card title="Nothing yet">
-          <p className="faint">Plan a trip on the Public Transport tab, or ask for directions on the map, and it will be here for next time.</p>
+          <p className="faint">Plan a trip on the Plan trip tab, or ask for directions on the map, and it will be here for next time.</p>
         </Card>
       ) : null}
       {groups.map((group) => (

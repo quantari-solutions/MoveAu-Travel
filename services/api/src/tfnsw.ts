@@ -1,4 +1,4 @@
-import type { LngLat } from '@moveau/shared-types';
+import type { LegStop, LngLat } from '@moveau/shared-types';
 import type { LiveAlert, LiveLeg, LiveTransitJourney } from '@moveau/trips';
 import { straightMetres } from '@moveau/journey-planner';
 import { estimateOpalFares, opalModeOf, type FareLeg, type FareStop, type RailDistances } from './opal-fares';
@@ -319,6 +319,28 @@ function pathKm(value: unknown): number | null {
   return metres / 1000;
 }
 
+/** The most stops kept for one ride: a long regional train still fits, and the answer stays small. */
+const MAX_LEG_STOPS = 80;
+
+/**
+ * The stops a ride calls at, boarding to getting off, from the planner's
+ * stop sequence: each with its platform and time (the real-time estimate when
+ * tracked, else the timetable). Empty when the planner lists none.
+ */
+export function legStops(sequence: unknown): LegStop[] {
+  const stops: LegStop[] = [];
+  for (const raw of arr(sequence)) {
+    const stop = obj(raw);
+    const name = stopName(stop);
+    if (!stop || !name) continue;
+    const estimated = time(stop.departureTimeEstimated) ?? time(stop.arrivalTimeEstimated);
+    const at = estimated ?? time(stop.departureTimePlanned) ?? time(stop.arrivalTimePlanned);
+    stops.push({ name, platform: platformOf(stop), at, live: estimated !== null });
+    if (stops.length >= MAX_LEG_STOPS) break;
+  }
+  return stops;
+}
+
 export interface TripParseOptions {
   /** TfNSW's track distances between stations, when loaded; fares fall back to the route's length without them. */
   rail?: RailDistances | null;
@@ -378,6 +400,7 @@ export function journeysFromTrip(body: unknown, options: TripParseOptions = {}):
         mode, label: label.slice(0, 160), startAt: start, endAt: end, distanceKm: distance !== null ? Math.round(distance / 100) / 10 : null, line: transit ? line : null, live: transit && live,
         from: fromName, to: toName, fromPlatform: platformOf(origin), toPlatform: platformOf(destination), lateMinutes,
         fromLocation: lngLatOf(origin?.coord), toLocation: lngLatOf(destination?.coord), path: legPath(raw.coords),
+        ...(transit ? { towards, stops: legStops(raw.stopSequence) } : {}),
       });
       if (transit) {
         const from = fareStop(origin);
