@@ -5,7 +5,7 @@ import { GOOGLE_PLACES_DESCRIPTOR } from '@moveau/provider-adapters';
 import { GooglePlacesError, type GooglePlaces } from '../google-places';
 import { ApiError, envelope, latSchema, lngSchema, type AppContext } from '../http';
 import { CAMERA_NOTICE, camerasAlong, mobileRoadsAlong, type Cameras } from '../cameras';
-import { boundsOf, cumulativeAlong, eateriesFromPhoton, EATERY_KINDS, incidentsAlong, placesFromPhoton, type Eatery, ROUTE_PREFERENCES, passesNear, TOLL_CHOICES, type TollChoice, routeFromTrip, USER_AGENT, valhallaRequest, type Place, type PhotonResponse, type Route, type RoutePreference, type SpeedZone, speedZonesFromTrace, traceRequest, type TravelMode, type ValhallaResponse, type ValhallaTraceResponse } from '../routing';
+import { boundsOf, cumulativeAlong, eateriesFromPhoton, EATERY_KINDS, incidentsAlong, placesFromPhoton, type Eatery, ROUTE_PREFERENCES, passesNear, TOLL_CHOICES, type TollChoice, routeFromTrip, routeFromOsrm, osrmUrl, type OsrmResponse, USER_AGENT, valhallaRequest, type Place, type PhotonResponse, type Route, type RoutePreference, type SpeedZone, speedZonesFromTrace, traceRequest, type TravelMode, type ValhallaResponse, type ValhallaTraceResponse } from '../routing';
 import { networkCode, placesFromStopFinder, stopFinderParams, TfnswError, type TfnswClient } from '../tfnsw';
 import type { SuburbIndex } from '../suburbs';
 const GOOGLE_ROUTE_NOTICE = 'Route and directions: Powered by Google. Travel times do not include live traffic; incidents are live.';
@@ -14,6 +14,7 @@ const GOOGLE_REFUSED_MESSAGE = "Google Maps refused directions for MoveAU: the R
 /** A route within this many metres of a closure the app asked to avoid still goes through it. */
 const CLOSURE_METRES = 75;
 const TOLL_NOTICE = "Tolls: Google's estimate for a car with an Australian toll tag; the operator's charge can differ by time, vehicle and tag.";
+const OSRM_NOTICE = 'Route and directions: © OpenStreetMap contributors, routed by OSRM (backup router). Travel times do not include live traffic; incidents are live.';
 const ROUTE_NOTICE = 'Route and directions: © OpenStreetMap contributors, routed by Valhalla. Travel times do not include live traffic; incidents are live.';
 const AVOID_LIMIT = 20;
 /** The most stops a route can make between its start and its destination. */
@@ -204,7 +205,7 @@ async function getJson<T>(deps: DirectionsDeps, url: string, what: string, timeo
 export function directionsRoutes(app: FastifyInstance, context: AppContext, deps: DirectionsDeps): void {
   const routeCache = new TtlCache<Array<Omit<Route, 'incidents' | 'cameras' | 'cameraRoads'>>>(60_000, 200);
   /** Which router gave each cached route, so the credit shown is the right one. */
-  const routeSource = new TtlCache<'google' | 'osm'>(60_000, 200);
+  const routeSource = new TtlCache<'google' | 'osm' | 'osrm'>(60_000, 200);
   /** The speed limits along a driving route; empty when Valhalla could not say. Never an error: the route stands without them. */
   const speedZones = async (geometry: Array<[number, number]>, routeMetres: number): Promise<SpeedZone[]> => {
     try {
@@ -314,7 +315,7 @@ export function directionsRoutes(app: FastifyInstance, context: AppContext, deps
       // Rounded to about a metre, so repeated requests while navigating reuse the answer.
       const key = [from.lng, from.lat, to.lng, to.lat, ...avoid.flatMap((p) => [p.lng, p.lat])].map((value) => value.toFixed(5)).join(',') + `|via:${via.map((p) => `${p.lng.toFixed(5)},${p.lat.toFixed(5)}`).join(';')}|${mode}|${alternates}|${preference}|${tolls}|${liveTraffic ? 'live' : 'static'}`;
       let routes = request.body.fresh ? undefined : routeCache.get(key, now);
-      let source = routeSource.get(key, now) ?? 'osm';
+      let source: 'google' | 'osm' | 'osrm' = routeSource.get(key, now) ?? 'osm';
       if (!routes) {
         let trips: Array<Omit<Route, 'incidents' | 'cameras' | 'cameraRoads' | 'speedZones'>> | null = null;
         let googleRefused: string | null = null;
@@ -342,22 +343,46 @@ export function directionsRoutes(app: FastifyInstance, context: AppContext, deps
           // The free OpenStreetMap router, when Google is off or could not answer.
           source = 'osm';
           const url = `${context.config.VALHALLA_URL.replace(/\/$/, '')}/route?json=${encodeURIComponent(JSON.stringify(valhallaRequest(from, to, mode, alternates, { preference, avoid, via, tolls })))}`;
-          let answer: { status: number; body: ValhallaResponse };
+          let failure: ApiError | null = null;
           try {
-            answer = await getJson<ValhallaResponse>(deps, url, 'routing');
-          } catch (error) {
-            // Both refused: say plainly that it is Google's key setting, so the app can tell the traveller and stop retrying fast.
-            if (googleRefused) throw new ApiError(503, 'GOOGLE_ROUTES_REFUSED', GOOGLE_REFUSED_MESSAGE);
-            throw error;
-          }
-          const { status, body } = answer;
-          if (!body.trip) {
+            const { status, body } = await getJson<ValhallaResponse>(deps, url, 'routing');
+            if (body.trip) trips = [body.trip, ...(body.alternates ?? []).map((alternate) => alternate.trip)].map((trip) => routeFromTrip(trip, mode));
             // Valhalla answers 400 with an error code when it cannot route between the points (e.g. no road nearby).
-            if (status === 400) throw new ApiError(422, 'NO_ROUTE', `No ${mode === 'drive' ? 'driving' : mode === 'walk' ? 'walking' : 'cycling'} route was found between these places.`);
-            if (googleRefused) throw new ApiError(503, 'GOOGLE_ROUTES_REFUSED', GOOGLE_REFUSED_MESSAGE);
-            throw new ApiError(502, 'UPSTREAM_ERROR', `The routing service could not answer (HTTP ${status}).`);
+            else if (status === 400) throw new ApiError(422, 'NO_ROUTE', `No ${mode === 'drive' ? 'driving' : mode === 'walk' ? 'walking' : 'cycling'} route was found between these places.`);
+            else failure = new ApiError(502, 'UPSTREAM_ERROR', `The routing service could not answer (HTTP ${status}).`);
+          } catch (error) {
+            if (error instanceof ApiError && error.code === 'NO_ROUTE') throw error;
+            failure = error instanceof ApiError ? error : new ApiError(502, 'UPSTREAM_ERROR', 'The routing service could not answer.');
           }
-          trips = [body.trip, ...(body.alternates ?? []).map((alternate) => alternate.trip)].map((trip) => routeFromTrip(trip, mode));
+          if (!trips) {
+            // Only why, never where: the places asked about are not logged.
+            request.log.warn({ event: 'directions-valhalla-failed', code: failure?.code ?? null, message: failure?.message ?? null });
+            // A second free router, OSRM (FOSSGIS's, then the OSRM project's), before giving up.
+            for (const base of context.config.OSRM_URLS.split(',').map((item) => item.trim()).filter(Boolean)) {
+              const osrm = osrmUrl(base, mode, [from, ...via, to], alternates > 0);
+              if (!osrm) continue;
+              try {
+                const { body } = await getJson<OsrmResponse>(deps, `${osrm}${mode === 'drive' && tolls === 'avoid' ? '&exclude=toll' : ''}`, 'routing', 12_000);
+                const found = (body.routes ?? []).map((route) => routeFromOsrm(route, mode));
+                const clear = avoid.length ? found.filter((route) => !passesNear(route.geometry, avoid, CLOSURE_METRES)) : found;
+                if (clear.length) {
+                  trips = clear.slice(0, alternates + 1);
+                  source = 'osrm';
+                  request.log.info({ event: 'directions-osrm', server: new URL(base).hostname, routes: trips.length });
+                  break;
+                }
+                if (body.code === 'NoRoute') throw new ApiError(422, 'NO_ROUTE', `No ${mode === 'drive' ? 'driving' : mode === 'walk' ? 'walking' : 'cycling'} route was found between these places.`);
+              } catch (error) {
+                if (error instanceof ApiError && error.code === 'NO_ROUTE') throw error;
+                request.log.warn({ event: 'directions-osrm-failed', server: new URL(base).hostname, code: error instanceof ApiError ? error.code : 'Error' });
+              }
+            }
+          }
+          if (!trips) {
+            // Every router refused: say plainly that it is Google's key setting, so the app can tell the traveller and stop retrying fast.
+            if (googleRefused) throw new ApiError(503, 'GOOGLE_ROUTES_REFUSED', GOOGLE_REFUSED_MESSAGE);
+            throw failure ?? new ApiError(502, 'UPSTREAM_ERROR', 'The routing service could not answer.');
+          }
         }
         // Drivers get the legal speed limit along the way, read in parallel for every route.
         const zones = mode === 'drive' ? await Promise.all(trips.map((trip) => speedZones(trip.geometry, trip.distanceMetres))) : trips.map(() => []);
@@ -378,7 +403,7 @@ export function directionsRoutes(app: FastifyInstance, context: AppContext, deps
         cameras: camerasAlong(route.geometry, cameras),
         cameraRoads: mobileRoadsAlong(route.steps, cumulativeAlong(route.geometry), mobileRoads),
       }));
-      const routeNotice = source === 'google' ? (liveTraffic ? GOOGLE_TRAFFIC_NOTICE : GOOGLE_ROUTE_NOTICE) : ROUTE_NOTICE;
+      const routeNotice = source === 'google' ? (liveTraffic ? GOOGLE_TRAFFIC_NOTICE : GOOGLE_ROUTE_NOTICE) : source === 'osrm' ? OSRM_NOTICE : ROUTE_NOTICE;
       const notices = [routeNotice, ...(source === 'google' && tollPrices ? [TOLL_NOTICE] : []), ...(mode === 'drive' && deps.cameras ? [CAMERA_NOTICE] : [])];
       return envelope(context, { routes: full }, notices);
     },

@@ -525,6 +525,29 @@ describe('directions and place search endpoints', () => {
     expect(both.statusCode).toBe(503);
     expect(both.json().error.code).toBe('GOOGLE_ROUTES_REFUSED');
     expect(both.json().error.message).toMatch(/Routes API/);
+    // Google refuses and Valhalla is down, but OSRM answers: directions still work, credited to OSRM.
+    const osrmRoute = { distance: 1500, duration: 180, geometry: { coordinates: [[151.04, -33.82], [151.045, -33.815], [151.05, -33.81]] }, legs: [{ distance: 1500, duration: 180, steps: [
+      { distance: 800, duration: 90, name: 'Church Street', geometry: { coordinates: [[151.04, -33.82], [151.045, -33.815]] }, maneuver: { type: 'depart' } },
+      { distance: 700, duration: 90, name: 'George Street', geometry: { coordinates: [[151.045, -33.815], [151.05, -33.81]] }, maneuver: { type: 'turn', modifier: 'right' } },
+      { distance: 0, duration: 0, name: '', geometry: { coordinates: [[151.05, -33.81]] }, maneuver: { type: 'arrive' } },
+    ] }] };
+    const osrmCalls: string[] = [];
+    answer = (url) => {
+      if (url.includes('routes.googleapis.com')) return Response.json({ error: { status: 'PERMISSION_DENIED', message: 'Requests are blocked.' } }, { status: 403 });
+      if (url.includes('routing.openstreetmap.de/routed-car')) {
+        osrmCalls.push(url);
+        return Response.json({ code: 'Ok', routes: [osrmRoute] });
+      }
+      return Promise.reject(new TypeError('fetch failed'));
+    };
+    const viaOsrm = await withGoogle.inject({ method: 'POST', url: '/api/v1/directions', payload: { from: { lng: 151.04, lat: -33.82 }, to: { lng: 151.05, lat: -33.81 }, tolls: 'avoid' } });
+    expect(viaOsrm.statusCode).toBe(200);
+    const routed = viaOsrm.json();
+    expect(routed.meta.notices[0]).toMatch(/OSRM/);
+    expect(routed.data.routes[0].distanceMetres).toBe(1500);
+    expect(routed.data.routes[0].steps.map((step: { instruction: string; type: number }) => [step.type, step.instruction])).toEqual([[1, 'Head off on Church Street.'], [10, 'Turn right onto George Street.'], [4, 'You have arrived at your destination.']]);
+    expect(routed.data.routes[0].geometry).toHaveLength(3);
+    expect(osrmCalls[0]).toContain('exclude=toll');
     await withGoogle.close();
   });
 

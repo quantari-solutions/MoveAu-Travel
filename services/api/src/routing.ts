@@ -502,3 +502,109 @@ export function placesFromPhoton(response: PhotonResponse): Place[] {
   }
   return places;
 }
+
+// ---------------------------------------------------------------------------
+// OSRM: a second free OpenStreetMap router, for when Google and Valhalla both cannot answer
+// ---------------------------------------------------------------------------
+
+export interface OsrmStep {
+  distance: number;
+  duration: number;
+  name?: string;
+  ref?: string;
+  geometry: { coordinates: Array<[number, number]> };
+  maneuver: { type: string; modifier?: string; exit?: number };
+}
+export interface OsrmRoute {
+  distance: number;
+  duration: number;
+  geometry: { coordinates: Array<[number, number]> };
+  legs: Array<{ distance: number; duration: number; steps: OsrmStep[] }>;
+}
+export interface OsrmResponse {
+  code: string;
+  routes?: OsrmRoute[];
+}
+
+/** The OSRM servers' profile paths for each way of travelling: FOSSGIS runs car, bike and foot; the OSRM demo is car only. */
+export function osrmUrl(base: string, mode: TravelMode, points: LngLat[], alternatives: boolean): string | null {
+  const root = base.replace(/\/$/, '');
+  const fossgis = /routing\.openstreetmap\.de/.test(root);
+  const profile = mode === 'drive' ? (fossgis ? 'routed-car/route/v1/driving' : 'route/v1/driving') : !fossgis ? null : mode === 'walk' ? 'routed-foot/route/v1/foot' : 'routed-bike/route/v1/bike';
+  if (!profile) return null;
+  const coords = points.map((p) => `${p.lng.toFixed(6)},${p.lat.toFixed(6)}`).join(';');
+  return `${root}/${profile}/${coords}?overview=full&geometries=geojson&steps=true&alternatives=${alternatives ? 'true' : 'false'}`;
+}
+
+const TURN_TYPE: Record<string, number> = { straight: 8, 'slight right': 9, right: 10, 'sharp right': 11, uturn: 12, 'sharp left': 14, left: 15, 'slight left': 16 };
+const TURN_WORD: Record<string, string> = { straight: 'Continue straight', 'slight right': 'Bear right', right: 'Turn right', 'sharp right': 'Turn sharp right', uturn: 'Make a U-turn', 'sharp left': 'Turn sharp left', left: 'Turn left', 'slight left': 'Bear left' };
+
+/** One OSRM step as a MoveAU step: Valhalla's manoeuvre numbers, so guidance works the same, and a plain instruction. */
+function osrmInstruction(step: OsrmStep, last: boolean): { type: number; instruction: string } {
+  const road = step.name || step.ref || '';
+  const onto = road ? ` onto ${road}` : '';
+  const modifier = step.maneuver.modifier ?? 'straight';
+  switch (step.maneuver.type) {
+    case 'depart':
+      return { type: 1, instruction: road ? `Head off on ${road}.` : 'Head off.' };
+    case 'arrive':
+      return { type: 4, instruction: last ? 'You have arrived at your destination.' : 'Arrive at your stop.' };
+    case 'roundabout':
+    case 'rotary':
+      return { type: 26, instruction: `At the roundabout, take the ${ordinal(step.maneuver.exit ?? 1)} exit${onto}.` };
+    case 'exit roundabout':
+    case 'exit rotary':
+      return { type: 27, instruction: `Exit the roundabout${onto}.` };
+    case 'merge':
+      return { type: 25, instruction: `Merge${onto}.` };
+    case 'on ramp':
+      return { type: modifier.includes('left') ? 19 : 18, instruction: `Take the ramp${onto}.` };
+    case 'off ramp':
+      return { type: modifier.includes('left') ? 21 : 20, instruction: `Take the exit${onto}.` };
+    case 'fork':
+      return { type: modifier.includes('left') ? 24 : modifier.includes('right') ? 23 : 22, instruction: `Keep ${modifier.includes('left') ? 'left' : modifier.includes('right') ? 'right' : 'straight'} at the fork${onto}.` };
+    case 'new name':
+    case 'continue':
+      return { type: 8, instruction: `Continue${onto}.` };
+    default:
+      return { type: TURN_TYPE[modifier] ?? 8, instruction: `${TURN_WORD[modifier] ?? 'Continue'}${onto}.` };
+  }
+}
+
+function ordinal(n: number): string {
+  return ['first', 'second', 'third', 'fourth', 'fifth', 'sixth'][n - 1] ?? `${n}th`;
+}
+
+export function routeFromOsrm(route: OsrmRoute, mode: TravelMode): Omit<Route, 'incidents' | 'cameras' | 'cameraRoads' | 'speedZones'> {
+  const geometry: Array<[number, number]> = [];
+  const steps: RouteStep[] = [];
+  const legs: RouteLeg[] = [];
+  let travelled = 0;
+  route.legs.forEach((leg, legIndex) => {
+    const lastLeg = legIndex === route.legs.length - 1;
+    leg.steps.forEach((step, stepIndex) => {
+      const points = step.geometry.coordinates;
+      const start = geometry.length === 0 ? 0 : geometry.length - 1;
+      geometry.push(...(geometry.length === 0 ? points : points.slice(1)));
+      const end = Math.max(start, geometry.length - 1);
+      const lastStep = stepIndex === leg.steps.length - 1;
+      const { type, instruction } = osrmInstruction(step, lastLeg && lastStep);
+      steps.push({
+        instruction,
+        spokenBefore: instruction,
+        spokenAlert: null,
+        spokenAfter: step.distance >= 200 && !lastStep ? `Continue for ${step.distance >= 1000 ? `${Math.round(step.distance / 100) / 10} kilometres` : `${Math.round(step.distance / 50) * 50} metres`}.` : null,
+        type,
+        streetNames: [step.name, step.ref].filter((name): name is string => !!name),
+        distanceMetres: Math.round(step.distance),
+        durationSeconds: Math.round(step.duration),
+        startIndex: start,
+        endIndex: end,
+      });
+    });
+    travelled += Math.round(leg.distance);
+    legs.push({ distanceMetres: Math.round(leg.distance), durationSeconds: Math.round(leg.duration), endMetres: travelled });
+  });
+  if (!geometry.length) geometry.push(...route.geometry.coordinates);
+  return { mode, distanceMetres: Math.round(route.distance), durationSeconds: Math.round(route.duration), geometry, steps, ...(legs.length > 1 ? { legs } : {}) };
+}

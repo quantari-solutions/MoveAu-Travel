@@ -187,6 +187,8 @@ export const envSchema = z.object({
    */
   ENABLE_ROUTING: bool(true),
   VALHALLA_URL: z.string().url().default('https://valhalla1.openstreetmap.de'),
+  /** Backup OSRM routers (comma separated), tried in turn when Google and Valhalla both cannot answer. Public servers for light use. */
+  OSRM_URLS: z.string().default('https://routing.openstreetmap.de,https://router.project-osrm.org'),
   /** Place and address search (Photon, OpenStreetMap data). The default public server is for light use. */
   GEOCODER_URL: z.string().url().default('https://photon.komoot.io'),
   /**

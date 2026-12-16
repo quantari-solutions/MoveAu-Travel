@@ -167,7 +167,7 @@ Anything else goes to Ask MoveAU, which answers aloud and acts on a trip or a fo
 | Every way with its cost | MoveAU's trip briefing: TfNSW Trip Planner journeys with Opal fares from TfNSW's fare tables, fuel from NSW FuelCheck prices and the car in Profile | Tolls are not known. Fares are estimates from the published tables, not what Opal charges on the day. |
 | Places to eat | OpenStreetMap through the Overpass API (`OVERPASS_URL`: `overpass-api.de`, then the `overpass.kumi.systems` and `overpass.private.coffee` mirrors when one fails; overpass-api.de refused connections from Render on 8 Dec 2026), cached an hour per square kilometre | Free, ODbL, attribution shown. Public Overpass servers have fair-use limits; heavy use needs an own copy. No ratings or prices. |
 
-The router and Photon can be swapped on the server (`VALHALLA_URL`, `GEOCODER_URL`) without an app update.
+The router and Photon can be swapped on the server (`VALHALLA_URL`, `GEOCODER_URL`) without an app update. **Backup routers (16 Dec 2026):** when Google refuses and Valhalla cannot answer, the server tries OSRM (FOSSGIS's routing.openstreetmap.de, then the OSRM project's demo server, car only; `OSRM_URLS`), credited "routed by OSRM (backup router)". OSRM cannot keep away from a reported closure, so a route through one is dropped, and it gives no speed limits. The "Google Maps refused directions" message shows only when every router fails. Why Valhalla failed is now logged (the reason only, never the places).
 
 ## In-app updates
 
