@@ -101,8 +101,8 @@ export function RoutineCard({ settings, update }: { settings: Settings; update: 
         </label>
       </div>
       <div className="routine-places">
-        <PlaceField label="Home" value={toSpot(routine.home)} here={false} onHere={() => undefined} onPick={(spot) => patch({ home: fromSpot(spot) })} />
-        <PlaceField label="Work" value={toSpot(routine.work)} here={false} onHere={() => undefined} onPick={(spot) => patch({ work: fromSpot(spot) })} />
+        <PlaceField label="Home" value={toSpot(routine.home)} here={false} onClear={() => patch({ home: null })} onHere={() => undefined} onPick={(spot) => patch({ home: fromSpot(spot) })} />
+        <PlaceField label="Work" value={toSpot(routine.work)} here={false} onClear={() => patch({ work: null })} onHere={() => undefined} onPick={(spot) => patch({ work: fromSpot(spot) })} />
       </div>
       <div className="segmented" role="group" aria-label="How to get there" style={{ marginTop: 12 }}>
         {([['auto', 'Best way'], ['public_transport', 'Public transport'], ['drive', 'Drive']] as const).map(([mode, label]) => (

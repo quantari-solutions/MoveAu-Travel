@@ -63,7 +63,7 @@ export function Go() {
       </header>
       <div className="go-search">
         <div className="go-field">
-          <PlaceField label="To" value={to} here={false} onPick={(spot) => { setNote(null); setTo(spot); }} onHere={() => undefined} />
+          <PlaceField label="To" value={to} here={false} onClear={() => { setNote(null); setTo(null); }} onPick={(spot) => { setNote(null); setTo(spot); }} onHere={() => undefined} />
         </div>
         <button
           type="button"

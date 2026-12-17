@@ -2651,6 +2651,41 @@ button.row:active {
 .place-field {
   position: relative;
 }
+/* The field with its × to clear it; Safari's own clear button is hidden so there is one, big enough to tap. */
+.place-input {
+  position: relative;
+}
+.place-input input {
+  width: 100%;
+  padding-right: 48px;
+}
+.place-input input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+  display: none;
+}
+.place-clear {
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  transform: translateY(-50%);
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.place-clear:active {
+  background: rgba(255, 255, 255, 0.08);
+}
+.place-clear svg {
+  width: 18px;
+  height: 18px;
+}
 /* Suggestions under a place field, over what follows, like a maps app's search. */
 .place-suggest {
   position: absolute;

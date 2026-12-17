@@ -201,7 +201,7 @@ interface Suggestion {
  * and OpenStreetMap on the MoveAU server, nearest first. What is typed is
  * not stored or logged.
  */
-export function PlaceField({ label, value, onPick, onHere, here = true }: { label: string; value: Spot | null; onPick: (spot: Spot) => void; onHere: () => void; /** Whether "My location" is offered: only where a trip starts, never where it ends. */ here?: boolean }) {
+export function PlaceField({ label, value, onPick, onHere, onClear, here = true }: { label: string; value: Spot | null; onPick: (spot: Spot) => void; onHere: () => void; /** Removes the chosen place; the × in the field calls it. */ onClear?: () => void; /** Whether "My location" is offered: only where a trip starts, never where it ends. */ here?: boolean }) {
   const [text, setText] = useState(value?.name ?? '');
   const [open, setOpen] = useState(false);
   const [found, setFound] = useState<FoundPlace[] | null>(null);
@@ -211,6 +211,8 @@ export function PlaceField({ label, value, onPick, onHere, here = true }: { labe
   const { fix } = useLocation();
   const listId = useId();
   const input = useRef<HTMLInputElement>(null);
+  const clearRef = useRef(onClear);
+  clearRef.current = onClear;
 
   // Shows the chosen place again when the field is not being edited (also after Swap).
   useEffect(() => {
@@ -220,7 +222,10 @@ export function PlaceField({ label, value, onPick, onHere, here = true }: { labe
   useEffect(() => {
     const field = input.current;
     if (!field) return;
-    const onSearch = () => setText(field.value);
+    const onSearch = () => {
+      setText(field.value);
+      if (!field.value) clearRef.current?.();
+    };
     field.addEventListener('search', onSearch);
     return () => field.removeEventListener('search', onSearch);
   }, []);
@@ -284,6 +289,17 @@ export function PlaceField({ label, value, onPick, onHere, here = true }: { labe
     setOpen(false);
     setText(shown.current?.name ?? '');
   };
+  // The × empties the field and forgets the chosen place, and leaves the field ready to type a new one.
+  const clear = () => {
+    tap();
+    shown.current = null;
+    setText('');
+    setFound(null);
+    setNote(null);
+    onClear?.();
+    setOpen(true);
+    input.current?.focus();
+  };
   const pick = (item: Suggestion) => {
     tap();
     setOpen(false);
@@ -299,6 +315,7 @@ export function PlaceField({ label, value, onPick, onHere, here = true }: { labe
   return (
     <div className="trip-field place-field">
       <label className="trip-field-label" htmlFor={`${listId}-input`}>{label}</label>
+      <div className="place-input">
       <input
         ref={input}
         id={`${listId}-input`}
@@ -341,6 +358,12 @@ export function PlaceField({ label, value, onPick, onHere, here = true }: { labe
           }
         }}
       />
+      {text ? (
+        <button type="button" className="place-clear" aria-label={`Clear ${label}`} onMouseDown={(event) => event.preventDefault()} onClick={clear}>
+          <Icon name="close" />
+        </button>
+      ) : null}
+      </div>
       {open && (suggestions.length > 0 || typing) ? (
         <div className="place-suggest" id={listId} role="listbox" aria-label={`${label} suggestions`} onMouseDown={(event) => event.preventDefault()}>
           {suggestions.map((item, index) => (
@@ -567,7 +590,7 @@ function PlanTrip({ settings, theme }: { settings: Settings; theme: 'dark' | 'li
     <>
       <form className="trip-form card" onSubmit={submit} aria-label="Plan a trip">
         <div className="trip-places">
-          <PlaceField label="From" value={from} onPick={(spot) => { setNote(null); fromTouched.current = spot.name !== HERE; setFrom(spot); }} onHere={() => { fromTouched.current = false; void pickHere('from')(); }} />
+          <PlaceField label="From" value={from} onClear={() => { setNote(null); fromTouched.current = true; setFrom(null); }} onPick={(spot) => { setNote(null); fromTouched.current = spot.name !== HERE; setFrom(spot); }} onHere={() => { fromTouched.current = false; void pickHere('from')(); }} />
           <button
             type="button"
             className="icon-btn trip-swap"
@@ -581,7 +604,7 @@ function PlanTrip({ settings, theme }: { settings: Settings; theme: 'dark' | 'li
           >
             <Icon name="swap" />
           </button>
-          <PlaceField label="To" value={to} here={false} onPick={(spot) => { setNote(null); setTo(spot); }} onHere={() => void pickHere('to')()} />
+          <PlaceField label="To" value={to} here={false} onClear={() => { setNote(null); setTo(null); }} onPick={(spot) => { setNote(null); setTo(spot); }} onHere={() => void pickHere('to')()} />
         </div>
         <div className="segmented" role="group" aria-label="When">
           {([['now', 'Leave now'], ['depart', 'Leave at'], ['arrive', 'Arrive by']] as Array<[When, string]>).map(([choice, label]) => (
