@@ -64,6 +64,17 @@ describe('live location sharing', () => {
     await app.close();
   });
 
+  it('lets the phone app send and stop a share across origins (the preflight allows PUT and DELETE)', async () => {
+    const { app } = await server();
+    for (const method of ['PUT', 'DELETE']) {
+      const preflight = await app.inject({ method: 'OPTIONS', url: '/api/v1/share/abcdefghijklmnopqrstuv', headers: { origin: 'capacitor://localhost', 'access-control-request-method': method, 'access-control-request-headers': 'authorization,content-type' } });
+      expect(preflight.statusCode).toBe(204);
+      expect(String(preflight.headers['access-control-allow-methods'])).toContain(method);
+      expect(preflight.headers['access-control-allow-origin']).toBe('capacitor://localhost');
+    }
+    await app.close();
+  });
+
   it('never writes a share id to the log', () => {
     expect(logPath('/api/v1/share/AbCdEfGhIjKlMnOpQrStUv')).toBe('/api/v1/share/:id');
     expect(logPath('/api/v1/share')).toBe('/api/v1/share');

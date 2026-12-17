@@ -122,7 +122,7 @@ export async function buildServer(options: ServerOptions): Promise<FastifyInstan
 
   // Recordings for cloud hearing arrive as raw audio bodies; the route caps them at MAX_HEARING_BYTES.
   app.addContentTypeParser(/^(?:audio\/.+|video\/webm|application\/octet-stream)$/i, { parseAs: 'buffer', bodyLimit: MAX_HEARING_BYTES }, (_request, body, done) => done(null, body));
-  await app.register(cors, { origin: corsOrigins(options.config), methods: ['GET', 'POST'], maxAge: 600 });
+  await app.register(cors, { origin: corsOrigins(options.config), methods: ['GET', 'POST', 'PUT', 'DELETE'], maxAge: 600 });
   // Ask MoveAU reads other endpoints through inject(); those internal calls carry a per-process token and skip the per-IP limit.
   const internalToken = randomUUID();
   const upstreamFetch = options.fetch ?? fetch;
