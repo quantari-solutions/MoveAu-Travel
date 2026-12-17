@@ -164,17 +164,20 @@ export const envSchema = z.object({
 
   /**
    * Cloud hearing: what the traveller says to the microphone is transcribed
-   * by ElevenLabs Scribe or Google Cloud Speech-to-Text, which understand
-   * Australian accents and place names far better than the phones' own
-   * recognisers. Off by default; it also needs ENABLE_PAID_APIS, a budget and
-   * the provider's key. Without it the phone's own recogniser listens. Only the
+   * by OpenAI (the model behind ChatGPT's voice typing), ElevenLabs Scribe or
+   * Google Cloud Speech-to-Text, which understand Australian accents and place
+   * names far better than the phones' own recognisers. On by default, but it
+   * also needs ENABLE_PAID_APIS, a budget and a provider's key. Without it the phone's own recogniser listens. Only the
    * recording goes to the service, never a location or an account.
    */
-  ENABLE_SPOKEN_HEARING: bool(false),
-  SPOKEN_HEARING_PROVIDER: z.enum(['elevenlabs', 'google']).default('elevenlabs'),
-  /** ElevenLabs: scribe_v2 (falls back to scribe_v1 when the account cannot use it). Google: latest_short or default. */
+  ENABLE_SPOKEN_HEARING: bool(true),
+  /** auto: OpenAI when OPENAI_API_KEY is set, else ElevenLabs when its key is set, else Google. */
+  SPOKEN_HEARING_PROVIDER: z.enum(['auto', 'openai', 'elevenlabs', 'google']).default('auto'),
+  /** OpenAI's key, for its speech-to-text (gpt-4o-transcribe). Server only. */
+  OPENAI_API_KEY: optionalSecret,
+  /** OpenAI: gpt-4o-transcribe (falls back to whisper-1). ElevenLabs: scribe_v2 (falls back to scribe_v1 when the account cannot use it). Google: latest_short or default. */
   SPOKEN_HEARING_MODEL: z.string().trim().default(''),
-  /** Google Cloud Speech-to-Text key; when empty, GOOGLE_TTS_API_KEY is used (one key with both APIs enabled). */
+  /** Google Cloud Speech-to-Text key; when empty, GOOGLE_TTS_API_KEY, is used (one key with both APIs enabled). */
   GOOGLE_SPEECH_API_KEY: optionalSecret,
   /** Seconds of audio transcribed per calendar month (UTC); 0 stops it. 36,000 is ten hours. */
   SPOKEN_HEARING_MONTHLY_SECONDS: nonNegativeInt(36_000),
@@ -297,6 +300,21 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
  * Paid integrations need three things: their own flag, the global
  * ENABLE_PAID_APIS switch, and an approved budget above zero.
  */
+/**
+ * Which service hears the traveller, and with which key. 'auto' takes OpenAI
+ * when its key is set, else ElevenLabs, else Google's Speech-to-Text key.
+ * Null provider key means no key is set for the chosen service.
+ */
+export function hearingChoice(config: AppConfig): { provider: 'openai' | 'elevenlabs' | 'google'; key: string | null; keyName: string } {
+  const google = config.GOOGLE_SPEECH_API_KEY || config.GOOGLE_TTS_API_KEY || null;
+  const pick = config.SPOKEN_HEARING_PROVIDER === 'auto'
+    ? config.OPENAI_API_KEY ? 'openai' : config.ELEVENLABS_API_KEY ? 'elevenlabs' : google ? 'google' : 'openai'
+    : config.SPOKEN_HEARING_PROVIDER;
+  if (pick === 'openai') return { provider: 'openai', key: config.OPENAI_API_KEY || null, keyName: 'OPENAI_API_KEY' };
+  if (pick === 'elevenlabs') return { provider: 'elevenlabs', key: config.ELEVENLABS_API_KEY || null, keyName: 'ELEVENLABS_API_KEY' };
+  return { provider: 'google', key: google, keyName: 'GOOGLE_SPEECH_API_KEY (or GOOGLE_TTS_API_KEY)' };
+}
+
 export function paidApiAllowed(config: AppConfig, providerFlag: boolean): { allowed: boolean; reason: string } {
   if (!providerFlag) return { allowed: false, reason: 'Provider flag is off.' };
   if (!config.ENABLE_PAID_APIS) return { allowed: false, reason: 'ENABLE_PAID_APIS is false.' };

@@ -388,14 +388,14 @@ export interface VoiceStatus {
   model?: string | null;
   maxCharacters: number;
   /** Whether the server turns recorded speech into text (cloud hearing), and its limits. */
-  hearing?: { available: boolean; reason: string | null; provider: 'elevenlabs' | 'google' | null; model: string | null; maxSeconds: number; maxBytes: number };
+  hearing?: { available: boolean; reason: string | null; provider: 'openai' | 'elevenlabs' | 'google' | null; model: string | null; maxSeconds: number; maxBytes: number };
 }
 
 /** What the server heard in a recording: the words, then other readings of them. */
 export interface Heard {
   text: string;
   alternatives: string[];
-  provider: 'elevenlabs' | 'google';
+  provider: 'openai' | 'elevenlabs' | 'google';
   model: string;
 }
 

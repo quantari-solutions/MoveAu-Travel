@@ -1,8 +1,10 @@
 /**
  * Cloud hearing: a recording of what the traveller said, transcribed by a
  * speech-to-text service that knows Australian accents and place names far
- * better than the phones' own recognisers. ElevenLabs Scribe takes almost any
- * recording; Google Cloud Speech-to-Text takes Opus in WebM or Ogg.
+ * better than the phones' own recognisers. OpenAI's transcription model (the
+ * one behind ChatGPT's voice typing) and ElevenLabs Scribe take almost any
+ * recording, iPhone m4a included; Google Cloud Speech-to-Text takes Opus in
+ * WebM or Ogg.
  *
  * Both are paid, so this stays off until the key, ENABLE_SPOKEN_HEARING,
  * ENABLE_PAID_APIS and a budget are set, and a monthly cap on seconds of
@@ -13,12 +15,12 @@
  * carry counts and timings only, never the words or the audio.
  */
 
-export type SpokenHearingProvider = 'elevenlabs' | 'google';
+export type SpokenHearingProvider = 'openai' | 'elevenlabs' | 'google';
 
 export interface SpokenHearingOptions {
   provider: SpokenHearingProvider;
   apiKey: string;
-  /** ElevenLabs: scribe_v2 (default), scribe_v1. Google: latest_short (default) or default. */
+  /** OpenAI: gpt-4o-transcribe (default), gpt-4o-mini-transcribe, whisper-1. ElevenLabs: scribe_v2 (default), scribe_v1. Google: latest_short (default) or default. */
   model?: string;
   /** Seconds of audio allowed per calendar month (UTC); 0 stops it. */
   monthlySeconds: number;
@@ -40,9 +42,9 @@ export interface Heard {
 export const MAX_HEARING_SECONDS = 30;
 export const MAX_HEARING_BYTES = 2 * 1024 * 1024;
 
-export const DEFAULT_HEARING_MODEL: Record<SpokenHearingProvider, string> = { elevenlabs: 'scribe_v2', google: 'latest_short' };
+export const DEFAULT_HEARING_MODEL: Record<SpokenHearingProvider, string> = { openai: 'gpt-4o-transcribe', elevenlabs: 'scribe_v2', google: 'latest_short' };
 /** The model each provider is retried with when the configured one is refused (an account without the newer model). */
-const FALLBACK_HEARING_MODEL: Record<SpokenHearingProvider, string | null> = { elevenlabs: 'scribe_v1', google: 'default' };
+const FALLBACK_HEARING_MODEL: Record<SpokenHearingProvider, string | null> = { openai: 'whisper-1', elevenlabs: 'scribe_v1', google: 'default' };
 
 export class SpokenHearingError extends Error {
   /** Set when the provider refused the request in a way that may mean the model is not available to the account. */
@@ -72,6 +74,13 @@ export function fileNameFor(contentType: string): string {
 }
 
 const tidy = (text: string) => text.replace(/\s+/g, ' ').trim();
+
+/**
+ * Words the transcriber is primed with, so Sydney place names come out spelt
+ * right ("Tallawong", not "tall a wrong"). Fixed text: nothing about the traveller.
+ */
+export const HEARING_HINT =
+  'Someone in Sydney, Australia, saying where they want to go, sometimes by car or public transport. Places like Parramatta, Schofields, Tallawong, Bella Vista, Kellyville, Rouse Hill, Castle Hill, Blacktown, Burwood, Chatswood, Strathfield, Liverpool, Penrith, Wynyard, Circular Quay, Westmead.';
 
 export class SpokenHearing {
   private month = '';
@@ -133,7 +142,8 @@ export class SpokenHearing {
   /** Asks the provider; a model the account cannot use is swapped for the fallback once, for this and later requests. */
   private async ask(audio: Buffer, contentType: string, model: string): Promise<Heard> {
     try {
-      return this.options.provider === 'google' ? await this.google(audio, contentType, model) : await this.elevenLabs(audio, contentType, model);
+      const provider = this.options.provider;
+      return provider === 'openai' ? await this.openAi(audio, contentType, model) : provider === 'google' ? await this.google(audio, contentType, model) : await this.elevenLabs(audio, contentType, model);
     } catch (error) {
       const fallback = FALLBACK_HEARING_MODEL[this.options.provider];
       const refused = error instanceof SpokenHearingError && error.modelRefused;
@@ -144,6 +154,29 @@ export class SpokenHearing {
       }
       throw error;
     }
+  }
+
+  private async openAi(audio: Buffer, contentType: string, model: string): Promise<Heard> {
+    const form = new FormData();
+    form.set('model', model);
+    form.set('language', 'en');
+    form.set('prompt', HEARING_HINT);
+    form.set('response_format', 'json');
+    form.set('file', new Blob([new Uint8Array(audio)], { type: contentType.split(';')[0]!.trim() || 'application/octet-stream' }), fileNameFor(contentType));
+    const response = await this.options.fetch('https://api.openai.com/v1/audio/transcriptions', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${this.options.apiKey}`, Accept: 'application/json' },
+      body: form,
+      signal: AbortSignal.timeout(20_000),
+    });
+    if (!response.ok) {
+      const refused = response.status === 400 || response.status === 403 || response.status === 404;
+      throw Object.assign(new SpokenHearingError(response.status === 429 ? 503 : 502, `OpenAiHttp${response.status}`, 'Cloud hearing did not answer.'), { modelRefused: refused });
+    }
+    const body = (await response.json()) as { text?: string };
+    // A spoken destination is not a sentence: drop the full stop the model adds.
+    const text = tidy(body.text ?? '').replace(/[.!?]+$/, '');
+    return { text, alternatives: text ? [text] : [], provider: 'openai', model };
   }
 
   private async elevenLabs(audio: Buffer, contentType: string, model: string): Promise<Heard> {

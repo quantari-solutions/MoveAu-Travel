@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { loadConfig } from '@moveau/configuration';
+import { hearingChoice, loadConfig } from '@moveau/configuration';
 import { MemoryStore, seedStore } from '@moveau/database';
 import { buildServer } from '../src/index';
-import { SpokenHearing, fileNameFor, googleEncoding } from '../src/spoken-hearing';
+import { HEARING_HINT, SpokenHearing, fileNameFor, googleEncoding } from '../src/spoken-hearing';
+import { createSpokenHearing } from '../src/server';
 import { SpokenVoice } from '../src/spoken-voice';
 
 const NOW = Date.parse('2026-12-12T09:00:00+11:00');
@@ -28,6 +29,46 @@ describe('cloud hearing', () => {
     expect(events).toEqual([{ event: 'spoken-hearing', provider: 'elevenlabs', model: 'scribe_v2', ok: true, seconds: 7, bytes: WEBM.length, words: 12, ms: 0 }]);
     expect(JSON.stringify(events)).not.toContain('Parramatta');
     expect(hearing.usage()).toEqual({ month: '2026-12', seconds: 7, limit: 600 });
+  });
+
+  it('sends an iPhone recording to OpenAI (as in ChatGPT) with Sydney place hints, and drops the trailing full stop', async () => {
+    const M4A = Buffer.from('fake-m4a-bytes');
+    const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
+      expect(String(input)).toBe('https://api.openai.com/v1/audio/transcriptions');
+      expect((init?.headers as Record<string, string>).Authorization).toBe('Bearer sk-test');
+      const form = init?.body as FormData;
+      expect(form.get('model')).toBe('gpt-4o-transcribe');
+      expect(form.get('language')).toBe('en');
+      expect(form.get('prompt')).toBe(HEARING_HINT);
+      expect((form.get('file') as File).name).toBe('said.m4a');
+      return new Response(JSON.stringify({ text: ' Drive to Tallawong station. ' }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }) as typeof fetch;
+    const hearing = new SpokenHearing({ provider: 'openai', apiKey: 'sk-test', monthlySeconds: 600, fetch: fetchImpl, now: () => NOW });
+    expect(await hearing.hear(M4A, 'audio/mp4', 3)).toEqual({ text: 'Drive to Tallawong station', alternatives: ['Drive to Tallawong station'], provider: 'openai', model: 'gpt-4o-transcribe' });
+  });
+
+  it('falls back to whisper-1 when the account cannot use gpt-4o-transcribe', async () => {
+    const models: string[] = [];
+    const fetchImpl = (async (_input: string | URL | Request, init?: RequestInit) => {
+      const model = String((init?.body as FormData).get('model'));
+      models.push(model);
+      if (model === 'gpt-4o-transcribe') return new Response('{}', { status: 404 });
+      return new Response(JSON.stringify({ text: 'Bella Vista' }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }) as typeof fetch;
+    const hearing = new SpokenHearing({ provider: 'openai', apiKey: 'k', monthlySeconds: 600, fetch: fetchImpl, now: () => NOW });
+    expect((await hearing.hear(WEBM, 'audio/webm', 2)).model).toBe('whisper-1');
+    expect(models).toEqual(['gpt-4o-transcribe', 'whisper-1']);
+  });
+
+  it('picks OpenAI first when its key is set, then ElevenLabs, then Google; hearing is on unless switched off', () => {
+    expect(loadConfig({}).ENABLE_SPOKEN_HEARING).toBe(true);
+    expect(hearingChoice(loadConfig({}))).toMatchObject({ provider: 'openai', key: null, keyName: 'OPENAI_API_KEY' });
+    expect(hearingChoice(loadConfig({ OPENAI_API_KEY: 'o', ELEVENLABS_API_KEY: 'e' }))).toMatchObject({ provider: 'openai', key: 'o' });
+    expect(hearingChoice(loadConfig({ ELEVENLABS_API_KEY: 'e', GOOGLE_TTS_API_KEY: 'g' }))).toMatchObject({ provider: 'elevenlabs', key: 'e' });
+    expect(hearingChoice(loadConfig({ GOOGLE_TTS_API_KEY: 'g' }))).toMatchObject({ provider: 'google', key: 'g' });
+    expect(hearingChoice(loadConfig({ SPOKEN_HEARING_PROVIDER: 'google', OPENAI_API_KEY: 'o', GOOGLE_SPEECH_API_KEY: 's' }))).toMatchObject({ provider: 'google', key: 's' });
+    expect(createSpokenHearing(loadConfig({}), fetch, () => undefined)).toBeNull();
+    expect(createSpokenHearing(loadConfig({ OPENAI_API_KEY: 'o' }), fetch, () => undefined)?.provider).toBe('openai');
   });
 
   it('falls back to scribe_v1 when the account cannot use the newer model, and keeps using it', async () => {

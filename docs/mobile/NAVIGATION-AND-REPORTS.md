@@ -288,7 +288,7 @@ Every search list (Drive search, Directions, Public Transport) shows a station o
 - Recording stops by itself about 1.6 seconds after you stop talking (up to 28 seconds). "Working out what you said…" shows while the server listens.
 - If the server does not offer hearing, or fails, the phone's own recogniser is used, as before. Android now asks for the microphone (`RECORD_AUDIO`).
 - Privacy: the recording goes to the hearing service and nowhere else, is not kept, and the words are never logged (the log carries counts, bytes and seconds only). `GET /api/v1/voice/status` reports `hearing.available` and the reason when it is off.
-- Server setup: `ENABLE_SPOKEN_HEARING=true`, `SPOKEN_HEARING_PROVIDER=elevenlabs` (uses `ELEVENLABS_API_KEY`) or `google` (uses `GOOGLE_SPEECH_API_KEY`), `ENABLE_PAID_APIS=true` and a `MONTHLY_API_BUDGET_AUD` above 0. The month is capped at `SPOKEN_HEARING_MONTHLY_SECONDS` (default 36,000 = 10 hours). See `docs/deployment/RENDER.md`.
+- Server setup: set `OPENAI_API_KEY` and hearing uses OpenAI's `gpt-4o-transcribe` (as in ChatGPT), primed with Sydney place names (`SPOKEN_HEARING_PROVIDER=auto`, the default; `ENABLE_SPOKEN_HEARING` is on by default). Or `SPOKEN_HEARING_PROVIDER=elevenlabs` (uses `ELEVENLABS_API_KEY`) or `google` (uses `GOOGLE_SPEECH_API_KEY`; cannot take iPhone recordings). Also `ENABLE_PAID_APIS=true` and a `MONTHLY_API_BUDGET_AUD` above 0. The month is capped at `SPOKEN_HEARING_MONTHLY_SECONDS` (default 36,000 = 10 hours). See `docs/deployment/RENDER.md`.
 
 ## A more human voice (12 Dec 2026)
 

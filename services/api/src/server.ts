@@ -5,7 +5,7 @@ import rateLimit from '@fastify/rate-limit';
 import fastifyStatic from '@fastify/static';
 import swagger from '@fastify/swagger';
 import Fastify, { type FastifyInstance } from 'fastify';
-import { corsOrigins, paidApiAllowed, type AppConfig } from '@moveau/configuration';
+import { corsOrigins, hearingChoice, paidApiAllowed, type AppConfig } from '@moveau/configuration';
 import type { DataStore } from '@moveau/database';
 import { createAdapters, type ProviderAdapter } from '@moveau/provider-adapters';
 import { createClaudeUnderstander, type Understander } from './assistant-claude';
@@ -262,13 +262,13 @@ export function createSpokenVoice(config: AppConfig, fetchImpl: typeof fetch, lo
   return new SpokenVoice({ provider: config.SPOKEN_VOICE_PROVIDER, apiKey, voice: config.SPOKEN_VOICE_NAME, model: config.SPOKEN_VOICE_MODEL, monthlyCharacters: config.SPOKEN_VOICE_MONTHLY_CHARACTERS, fetch: fetchImpl, log });
 }
 
-/** The key for cloud hearing: ElevenLabs', or Google's Speech-to-Text key, which can be the Text-to-Speech key with both APIs enabled on it. */
+/** The key for cloud hearing, for the service hearingChoice picks (OpenAI first when its key is set). */
 export function hearingKey(config: AppConfig): string | null {
-  return (config.SPOKEN_HEARING_PROVIDER === 'google' ? config.GOOGLE_SPEECH_API_KEY || config.GOOGLE_TTS_API_KEY : config.ELEVENLABS_API_KEY) || null;
+  return hearingChoice(config).key;
 }
 
 export function createSpokenHearing(config: AppConfig, fetchImpl: typeof fetch, log: (event: Record<string, unknown>) => void): SpokenHearing | null {
-  const apiKey = hearingKey(config);
-  if (!apiKey) return null;
-  return new SpokenHearing({ provider: config.SPOKEN_HEARING_PROVIDER, apiKey, model: config.SPOKEN_HEARING_MODEL, monthlySeconds: config.SPOKEN_HEARING_MONTHLY_SECONDS, fetch: fetchImpl, log });
+  const { provider, key } = hearingChoice(config);
+  if (!key) return null;
+  return new SpokenHearing({ provider, apiKey: key, model: config.SPOKEN_HEARING_MODEL, monthlySeconds: config.SPOKEN_HEARING_MONTHLY_SECONDS, fetch: fetchImpl, log });
 }
