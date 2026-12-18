@@ -182,7 +182,7 @@ export function Saved({ saved, toggle, isSaved, go, settings, update }: { saved:
   const restaurants = saved.filter((item) => item.kind === 'restaurant');
   return (
     <div className="page">
-      <ScreenTitle title="Extras" sub="Parking, fuel, traffic and live transport for the Drive map, and your saved places (kept on this device only)." />
+      <ScreenTitle title="Extras" sub="What is near you now, the Drive map's layers, and your saved places (kept on this device only)." />
       <MapExtras settings={settings} update={update} go={go} />
       <Card title="Favourite restaurants">
         {restaurants.length ? (

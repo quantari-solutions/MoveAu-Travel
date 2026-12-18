@@ -28,7 +28,7 @@ import { carLayer3d, type CarLayer } from '../carLayer3d';
 import { Directions } from './Directions';
 import { ShareSheet } from './ShareSheet';
 import { useLiveShare } from '../liveShare';
-import { setLayers as saveLayers, useMapLayers, type LayerKey } from '../mapLayers';
+import { LAYER_ICONS, LAYER_KEYS, LAYER_LABELS, setLayers as saveLayers, toggleLayer, useMapLayers, type LayerKey } from '../mapLayers';
 import { VoiceCommand } from '../VoiceCommand';
 import { AccessibleSheet, FacilitySheet, FuelSheet, IncidentSheet, Levels, MeSheet, SegmentSheet, VehicleSheet } from './Sheets';
 
@@ -209,6 +209,11 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
     [layers.transport, area?.key, modesKey],
     15_000,
   );
+  const toggleMode = (mode: (typeof MAP_MODES)[number]['mode']) => {
+    tap();
+    const on = settings.transitModes.includes(mode);
+    onSettings({ transitModes: on ? settings.transitModes.filter((entry) => entry !== mode) : [...settings.transitModes, mode] });
+  };
   const vehicleNote = vehicles.data?.meta.notices.find((notice) => notice.startsWith('Showing the nearest')) ?? null;
 
   // Create the map once.
@@ -934,7 +939,15 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
             </button>
             <VoiceCommand settings={settings} update={onSettings} navigating={false} />
           </div>
-          {waiting ? <div className="map-chips"><span className="chip glass calm" role="status">Updating live data…</span></div> : null}
+          <div className="map-chips" role="toolbar" aria-label="Show on the map">
+            {LAYER_KEYS.map((key) => (
+              <button key={key} type="button" className="chip glass" aria-pressed={layers[key]} onClick={() => { tap(); toggleLayer(key); }}>
+                <Icon name={LAYER_ICONS[key]} />
+                {LAYER_LABELS[key]}
+              </button>
+            ))}
+            {waiting ? <span className="chip glass calm" role="status">Updating live data…</span> : null}
+          </div>
           {satelliteWords ? <div className="map-note-inline glass" role="status">{satelliteWords}</div> : null}
           {share ? (
             <div className="map-note-inline glass onboard-note sharing-note" role="status">
@@ -950,9 +963,29 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
               <button type="button" className="link-btn" onClick={rideAlong} aria-pressed={riding}>{riding ? 'Riding along · stop' : 'Ride along'}</button>
             </div>
           ) : null}
+          {layers.parking ? (
+            <div className="map-chips mode-chips" role="radiogroup" aria-label="Which parking bays to show">
+              <button type="button" className="chip glass small" role="radio" aria-checked={bays === 'standard'} aria-pressed={bays === 'standard'} onClick={() => { tap(); saveLayers({ bays: 'standard' }); }}>
+                <Icon name="parking" /> Standard bays
+              </button>
+              <button type="button" className="chip glass small" role="radio" aria-checked={bays === 'accessible'} aria-pressed={bays === 'accessible'} onClick={() => { tap(); saveLayers({ bays: 'accessible' }); }}>
+                <Icon name="accessible" /> Accessible bays
+              </button>
+            </div>
+          ) : null}
           {accessibleNote ? <div className="map-note-inline glass" role="status">{accessibleNote}</div> : null}
+          {layers.transport ? (
+            <div className="map-chips mode-chips" role="toolbar" aria-label="Kinds of transport to show">
+              {MAP_MODES.map((entry) => (
+                <button key={entry.mode} type="button" className="chip glass small" aria-pressed={settings.transitModes.includes(entry.mode)} onClick={() => toggleMode(entry.mode)}>
+                  <span className="mode-dot" style={{ background: entry.colour }} aria-hidden="true" />
+                  {entry.label}
+                </button>
+              ))}
+            </div>
+          ) : null}
           {layers.transport && vehicleNote ? <div className="map-note-inline glass" role="status">{vehicleNote}</div> : null}
-          {layers.transport && !shownModes.length ? <div className="map-note-inline glass" role="status">Choose at least one kind of transport to show, on the Extras tab.</div> : null}
+          {layers.transport && !shownModes.length ? <div className="map-note-inline glass" role="status">Choose at least one kind of transport to show.</div> : null}
         </div>
       ) : null}
 
