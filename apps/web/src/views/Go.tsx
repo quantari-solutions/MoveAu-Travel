@@ -8,7 +8,7 @@ import { tap } from '../native';
 import { searchPlaces } from '../places';
 import { useVoiceInput } from '../voice';
 import { readHistory, type RecentTrip } from '../recentTrips';
-import { isTripSaved, readSavedTrips, SAVED_TRIPS_MAX, saveTrip, unsaveTrip, type SavedTrip } from '../savedTrips';
+import { isTripSaved, readSavedTrips, renameTrip, SAVED_TRIPS_MAX, saveTrip, tripTitle, unsaveTrip, type SavedTrip } from '../savedTrips';
 import { OpeningNotice } from './OpeningNotice';
 import { PlaceField, type Spot } from './Trips';
 
@@ -24,6 +24,20 @@ export function Go() {
   const [note, setNote] = useState<string | null>(null);
   const [saved, setSaved] = useState<SavedTrip[]>(() => readSavedTrips());
   const [saveNote, setSaveNote] = useState<string | null>(null);
+  /** The saved trip being renamed (by its key), and the name typed so far. */
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const [draft, setDraft] = useState('');
+  const keyOf = (trip: { name: string; location: { lng: number; lat: number } }) => `${trip.name}|${trip.location.lng},${trip.location.lat}`;
+  /** A saved place's own name, like "Home", wherever the place shows. */
+  const titleFor = (place: { name: string; location: { lng: number; lat: number } | null }) => {
+    const location = place.location;
+    const match = location ? saved.find((trip) => keyOf(trip) === keyOf({ name: place.name, location })) : undefined;
+    return match ? tripTitle(match) : place.name;
+  };
+  const finishRename = (trip: SavedTrip) => {
+    setSaved(renameTrip(trip, draft));
+    setRenaming(null);
+  };
   const recent = readHistory().slice(0, 3);
   const toSaved = to ? isTripSaved(saved, to) : false;
   const toggleSave = (spot: Spot) => {
@@ -101,7 +115,7 @@ export function Go() {
       {to ? (
         <div className="go-choices" aria-label={`How to get to ${to.name}`}>
           <div className="go-to-row">
-            <p className="go-to">How do you want to get to <strong>{to.name}</strong>?</p>
+            <p className="go-to">How do you want to get to <strong>{titleFor(to)}</strong>?</p>
             <button type="button" className={`go-save${toSaved ? ' on' : ''}`} aria-pressed={toSaved} onClick={() => toggleSave(to)}>
               <Icon name="saved" /> {toSaved ? 'Saved' : 'Save trip'}
             </button>
@@ -140,7 +154,7 @@ export function Go() {
                   <button type="button" className="cell history-cell" onClick={() => again(item)} aria-label={`${item.kind === 'drive' ? 'Drive' : 'Public transport'} from ${item.from.name} to ${item.to.name}, again`}>
                     <span className="cell-icon accent"><Icon name={item.kind === 'drive' ? 'map' : 'trips'} /></span>
                     <span className="cell-main">
-                      <span className="cell-title">{item.to.name}</span>
+                      <span className="cell-title">{titleFor(item.to)}</span>
                       <span className="cell-sub">{item.kind === 'drive' ? 'Drive' : 'Public transport'} from {item.from.name}</span>
                     </span>
                   </button>
@@ -162,15 +176,41 @@ export function Go() {
         {saved.length ? (
           <ul className="cells">
             {saved.map((trip) => (
-              <li key={`${trip.name}|${trip.location.lng}`} className="history-row">
-                <button type="button" className="cell history-cell" onClick={() => { tap(); setNote(null); setSaveNote(null); setTo({ name: trip.name, location: trip.location, ...(trip.stopId ? { stopId: trip.stopId } : {}), ...(trip.googleId ? { googleId: trip.googleId } : {}) }); }} aria-label={`${trip.name}: choose Drive or Public transport`}>
-                  <span className="cell-icon accent"><Icon name="saved" /></span>
-                  <span className="cell-main">
-                    <span className="cell-title">{trip.name}</span>
-                    <span className="cell-sub">From your location · tap to go</span>
-                  </span>
-                </button>
-                <button type="button" className="icon-btn history-forget" onClick={() => { tap(); setSaved(unsaveTrip(trip)); setSaveNote(null); }} aria-label={`Remove ${trip.name} from saved`} title="Remove">
+              <li key={keyOf(trip)} className="history-row">
+                {renaming === keyOf(trip) ? (
+                  <form className="cell history-cell saved-rename" onSubmit={(event) => { event.preventDefault(); tap(); finishRename(trip); }}>
+                    <span className="cell-icon accent"><Icon name="edit" /></span>
+                    <span className="cell-main">
+                      <input
+                        className="saved-rename-input"
+                        value={draft}
+                        maxLength={40}
+                        autoFocus
+                        enterKeyHint="done"
+                        placeholder="A name, like Home or Work"
+                        aria-label={`New name for ${trip.name}`}
+                        onChange={(event) => setDraft(event.target.value)}
+                        onKeyDown={(event) => { if (event.key === 'Escape') setRenaming(null); }}
+                      />
+                      <span className="cell-sub">{trip.name}</span>
+                    </span>
+                    <button type="submit" className="btn-outline small">Done</button>
+                  </form>
+                ) : (
+                  <button type="button" className="cell history-cell" onClick={() => { tap(); setNote(null); setSaveNote(null); setTo({ name: trip.name, location: trip.location, ...(trip.stopId ? { stopId: trip.stopId } : {}), ...(trip.googleId ? { googleId: trip.googleId } : {}) }); }} aria-label={`${tripTitle(trip)}: choose Drive or Public transport`}>
+                    <span className="cell-icon accent"><Icon name="saved" /></span>
+                    <span className="cell-main">
+                      <span className="cell-title">{tripTitle(trip)}</span>
+                      <span className="cell-sub">{trip.label ? trip.name : 'From your location · tap to go'}</span>
+                    </span>
+                  </button>
+                )}
+                {renaming === keyOf(trip) ? null : (
+                  <button type="button" className="icon-btn history-forget" onClick={() => { tap(); setDraft(trip.label ?? ''); setRenaming(keyOf(trip)); }} aria-label={`Rename ${tripTitle(trip)}`} title="Rename">
+                    <Icon name="edit" />
+                  </button>
+                )}
+                <button type="button" className="icon-btn history-forget" onClick={() => { tap(); setSaved(unsaveTrip(trip)); setSaveNote(null); if (renaming === keyOf(trip)) setRenaming(null); }} aria-label={`Remove ${tripTitle(trip)} from saved`} title="Remove">
                   <Icon name="close" />
                 </button>
               </li>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_LAYERS, MAP_LAYERS_KEY, readLayers } from './mapLayers';
-import { SAVED_TRIPS_KEY, isTripSaved, readSavedTrips, saveTrip, unsaveTrip } from './savedTrips';
+import { SAVED_TRIPS_KEY, isTripSaved, readSavedTrips, renameTrip, saveTrip, tripTitle, unsaveTrip } from './savedTrips';
 
 const memory = () => {
   const data = new Map<string, string>();
@@ -23,6 +23,18 @@ describe('saved trips', () => {
     expect(saveTrip(at('Bella Vista', 150.95), 6, store).full).toBe(false);
     expect(isTripSaved(readSavedTrips(store), at('Bella Vista', 150.95))).toBe(true);
     expect(readSavedTrips(store)[0]).toEqual({ name: 'Bella Vista', location: { lng: 150.95, lat: -33.8 }, savedAt: 6 });
+  });
+
+  it('renames a saved trip to the traveller own name, and back', () => {
+    const store = memory();
+    const swordfish = at('24 Swordfish St, Nirimba Fields', 150.91);
+    saveTrip(swordfish, 1, store);
+    const [named] = renameTrip(swordfish, '  Home  ', store);
+    expect(tripTitle(named!)).toBe('Home');
+    expect(named!.name).toBe('24 Swordfish St, Nirimba Fields');
+    expect(isTripSaved(readSavedTrips(store), swordfish)).toBe(true);
+    expect(tripTitle(renameTrip(swordfish, '', store)[0]!)).toBe('24 Swordfish St, Nirimba Fields');
+    expect(readSavedTrips(store)[0]).not.toHaveProperty('label');
   });
 
   it('ignores a broken list', () => {

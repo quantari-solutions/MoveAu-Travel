@@ -8,6 +8,8 @@ export interface SavedTrip {
   location: { lng: number; lat: number };
   stopId?: string;
   googleId?: string;
+  /** The traveller's own name for it, like "Home"; the place keeps its real name for directions. */
+  label?: string;
   savedAt: number;
 }
 
@@ -50,6 +52,22 @@ export function saveTrip(place: Omit<SavedTrip, 'savedAt'>, now = Date.now(), st
   if (list.length >= SAVED_TRIPS_MAX) return { list, full: true };
   const entry: SavedTrip = { name: place.name, location: place.location, ...(place.stopId ? { stopId: place.stopId } : {}), ...(place.googleId ? { googleId: place.googleId } : {}), savedAt: now };
   return { list: write(storage, [entry, ...list]), full: false };
+}
+
+/** The name to show: the traveller's own label, or the place's name. */
+export const tripTitle = (trip: SavedTrip) => trip.label || trip.name;
+
+/** Gives a saved trip the traveller's own name (at most 40 characters); an empty name goes back to the place's own. */
+export function renameTrip(place: { name: string; location: { lng: number; lat: number } }, label: string, storage: Store | null = local()): SavedTrip[] {
+  const clean = label.replace(/\s+/g, ' ').trim().slice(0, 40);
+  return write(
+    storage,
+    readSavedTrips(storage).map((item) => {
+      if (!sameTrip(item, place)) return item;
+      const { label: _old, ...rest } = item;
+      return clean && clean !== item.name ? { ...rest, label: clean } : rest;
+    }),
+  );
 }
 
 export function unsaveTrip(place: { name: string; location: { lng: number; lat: number } }, storage: Store | null = local()): SavedTrip[] {

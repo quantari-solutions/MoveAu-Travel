@@ -4872,6 +4872,8 @@ button.row:active {
 .go-save.on { background: var(--primary); color: var(--on-primary); border-color: transparent; }
 .go-save.on svg, .history-forget.on svg { fill: currentColor; }
 .history-forget.on { color: var(--accent-text); }
+.saved-rename { display: flex; align-items: center; gap: 10px; }
+.saved-rename-input { width: 100%; min-width: 0; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--border-accent); background: var(--bg-alt); color: var(--text); font: inherit; font-size: 16px; }
 .extras-chips { position: static; padding: 0; margin: 0 0 10px; flex-wrap: wrap; }
 .extras-open { display: inline-flex; align-items: center; gap: 8px; margin-top: 4px; white-space: nowrap; }
 .extras-open svg, .extras-section .group-title svg { width: 18px; height: 18px; flex: none; }
