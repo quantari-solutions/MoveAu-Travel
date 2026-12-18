@@ -6,7 +6,8 @@ import { useLocation } from '../location';
 import { requestDirections, showOnMap } from '../mapFocus';
 import { tap } from '../native';
 import { ratingLine, ratingWord } from '../places';
-import type { SavedItem } from '../settings';
+import type { SavedItem, Settings } from '../settings';
+import { MapExtras } from './Extras';
 import { useApi } from '../settings';
 
 const EATERY_WORDS: Record<string, string> = { restaurant: 'Restaurant', cafe: 'Cafe', fast_food: 'Fast food', food_court: 'Food court', ice_cream: 'Ice cream', pub: 'Pub', bar: 'Bar' };
@@ -175,13 +176,14 @@ function SavedStation({ item, onRemove, go }: { item: SavedItem; onRemove: () =>
   );
 }
 
-export function Saved({ saved, toggle, isSaved, go }: { saved: SavedItem[]; toggle: (item: Omit<SavedItem, 'savedAt'>) => void; isSaved: (id: string) => boolean; go: (tab: string) => void }) {
+export function Saved({ saved, toggle, isSaved, go, settings, update }: { saved: SavedItem[]; toggle: (item: Omit<SavedItem, 'savedAt'>) => void; isSaved: (id: string) => boolean; go: (tab: string) => void; settings: Settings; update: (patch: Partial<Settings>) => void }) {
   const carParks = saved.filter((item) => item.kind === 'car_park');
   const stations = saved.filter((item) => item.kind === 'fuel_station');
   const restaurants = saved.filter((item) => item.kind === 'restaurant');
   return (
     <div className="page">
-      <ScreenTitle title="Saved" sub="Your places, saved on this device only. Nothing is uploaded." />
+      <ScreenTitle title="Extras" sub="Parking, fuel, traffic and live transport for the Drive map, and your saved places (kept on this device only)." />
+      <MapExtras settings={settings} update={update} go={go} />
       <Card title="Favourite restaurants">
         {restaurants.length ? (
           <div className="list" style={{ marginBottom: 14 }}>
@@ -207,7 +209,7 @@ export function Saved({ saved, toggle, isSaved, go }: { saved: SavedItem[]; togg
       </Card>
       <Card title="Fuel stations">
         {stations.length === 0 ? (
-          <div className="empty">Turn on the Fuel layer on the map and save a station.</div>
+          <div className="empty">Turn on Fuel above, open a station on the Drive map and save it.</div>
         ) : (
           <div className="list">
             {stations.map((item) => (

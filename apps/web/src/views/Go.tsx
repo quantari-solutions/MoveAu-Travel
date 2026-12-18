@@ -3,11 +3,12 @@ import type { Place } from '../api';
 import { Icon } from '../components';
 import { spokenTrip } from '../go';
 import { startLocation, useLocation } from '../location';
-import { requestDirections, requestTrip } from '../mapFocus';
+import { requestDirections, requestJourney, requestTrip } from '../mapFocus';
 import { tap } from '../native';
 import { searchPlaces } from '../places';
 import { useVoiceInput } from '../voice';
-import { History } from './History';
+import { readHistory, type RecentTrip } from '../recentTrips';
+import { isTripSaved, readSavedTrips, SAVED_TRIPS_MAX, saveTrip, unsaveTrip, type SavedTrip } from '../savedTrips';
 import { OpeningNotice } from './OpeningNotice';
 import { PlaceField, type Spot } from './Trips';
 
@@ -21,6 +22,26 @@ export function Go() {
   const { fix } = useLocation();
   const [to, setTo] = useState<Spot | null>(null);
   const [note, setNote] = useState<string | null>(null);
+  const [saved, setSaved] = useState<SavedTrip[]>(() => readSavedTrips());
+  const [saveNote, setSaveNote] = useState<string | null>(null);
+  const recent = readHistory().slice(0, 3);
+  const toSaved = to ? isTripSaved(saved, to) : false;
+  const toggleSave = (spot: Spot) => {
+    tap();
+    if (isTripSaved(saved, spot)) {
+      setSaved(unsaveTrip(spot));
+      setSaveNote(null);
+      return;
+    }
+    const { list, full } = saveTrip({ name: spot.name, location: spot.location, ...(spot.stopId ? { stopId: spot.stopId } : {}), ...(spot.googleId ? { googleId: spot.googleId } : {}) });
+    setSaved(list);
+    setSaveNote(full ? `You can save up to ${SAVED_TRIPS_MAX} trips. Remove one under Saved first.` : null);
+  };
+  const again = (item: RecentTrip) => {
+    tap();
+    if (item.kind === 'drive' && item.to.location) requestDirections({ name: item.to.name, address: '', location: item.to.location, kind: 'place' });
+    else requestJourney(item);
+  };
   useEffect(() => {
     startLocation();
   }, []);
@@ -79,7 +100,13 @@ export function Go() {
       {note ? <p className="notice calm" role="status">{note}</p> : null}
       {to ? (
         <div className="go-choices" aria-label={`How to get to ${to.name}`}>
-          <p className="go-to">How do you want to get to <strong>{to.name}</strong>?</p>
+          <div className="go-to-row">
+            <p className="go-to">How do you want to get to <strong>{to.name}</strong>?</p>
+            <button type="button" className={`go-save${toSaved ? ' on' : ''}`} aria-pressed={toSaved} onClick={() => toggleSave(to)}>
+              <Icon name="saved" /> {toSaved ? 'Saved' : 'Save trip'}
+            </button>
+          </div>
+          {saveNote ? <p className="notice calm" role="status">{saveNote}</p> : null}
           <OpeningNotice googleId={to.googleId ?? null} />
           <button type="button" className="go-choice drive" onClick={() => drive(to)}>
             <span className="go-choice-icon"><Icon name="drive" /></span>
@@ -101,7 +128,58 @@ export function Go() {
       ) : (
         <p className="faint go-hint">Type a suburb, station, street, shop or restaurant, or tap the microphone and say it.</p>
       )}
-      <History embedded />
+      <section className="go-list" aria-labelledby="go-history-title">
+        <h2 className="go-list-title" id="go-history-title">History</h2>
+        {recent.length ? (
+          <ul className="cells">
+            {recent.map((item) => {
+              const place = item.to.location ? { name: item.to.name, location: item.to.location } : null;
+              const on = place ? isTripSaved(saved, place) : false;
+              return (
+                <li key={item.at} className="history-row">
+                  <button type="button" className="cell history-cell" onClick={() => again(item)} aria-label={`${item.kind === 'drive' ? 'Drive' : 'Public transport'} from ${item.from.name} to ${item.to.name}, again`}>
+                    <span className="cell-icon accent"><Icon name={item.kind === 'drive' ? 'map' : 'trips'} /></span>
+                    <span className="cell-main">
+                      <span className="cell-title">{item.to.name}</span>
+                      <span className="cell-sub">{item.kind === 'drive' ? 'Drive' : 'Public transport'} from {item.from.name}</span>
+                    </span>
+                  </button>
+                  {place ? (
+                    <button type="button" className={`icon-btn history-forget${on ? ' on' : ''}`} aria-pressed={on} onClick={() => toggleSave({ name: place.name, location: place.location, ...(item.to.stopId ? { stopId: item.to.stopId } : {}) })} aria-label={on ? `Remove ${item.to.name} from saved` : `Save the trip to ${item.to.name}`} title={on ? 'Saved' : 'Save'}>
+                      <Icon name="saved" />
+                    </button>
+                  ) : null}
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
+          <p className="faint">Your last 3 trips show here.</p>
+        )}
+      </section>
+      <section className="go-list" aria-labelledby="go-saved-title">
+        <h2 className="go-list-title" id="go-saved-title">Saved <span className="faint">{saved.length}/{SAVED_TRIPS_MAX}</span></h2>
+        {saved.length ? (
+          <ul className="cells">
+            {saved.map((trip) => (
+              <li key={`${trip.name}|${trip.location.lng}`} className="history-row">
+                <button type="button" className="cell history-cell" onClick={() => { tap(); setNote(null); setSaveNote(null); setTo({ name: trip.name, location: trip.location, ...(trip.stopId ? { stopId: trip.stopId } : {}), ...(trip.googleId ? { googleId: trip.googleId } : {}) }); }} aria-label={`${trip.name}: choose Drive or Public transport`}>
+                  <span className="cell-icon accent"><Icon name="saved" /></span>
+                  <span className="cell-main">
+                    <span className="cell-title">{trip.name}</span>
+                    <span className="cell-sub">From your location · tap to go</span>
+                  </span>
+                </button>
+                <button type="button" className="icon-btn history-forget" onClick={() => { tap(); setSaved(unsaveTrip(trip)); setSaveNote(null); }} aria-label={`Remove ${trip.name} from saved`} title="Remove">
+                  <Icon name="close" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="faint">Pick a place above and tap Save trip to keep it here, up to {SAVED_TRIPS_MAX}.</p>
+        )}
+      </section>
     </div>
   );
 }

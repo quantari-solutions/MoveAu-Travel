@@ -35,7 +35,7 @@ const PROFILES = [
   ['Desktop Chrome', 'Desktop Chrome'],
   ['Desktop Safari', 'Desktop Safari'],
 ];
-const TABS = ['Where to', 'Drive', 'Plan trip', 'Saved', 'Profile'];
+const TABS = ['Where to', 'Drive', 'Plan trip', 'Extras', 'Profile'];
 const GEO = { longitude: 150.9244, latitude: -33.6913 };
 
 const failures = [];

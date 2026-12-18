@@ -28,12 +28,10 @@ import { carLayer3d, type CarLayer } from '../carLayer3d';
 import { Directions } from './Directions';
 import { ShareSheet } from './ShareSheet';
 import { useLiveShare } from '../liveShare';
+import { setLayers as saveLayers, useMapLayers, type LayerKey } from '../mapLayers';
 import { VoiceCommand } from '../VoiceCommand';
 import { AccessibleSheet, FacilitySheet, FuelSheet, IncidentSheet, Levels, MeSheet, SegmentSheet, VehicleSheet } from './Sheets';
 
-type LayerKey = 'parking' | 'fuel' | 'traffic' | 'transport';
-/** Which bays the Parking layer shows: the live-counted standard bays, or the accessible (disabled) bays OpenStreetMap maps. */
-type BayKind = 'standard' | 'accessible';
 type Selection =
   | { kind: 'parking'; id: string }
   | { kind: 'accessible'; spot: AccessibleSpot }
@@ -52,8 +50,6 @@ setWorkerUrl(workerUrl);
 const SYDNEY = { lng: 151.2093, lat: -33.8688 };
 const VIEW_KEY = 'moveau.mapView.v1';
 const LEVELS: CongestionLevel[] = ['FREE_FLOW', 'MODERATE', 'SLOW', 'HEAVY', 'SEVERE', 'UNKNOWN'];
-const LAYER_LABELS: Record<LayerKey, string> = { parking: 'Parking', fuel: 'Fuel', traffic: 'Traffic', transport: 'Transport' };
-const LAYER_ICONS: Record<LayerKey, string> = { parking: 'parking', fuel: 'fuel', traffic: 'alert', transport: 'public_transport' };
 const INCIDENT_SYMBOL: Record<string, string> = { crash: '!', breakdown: '!', hazard: '!', roadworks: 'RW', closure: 'X', flooding: '~', fire: 'F', major_event: 'E', weather: 'W', other: '?' };
 
 /** The part of the map on screen, as the API asks for it. Kept within Australia and the API's 2° limit. */
@@ -161,9 +157,10 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
   const markers = useRef<Record<'parking' | 'accessible' | 'fuel' | 'incidents', Marker[]>>({ parking: [], accessible: [], fuel: [], incidents: [] });
   const [ready, setReady] = useState(0);
   const [area, setArea] = useState<Area | null>(null);
-  const [layers, setLayers] = useState<Record<LayerKey, boolean>>({ parking: true, fuel: false, traffic: true, transport: false });
-  // Opens on the kind of bay chosen in Profile; the chips under Parking switch it for this visit.
-  const [bays, setBays] = useState<BayKind>(settings.accessibleParking ? 'accessible' : 'standard');
+  // What the map shows besides the road is chosen on the Extras tab; the kind of bay follows Profile until chosen there.
+  const layers = useMapLayers();
+  const setLayers = (change: (current: Record<LayerKey, boolean>) => Record<LayerKey, boolean>) => saveLayers((current) => change(current));
+  const bays = layers.bays ?? (settings.accessibleParking ? 'accessible' : 'standard');
   const [selected, setSelected] = useState<Selection>(null);
   const selectedVehicleKey = selected?.kind === 'vehicle' ? selected.key : null;
   const [followVehicle, setFollowVehicle] = useState(false);
@@ -212,11 +209,6 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
     [layers.transport, area?.key, modesKey],
     15_000,
   );
-  const toggleMode = (mode: (typeof MAP_MODES)[number]['mode']) => {
-    tap();
-    const on = settings.transitModes.includes(mode);
-    onSettings({ transitModes: on ? settings.transitModes.filter((entry) => entry !== mode) : [...settings.transitModes, mode] });
-  };
   const vehicleNote = vehicles.data?.meta.notices.find((notice) => notice.startsWith('Showing the nearest')) ?? null;
 
   // Create the map once.
@@ -834,6 +826,11 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
     }
   }, [incidents.data, layers.traffic, ready]);
 
+  // Switching the kind of bay on the Extras tab closes the details of the other kind.
+  useEffect(() => {
+    setSelected((current) => ((bays === 'standard' && current?.kind === 'accessible') || (bays === 'accessible' && current?.kind === 'parking') ? null : current));
+  }, [bays]);
+
   // A place picked in Ask MoveAU or Saved: fly there, make sure its layer is on, and open its details once the data is in.
   useEffect(() => {
     if (!focus) return;
@@ -937,15 +934,7 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
             </button>
             <VoiceCommand settings={settings} update={onSettings} navigating={false} />
           </div>
-          <div className="map-chips" role="toolbar" aria-label="Show on the map">
-            {(Object.keys(LAYER_LABELS) as LayerKey[]).map((key) => (
-              <button key={key} type="button" className="chip glass" aria-pressed={layers[key]} onClick={() => { tap(); setLayers((current) => ({ ...current, [key]: !current[key] })); }}>
-                <Icon name={LAYER_ICONS[key]} />
-                {LAYER_LABELS[key]}
-              </button>
-            ))}
-            {waiting ? <span className="chip glass calm" role="status">Updating live data…</span> : null}
-          </div>
+          {waiting ? <div className="map-chips"><span className="chip glass calm" role="status">Updating live data…</span></div> : null}
           {satelliteWords ? <div className="map-note-inline glass" role="status">{satelliteWords}</div> : null}
           {share ? (
             <div className="map-note-inline glass onboard-note sharing-note" role="status">
@@ -961,29 +950,9 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
               <button type="button" className="link-btn" onClick={rideAlong} aria-pressed={riding}>{riding ? 'Riding along · stop' : 'Ride along'}</button>
             </div>
           ) : null}
-          {layers.parking ? (
-            <div className="map-chips mode-chips" role="radiogroup" aria-label="Which parking bays to show">
-              <button type="button" className="chip glass small" role="radio" aria-checked={bays === 'standard'} aria-pressed={bays === 'standard'} onClick={() => { tap(); setBays('standard'); setSelected((current) => (current?.kind === 'accessible' ? null : current)); }}>
-                <Icon name="parking" /> Standard bays
-              </button>
-              <button type="button" className="chip glass small" role="radio" aria-checked={bays === 'accessible'} aria-pressed={bays === 'accessible'} onClick={() => { tap(); setBays('accessible'); setSelected((current) => (current?.kind === 'parking' ? null : current)); }}>
-                <Icon name="accessible" /> Accessible bays
-              </button>
-            </div>
-          ) : null}
           {accessibleNote ? <div className="map-note-inline glass" role="status">{accessibleNote}</div> : null}
-          {layers.transport ? (
-            <div className="map-chips mode-chips" role="toolbar" aria-label="Kinds of transport to show">
-              {MAP_MODES.map((entry) => (
-                <button key={entry.mode} type="button" className="chip glass small" aria-pressed={settings.transitModes.includes(entry.mode)} onClick={() => toggleMode(entry.mode)}>
-                  <span className="mode-dot" style={{ background: entry.colour }} aria-hidden="true" />
-                  {entry.label}
-                </button>
-              ))}
-            </div>
-          ) : null}
           {layers.transport && vehicleNote ? <div className="map-note-inline glass" role="status">{vehicleNote}</div> : null}
-          {layers.transport && !shownModes.length ? <div className="map-note-inline glass" role="status">Choose at least one kind of transport to show.</div> : null}
+          {layers.transport && !shownModes.length ? <div className="map-note-inline glass" role="status">Choose at least one kind of transport to show, on the Extras tab.</div> : null}
         </div>
       ) : null}
 

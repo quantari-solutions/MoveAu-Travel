@@ -27,7 +27,7 @@ const TABS = [
   { id: 'go', label: 'Where to', icon: 'search' },
   { id: 'map', label: 'Drive', icon: 'map' },
   { id: 'trips', label: 'Plan trip', icon: 'trips' },
-  { id: 'saved', label: 'Saved', icon: 'saved' },
+  { id: 'extras', label: 'Extras', icon: 'extras' },
   { id: 'profile', label: 'Profile', icon: 'profile' },
 ] as const;
 type Tab = (typeof TABS)[number]['id'];
@@ -36,6 +36,7 @@ type Tab = (typeof TABS)[number]['id'];
 const fromHash = (): Tab => {
   const id = location.hash.replace(/^#\/?/, '');
   if (id === 'home' || id === 'nearby' || id === 'history') return 'go';
+  if (id === 'saved') return 'extras';
   return (TABS.find((tab) => tab.id === id)?.id ?? 'go') as Tab;
 };
 
@@ -272,7 +273,7 @@ export function App() {
         {tab === 'map' ? <LiveMap settings={settings} onSettings={update} theme={settings.mapStyle === 'dark' ? theme : 'light'} savedToggle={toggleSaved} isSaved={isSaved} onBoard={onBoard} /> : null}
         {tab === 'go' ? <Go /> : null}
         {tab === 'trips' ? <Trips settings={settings} live={mode !== 'demo'} theme={settings.mapStyle === 'dark' ? theme : 'light'} /> : null}
-        {tab === 'saved' ? <Saved saved={saved} toggle={toggleSaved} isSaved={isSaved} go={go} /> : null}
+        {tab === 'extras' ? <Saved saved={saved} toggle={toggleSaved} isSaved={isSaved} go={go} settings={settings} update={update} /> : null}
         {tab === 'profile' ? <Profile settings={settings} update={update} /> : null}
       </main>
 

@@ -4862,6 +4862,23 @@ button.row:active {
 .go-choice-main strong { font-size: 18px; }
 .go-choice-main .faint { font-size: 13px; line-height: 1.35; }
 .go-recent { margin-top: 8px; }
+.go-list { margin-top: 22px; }
+.go-list-title { display: flex; align-items: baseline; gap: 8px; margin: 0 2px 8px; font-size: 20px; font-weight: 700; }
+.go-list-title .faint { font-size: 13px; font-weight: 500; }
+.go-list .cells { margin: 0; }
+.go-to-row { display: flex; align-items: center; gap: 10px; justify-content: space-between; }
+.go-save { display: inline-flex; align-items: center; gap: 6px; flex: none; padding: 8px 12px; border-radius: 999px; border: 1px solid var(--border-accent); background: transparent; color: var(--text); font: inherit; font-size: 14px; cursor: pointer; }
+.go-save svg { width: 16px; height: 16px; }
+.go-save.on { background: var(--primary); color: var(--on-primary); border-color: transparent; }
+.go-save.on svg, .history-forget.on svg { fill: currentColor; }
+.history-forget.on { color: var(--accent-text); }
+.extras-chips { position: static; padding: 0; margin: 0 0 10px; flex-wrap: wrap; }
+.extras-open { display: inline-flex; align-items: center; gap: 8px; margin-top: 4px; white-space: nowrap; }
+.extras-open svg, .extras-section .group-title svg { width: 18px; height: 18px; flex: none; }
+.extras-section .cells { margin: 0; }
+.extras-section .cell > svg { width: 18px; height: 18px; flex: none; color: var(--text-faint); }
+.extras-section + .extras-section { margin-top: 14px; }
+.extras-section .group-title { display: flex; align-items: center; gap: 6px; }
 
 /* Closed, or closing before you'd get there: from Google's opening hours. */
 .opening-notice { display: flex; gap: 10px; align-items: flex-start; margin: 10px 0; padding: 12px 14px; border-radius: 14px; font-size: 14px; line-height: 1.4; }
