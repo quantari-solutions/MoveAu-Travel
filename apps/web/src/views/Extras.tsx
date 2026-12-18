@@ -1,21 +1,19 @@
 import { api } from '../api';
 import { Card, Icon, Pin } from '../components';
 import { useLocation } from '../location';
-import { LAYER_ICONS, LAYER_KEYS, LAYER_LABELS, setLayers, toggleLayer, useMapLayers } from '../mapLayers';
+import { useMapLayers } from '../mapLayers';
 import { showOnMap } from '../mapFocus';
 import { tap } from '../native';
 import type { Settings } from '../settings';
 import { useApi } from '../settings';
-import { MAP_MODES } from '../transitLines';
 
 const km = (metres: number | null) => (metres === null ? null : metres < 1000 ? `${Math.round(metres / 10) * 10} m` : `${(metres / 1000).toFixed(1)} km`);
 
 /**
- * Extras: what the Drive map shows besides the road (car parks, fuel, traffic,
- * live public transport), switched here, with what is near you now. A tap
- * opens it on the Drive map.
+ * Extras: what is near you now for the layers switched on on the Drive map
+ * (car parks, fuel, traffic). A tap opens it on the Drive map.
  */
-export function MapExtras({ settings, update, go }: { settings: Settings; update: (patch: Partial<Settings>) => void; go: (tab: string) => void }) {
+export function MapExtras({ settings, go }: { settings: Settings; go: (tab: string) => void }) {
   const layers = useMapLayers();
   const bays = layers.bays ?? (settings.accessibleParking ? 'accessible' : 'standard');
   const { fix } = useLocation();
@@ -25,11 +23,7 @@ export function MapExtras({ settings, update, go }: { settings: Settings; update
   const fuel = useApi(() => (layers.fuel && near ? api.cheapest(near.lng, near.lat, settings.fuelType, settings.litres, settings.consumption, 10_000) : Promise.resolve(null)), [layers.fuel, key, settings.fuelType], 300_000);
   const box = near ? [near.lng - 0.12, near.lat - 0.1, near.lng + 0.12, near.lat + 0.1].map((value) => value.toFixed(3)).join(',') : '';
   const incidents = useApi(() => (layers.traffic && near ? api.incidents(box) : Promise.resolve(null)), [layers.traffic, key], 120_000);
-  const toggleMode = (mode: (typeof MAP_MODES)[number]['mode']) => {
-    tap();
-    const on = settings.transitModes.includes(mode);
-    update({ transitModes: on ? settings.transitModes.filter((entry) => entry !== mode) : [...settings.transitModes, mode] });
-  };
+
   const distance = (location: { lng: number; lat: number }) => (near ? Math.hypot((location.lng - near.lng) * 92_000, (location.lat - near.lat) * 111_000) : 0);
   const nearbyParking = (parking.data?.data ?? []).slice(0, 4);
   const cheapest = (fuel.data?.data.stations ?? []).slice(0, 3);
@@ -37,41 +31,14 @@ export function MapExtras({ settings, update, go }: { settings: Settings; update
 
   return (
     <>
-      <Card title="On the Drive map">
-        <div className="map-chips extras-chips" role="toolbar" aria-label="Show on the Drive map">
-          {LAYER_KEYS.map((layer) => (
-            <button key={layer} type="button" className="chip glass" aria-pressed={layers[layer]} onClick={() => { tap(); toggleLayer(layer); }}>
-              <Icon name={LAYER_ICONS[layer]} />
-              {LAYER_LABELS[layer]}
-            </button>
-          ))}
-        </div>
-        {layers.parking ? (
-          <div className="map-chips mode-chips extras-chips" role="radiogroup" aria-label="Which parking bays to show">
-            <button type="button" className="chip glass small" role="radio" aria-checked={bays === 'standard'} aria-pressed={bays === 'standard'} onClick={() => { tap(); setLayers({ bays: 'standard' }); }}>
-              <Icon name="parking" /> Standard bays
-            </button>
-            <button type="button" className="chip glass small" role="radio" aria-checked={bays === 'accessible'} aria-pressed={bays === 'accessible'} onClick={() => { tap(); setLayers({ bays: 'accessible' }); }}>
-              <Icon name="accessible" /> Accessible bays
-            </button>
-          </div>
-        ) : null}
-        {layers.transport ? (
-          <div className="map-chips mode-chips extras-chips" role="toolbar" aria-label="Kinds of transport to show">
-            {MAP_MODES.map((entry) => (
-              <button key={entry.mode} type="button" className="chip glass small" aria-pressed={settings.transitModes.includes(entry.mode)} onClick={() => toggleMode(entry.mode)}>
-                <span className="mode-dot" style={{ background: entry.colour }} aria-hidden="true" />
-                {entry.label}
-              </button>
-            ))}
-          </div>
-        ) : null}
-        <button type="button" className="btn-outline small extras-open" onClick={() => { tap(); go('map'); }}>
-          <Icon name="map" /> Open the Drive map
-        </button>
-      </Card>
-
-      {LAYER_KEYS.some((layer) => layers[layer]) ? (
+      {!layers.parking && !layers.fuel && !layers.traffic ? (
+        <Card title="Near you now">
+          <p className="faint">Switch on Parking, Fuel or Traffic on the Drive map to see what is near you here.</p>
+          <button type="button" className="btn-outline small extras-open" onClick={() => { tap(); go('map'); }}>
+            <Icon name="map" /> Open the Drive map
+          </button>
+        </Card>
+      ) : (
         <Card title="Near you now">
           {!near ? <p className="faint">Finding where you are…</p> : null}
           {near && layers.parking && bays === 'standard' ? (
@@ -138,9 +105,9 @@ export function MapExtras({ settings, update, go }: { settings: Settings; update
               </ul>
             </section>
           ) : null}
-          {layers.transport ? <p className="faint">Live trains, metros, buses, ferries and light rail show moving on the Drive map.</p> : null}
+          <p className="faint">These follow the Parking, Fuel and Traffic buttons on the Drive map.</p>
         </Card>
-      ) : null}
+      )}
     </>
   );
 }

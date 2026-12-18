@@ -176,14 +176,14 @@ function SavedStation({ item, onRemove, go }: { item: SavedItem; onRemove: () =>
   );
 }
 
-export function Saved({ saved, toggle, isSaved, go, settings, update }: { saved: SavedItem[]; toggle: (item: Omit<SavedItem, 'savedAt'>) => void; isSaved: (id: string) => boolean; go: (tab: string) => void; settings: Settings; update: (patch: Partial<Settings>) => void }) {
+export function Saved({ saved, toggle, isSaved, go, settings }: { saved: SavedItem[]; toggle: (item: Omit<SavedItem, 'savedAt'>) => void; isSaved: (id: string) => boolean; go: (tab: string) => void; settings: Settings }) {
   const carParks = saved.filter((item) => item.kind === 'car_park');
   const stations = saved.filter((item) => item.kind === 'fuel_station');
   const restaurants = saved.filter((item) => item.kind === 'restaurant');
   return (
     <div className="page">
-      <ScreenTitle title="Extras" sub="What is near you now, the Drive map's layers, and your saved places (kept on this device only)." />
-      <MapExtras settings={settings} update={update} go={go} />
+      <ScreenTitle title="Extras" sub="What is near you now, and your saved places (kept on this device only)." />
+      <MapExtras settings={settings} go={go} />
       <Card title="Favourite restaurants">
         {restaurants.length ? (
           <div className="list" style={{ marginBottom: 14 }}>
@@ -209,7 +209,7 @@ export function Saved({ saved, toggle, isSaved, go, settings, update }: { saved:
       </Card>
       <Card title="Fuel stations">
         {stations.length === 0 ? (
-          <div className="empty">Turn on Fuel above, open a station on the Drive map and save it.</div>
+          <div className="empty">Turn on Fuel on the Drive map, open a station and save it.</div>
         ) : (
           <div className="list">
             {stations.map((item) => (
