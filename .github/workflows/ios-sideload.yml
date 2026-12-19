@@ -1,0 +1,171 @@
+name: iOS build for SideStore
+
+# Builds the iOS app on a Mac, unsigned, and publishes it with a SideStore source,
+# so a phone with SideStore can install MoveAU and get every new build as an update.
+# SideStore signs the app with the phone owner's Apple ID. See docs/mobile/SIDESTORE.md.
+#
+# The app gets live data from the MoveAU server on Render (MOVEAU_API_BASE).
+# With MOVEAU_API_BASE empty, the API runs inside the app on demonstration data.
+# The version number is shared with the Android build of the same commit, and the
+# app offers new builds itself (Profile, App updates) by reading source.json.
+
+on:
+  push:
+    branches: [main, claude/zen-hopper-ijicfx]
+    paths:
+      - 'apps/web/**'
+      - 'packages/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/ios-sideload.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write # to publish the .ipa and the source as files of the "sideload" release
+
+# One build publishes at a time, so the source never points at another build's file.
+concurrency:
+  group: ios-sideload
+  cancel-in-progress: false
+
+env:
+  MOVEAU_API_BASE: https://moveau-api.onrender.com/api/v1
+
+jobs:
+  ipa:
+    runs-on: macos-26
+    timeout-minutes: 45
+    env:
+      RELEASE_TAG: sideload
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the whole history, to count commits for the version number
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24 # the Capacitor command-line tool needs Node 24
+          cache: npm
+
+      - run: npm ci
+
+      - name: Version
+        # SideStore offers an update only when major.minor.patch goes up.
+        # One number for both phones: a commit gets the same version on Android and iPhone,
+        # 0.2.<number of commits>. It never goes down: if the count is lower than the build
+        # already published (after a squash merge, say), it continues from that build.
+        run: |
+          base=$(node -p "require('./apps/web/package.json').version.split('.').slice(0, 2).join('.')")
+          count=$(git rev-list --count HEAD)
+          published=$(gh release download "$RELEASE_TAG" -p source.json -O - 2>/dev/null | jq -r '.apps[0].versions[0].buildVersion // 0' || echo 0)
+          build=$count
+          if [ "$count" -lt "${published:-0}" ] 2>/dev/null; then build=$((published + 1)); fi
+          echo "VERSION=$base.$build" >> "$GITHUB_ENV"
+          echo "BUILD=$build" >> "$GITHUB_ENV"
+          echo "IPA=MoveAU-$base.$build.ipa" >> "$GITHUB_ENV"
+          echo "Version $base.$build (commits: $count, last published build: ${published:-none})" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Build the web layer and copy it into the iOS project
+        working-directory: apps/web
+        # The app gets live data from the MoveAU server on Render.
+        # Leave VITE_API_BASE empty to build the app on its built-in demo data.
+        env:
+          VITE_API_BASE: ${{ env.MOVEAU_API_BASE }}
+          VITE_APP_VERSION: ${{ env.VERSION }}
+          VITE_APP_BUILD: ${{ env.BUILD }}
+        run: |
+          npm run build:app
+          npx cap sync ios
+
+      - name: Xcode
+        run: |
+          xcodebuild -version
+          xcodebuild -list -project apps/web/ios/App/App.xcodeproj
+
+      - name: Build the app, unsigned
+        run: >-
+          xcodebuild -quiet
+          -project apps/web/ios/App/App.xcodeproj
+          -scheme App
+          -configuration Release
+          -sdk iphoneos
+          -destination 'generic/platform=iOS'
+          -derivedDataPath "$RUNNER_TEMP/dd"
+          MARKETING_VERSION="$VERSION"
+          CURRENT_PROJECT_VERSION="$BUILD"
+          CODE_SIGNING_ALLOWED=NO
+          CODE_SIGNING_REQUIRED=NO
+          CODE_SIGN_IDENTITY=""
+          build
+
+      - name: Package the .ipa and write the SideStore source
+        shell: bash
+        run: |
+          app="$RUNNER_TEMP/dd/Build/Products/Release-iphoneos/App.app"
+          test -d "$app"
+          mkdir -p "$RUNNER_TEMP/ipa/Payload" sideload
+          cp -R "$app" "$RUNNER_TEMP/ipa/Payload/"
+          (cd "$RUNNER_TEMP/ipa" && zip -qry "$GITHUB_WORKSPACE/sideload/$IPA" Payload)
+          plutil -convert json -o "$RUNNER_TEMP/Info.json" "$app/Info.plist"
+          # An unsigned build has no entitlements; if the linker signed it, list what it holds.
+          if codesign -d --entitlements - --xml "$app" > "$RUNNER_TEMP/ent.plist" 2>/dev/null && [ -s "$RUNNER_TEMP/ent.plist" ]; then
+            plutil -convert json -o "$RUNNER_TEMP/ent.json" "$RUNNER_TEMP/ent.plist" || true
+          fi
+          cp apps/web/assets/icon-only.png sideload/icon.png
+          base="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG"
+          subject=$(git log -1 --format=%s)
+          if [ -n "$MOVEAU_API_BASE" ]; then
+            data_note="Live data from the MoveAU server."
+          else
+            data_note="Demonstration data only."
+          fi
+          npx tsx apps/web/scripts/sideload-source.ts \
+            --info-plist "$RUNNER_TEMP/Info.json" \
+            --entitlements "$RUNNER_TEMP/ent.json" \
+            --ipa "sideload/$IPA" \
+            --download-url "$base/$IPA" \
+            --icon-url "$base/icon.png" \
+            --notes "Build $BUILD, from commit ${GITHUB_SHA::7} on ${GITHUB_REF_NAME}: $subject. $data_note" \
+            --api-base "$MOVEAU_API_BASE" \
+            --out sideload/source.json
+          ls -l sideload
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MoveAU-ios-${{ env.VERSION }}
+          path: sideload/
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Publish to the SideStore source
+        shell: bash
+        run: |
+          base="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG"
+          cat > "$RUNNER_TEMP/notes.md" <<EOF
+          Test builds of MoveAU for **SideStore**. They show live parking, fuel, traffic and transport data from the MoveAU server, with directions and live incidents along the route.
+
+          **Add this source in SideStore** (Sources, then +):
+
+          \`$base/source.json\`
+
+          Then install MoveAU from the source. New builds appear in SideStore as updates, and MoveAU itself says when one is ready (Profile, App updates).
+
+          Latest: version $VERSION (build $BUILD), from commit ${GITHUB_SHA::7} on ${GITHUB_REF_NAME}.
+          How it works: docs/mobile/SIDESTORE.md.
+          EOF
+          if ! gh release view "$RELEASE_TAG" > /dev/null 2>&1; then
+            gh release create "$RELEASE_TAG" --prerelease --target "$GITHUB_SHA" --title "MoveAU for SideStore" --notes-file "$RUNNER_TEMP/notes.md"
+          fi
+          # The new .ipa first, then the source that points at it, then remove older .ipa files.
+          gh release upload "$RELEASE_TAG" "sideload/$IPA" sideload/icon.png --clobber
+          gh release upload "$RELEASE_TAG" sideload/source.json --clobber
+          gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name' | while read -r name; do
+            case "$name" in
+              MoveAU-*.ipa) [ "$name" = "$IPA" ] || gh release delete-asset "$RELEASE_TAG" "$name" --yes ;;
+            esac
+          done
+          gh release edit "$RELEASE_TAG" --notes-file "$RUNNER_TEMP/notes.md"
+          echo "Source: $base/source.json" >> "$GITHUB_STEP_SUMMARY"
+          echo "Version $VERSION (build $BUILD)" >> "$GITHUB_STEP_SUMMARY"

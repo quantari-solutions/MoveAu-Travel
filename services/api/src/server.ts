@@ -1,0 +1,274 @@
+import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import cors from '@fastify/cors';
+import rateLimit from '@fastify/rate-limit';
+import fastifyStatic from '@fastify/static';
+import swagger from '@fastify/swagger';
+import Fastify, { type FastifyInstance } from 'fastify';
+import { corsOrigins, hearingChoice, paidApiAllowed, type AppConfig } from '@moveau/configuration';
+import type { DataStore } from '@moveau/database';
+import { createAdapters, type ProviderAdapter } from '@moveau/provider-adapters';
+import { createClaudeUnderstander, type Understander } from './assistant-claude';
+import { ApiError, envelope, type AppContext } from './http';
+import { adminRoutes } from './routes/admin';
+import { assistantRoutes } from './routes/assistant';
+import { voiceRoutes } from './routes/voice';
+import { SpokenVoice } from './spoken-voice';
+import { MAX_HEARING_BYTES, SpokenHearing } from './spoken-hearing';
+import { GooglePlaces } from './google-places';
+import { GoogleRoutes } from './google-routes';
+import { costRoutes } from './routes/costs';
+import { fuelRoutes } from './routes/fuel';
+import { journeyRoutes } from './routes/journeys';
+import { parkingRoutes } from './routes/parking';
+import { providerRoutes } from './routes/providers';
+import { trafficRoutes } from './routes/traffic';
+import { transportRoutes } from './routes/transport';
+import { logPath, shareRoutes } from './routes/share';
+import { tripRoutes } from './routes/trips';
+import { directionsRoutes } from './routes/directions';
+import { reportRoutes } from './routes/reports';
+import { appUpdateRoutes } from './routes/app-updates';
+import { refreshRoutes, type RefreshFeeds } from './routes/refresh';
+import type { OpalDistances } from './opal-distances';
+import type { Cameras } from './cameras';
+import type { SuburbIndex } from './suburbs';
+import type { FoodPlaces } from './food-places';
+import type { AccessibleParking } from './accessible-parking';
+import { createTfnswClient } from './tfnsw';
+
+export const API_VERSION = '0.2.0';
+
+export interface ServerOptions {
+  config: AppConfig;
+  store: DataStore;
+  storeNotices?: string[];
+  adapters?: ProviderAdapter[];
+  now?: () => number;
+  logger?: boolean;
+  /** Built web app to serve at /, when present. */
+  webRoot?: string | null;
+  rateLimitPerMinute?: number;
+  /** HTTP client for the routing, place search and GitHub calls (tests pass a fake). */
+  fetch?: typeof fetch;
+  /**
+   * Claude for Ask MoveAU. Defaults to one built from the configuration
+   * (null without a key); tests pass their own. It is used only when the
+   * configuration also allows it.
+   */
+  assistantUnderstander?: Understander | null;
+  /** TfNSW's station track distances for Opal fares; without it fares use the route's length. */
+  opalDistances?: OpalDistances | null;
+  /** Speed and red-light camera lists for route warnings; null or absent when not loaded. */
+  cameras?: Cameras | null;
+  /** Australian suburbs with postcodes for instant suburb search; null or absent when not loaded. */
+  suburbs?: SuburbIndex | null;
+  /** Places to eat from OpenStreetMap; null or absent when switched off. */
+  foodPlaces?: FoodPlaces | null;
+  /** Accessible (disabled) parking bays from OpenStreetMap; null or absent when switched off. */
+  accessibleParking?: AccessibleParking | null;
+  /** The natural voice. Defaults to one built from the configuration (null without a key); tests pass their own. */
+  spokenVoice?: SpokenVoice | null;
+  spokenHearing?: SpokenHearing | null;
+  /** Google Places restaurant search; undefined builds one from the configuration, null leaves it out (tests). */
+  googlePlaces?: GooglePlaces | null;
+  /** Google directions; undefined builds one from the configuration, null leaves it out (tests). */
+  googleRoutes?: GoogleRoutes | null;
+  /** Refresh: fetches the live feeds from their providers now. Absent when this server runs no worker. */
+  refreshFeeds?: RefreshFeeds | null;
+  /** Tells the worker which kinds of live data the app asked for, so it polls only while they are being used. */
+  noteDemand?: ((capabilities: DemandKind[]) => void) | null;
+}
+
+export type DemandKind = 'parking' | 'incidents' | 'flow' | 'fuel' | 'transport';
+
+/** The kinds of live data each part of the API reads from the worker's store. */
+const DEMAND: Array<[RegExp, DemandKind[]]> = [
+  [/^\/api\/v1\/parking\//, ['parking']],
+  [/^\/api\/v1\/fuel\//, ['fuel']],
+  [/^\/api\/v1\/traffic\//, ['incidents', 'flow']],
+  [/^\/api\/v1\/transport\//, ['transport']],
+  [/^\/api\/v1\/directions(?:$|\?)/, ['incidents']],
+  [/^\/api\/v1\/trips(?:$|\/|\?)/, ['parking', 'fuel', 'incidents', 'transport']],
+];
+
+/** What a request path asks of the live feeds; empty for everything else. */
+export function demandOf(url: string): DemandKind[] {
+  const path = url.split('?')[0]!;
+  return DEMAND.find(([pattern]) => pattern.test(path))?.[1] ?? [];
+}
+
+export async function buildServer(options: ServerOptions): Promise<FastifyInstance> {
+  const context: AppContext = {
+    config: options.config,
+    store: options.store,
+    adapters: options.adapters ?? createAdapters(),
+    now: options.now ?? Date.now,
+    storeNotices: options.storeNotices ?? [],
+  };
+  const app = Fastify({
+    logger: options.logger
+      ? {
+          level: 'info',
+          redact: ['req.headers.authorization'],
+          // Query strings carry the user's coordinates, so logs keep the path only.
+          serializers: { req: (req: { method: string; url: string; id?: string }) => ({ id: req.id, method: req.method, path: logPath(req.url.split('?')[0]!) }) },
+        }
+      : false,
+    bodyLimit: 256 * 1024,
+    trustProxy: options.config.APP_ENV === 'production',
+    ajv: { customOptions: { removeAdditional: false, coerceTypes: 'array', useDefaults: true, allErrors: false } },
+  });
+
+  // Recordings for cloud hearing arrive as raw audio bodies; the route caps them at MAX_HEARING_BYTES.
+  app.addContentTypeParser(/^(?:audio\/.+|video\/webm|application\/octet-stream)$/i, { parseAs: 'buffer', bodyLimit: MAX_HEARING_BYTES }, (_request, body, done) => done(null, body));
+  await app.register(cors, { origin: corsOrigins(options.config), methods: ['GET', 'POST', 'PUT', 'DELETE'], maxAge: 600 });
+  // Ask MoveAU reads other endpoints through inject(); those internal calls carry a per-process token and skip the per-IP limit.
+  const internalToken = randomUUID();
+  const upstreamFetch = options.fetch ?? fetch;
+  // The API's own Transport for NSW calls (trips, place search, car park history), with their own daily cap.
+  const tfnsw = createTfnswClient({ fetch: upstreamFetch, apiKey: options.config.TFNSW_API_KEY, now: context.now, dailyLimit: options.config.TFNSW_API_DAILY_LIMIT });
+  await app.register(rateLimit, {
+    max: options.rateLimitPerMinute ?? 300,
+    timeWindow: '1 minute',
+    allowList: (request) => request.headers['x-moveau-internal'] === internalToken,
+  });
+  await app.register(swagger, {
+    openapi: {
+      openapi: '3.1.0',
+      info: {
+        title: 'MoveAU API',
+        version: API_VERSION,
+        description: 'Australian transport, parking, traffic and fuel data. Every response says whether it contains demonstration data. Unknown values are null, never zero.',
+      },
+      servers: [{ url: '/' }],
+      components: { securitySchemes: { bearerAuth: { type: 'http', scheme: 'bearer' } } },
+    },
+  });
+
+  // The worker polls a feed only while the app is asking for it, so an idle server downloads nothing.
+  const noteDemand = options.noteDemand;
+  if (noteDemand) {
+    app.addHook('onRequest', async (request) => {
+      const kinds = demandOf(request.url);
+      if (kinds.length) noteDemand(kinds);
+    });
+  }
+
+  app.addHook('onSend', async (_request, reply, payload) => {
+    reply.header('X-Content-Type-Options', 'nosniff');
+    reply.header('Referrer-Policy', 'no-referrer');
+    reply.header('X-Frame-Options', 'DENY');
+    return payload;
+  });
+
+  app.setErrorHandler((error: Error & { statusCode?: number; validation?: unknown; code?: string }, request, reply) => {
+    if (error instanceof ApiError) return reply.status(error.statusCode).send({ error: { code: error.code, message: error.message } });
+    if (error.validation) return reply.status(400).send({ error: { code: 'BAD_REQUEST', message: error.message } });
+    if (error.statusCode === 429) return reply.status(429).send({ error: { code: 'RATE_LIMITED', message: 'Too many requests. Try again shortly.' } });
+    if (error.statusCode && error.statusCode >= 400 && error.statusCode < 500) return reply.status(error.statusCode).send({ error: { code: error.code ?? 'BAD_REQUEST', message: error.message } });
+    request.log.error(error);
+    return reply.status(500).send({ error: { code: 'INTERNAL', message: 'Something went wrong on our side.' } });
+  });
+
+  await app.register(
+    async (api) => {
+      api.get('/health', { schema: { tags: ['meta'], summary: 'Liveness' } }, async () => ({ status: 'ok', version: API_VERSION }));
+      api.get('/meta', { schema: { tags: ['meta'], summary: 'Deployment mode, storage and notices' } }, async () =>
+        envelope(
+          context,
+          { version: API_VERSION, dataMode: context.config.DATA_MODE, store: context.store.kind, environment: context.config.APP_ENV },
+          context.config.DATA_MODE === 'live' ? [] : ['This deployment serves demonstration data, labelled in every response that contains it.'],
+        ),
+      );
+      api.get('/openapi.json', { schema: { hide: true } }, async () => app.swagger());
+      transportRoutes(api, context);
+      shareRoutes(api, context);
+      parkingRoutes(api, context, { tfnsw: tfnsw.configured ? tfnsw : null, accessible: options.accessibleParking ?? null });
+      trafficRoutes(api, context);
+      fuelRoutes(api, context);
+      journeyRoutes(api, context);
+      // One Google directions client for both directions and trip estimates, so the monthly cap is counted once.
+      const googleRoutes = options.googleRoutes === undefined ? createGoogleRoutes(options.config, upstreamFetch, (event) => app.log.info(event)) : options.googleRoutes;
+      tripRoutes(api, context, {
+        live: {
+          fetch: upstreamFetch,
+          tfnsw: tfnsw.configured && options.config.ENABLE_TFNSW_TRIP_PLANNER ? tfnsw : null,
+          valhallaUrl: options.config.ENABLE_ROUTING ? options.config.VALHALLA_URL : null,
+          google: googleRoutes && paidApiAllowed(options.config, options.config.ENABLE_GOOGLE_ROUTES).allowed ? googleRoutes : null,
+          log: () => undefined,
+          ...(options.opalDistances ? { rail: () => options.opalDistances!.table() } : {}),
+        },
+        food: options.foodPlaces ?? null,
+      });
+      directionsRoutes(api, context, {
+        fetch: upstreamFetch,
+        tfnsw,
+        cameras: options.cameras ?? null,
+        suburbs: options.suburbs ?? null,
+        googlePlaces: options.googlePlaces === undefined ? createGooglePlaces(options.config, upstreamFetch, (event) => app.log.info(event)) : options.googlePlaces,
+        googleRoutes,
+      });
+      reportRoutes(api, context, { fetch: upstreamFetch });
+      appUpdateRoutes(api, context, { fetch: upstreamFetch });
+      refreshRoutes(api, context, options.refreshFeeds ?? null);
+      providerRoutes(api, context);
+      costRoutes(api, context);
+      assistantRoutes(api, context, {
+        understander: options.assistantUnderstander === undefined ? createClaudeUnderstander(options.config) : options.assistantUnderstander,
+        call: async (method, path, body) => {
+          const response = await app.inject({ method, url: `/api/v1${path}`, payload: body as object | undefined, headers: { 'x-moveau-internal': internalToken } });
+          return { status: response.statusCode, body: response.json() };
+        },
+      });
+      voiceRoutes(api, context, {
+        voice: options.spokenVoice === undefined ? createSpokenVoice(options.config, upstreamFetch, (event) => app.log.info(event)) : options.spokenVoice,
+        hearing: options.spokenHearing === undefined ? createSpokenHearing(options.config, upstreamFetch, (event) => app.log.info(event)) : options.spokenHearing,
+      });
+      await api.register(async (admin) => adminRoutes(admin, context));
+    },
+    { prefix: '/api/v1' },
+  );
+
+  if (options.webRoot && existsSync(options.webRoot)) {
+    await app.register(fastifyStatic, { root: options.webRoot, prefix: '/' });
+    // Client-side routes fall back to the app shell.
+    app.setNotFoundHandler((request, reply) => {
+      if (request.method === 'GET' && !request.url.startsWith('/api/')) return reply.sendFile('index.html');
+      return reply.status(404).send({ error: { code: 'NOT_FOUND', message: 'Not found.' } });
+    });
+  } else {
+    app.setNotFoundHandler((_request, reply) => reply.status(404).send({ error: { code: 'NOT_FOUND', message: 'Not found.' } }));
+  }
+  return app;
+}
+
+/** Google Places restaurant search from the configuration: null until its key is set. The gate on each request decides whether it is used. */
+export function createGooglePlaces(config: AppConfig, fetchImpl: typeof fetch, log: (event: Record<string, unknown>) => void): GooglePlaces | null {
+  if (!config.GOOGLE_MAPS_API_KEY) return null;
+  return new GooglePlaces({ apiKey: config.GOOGLE_MAPS_API_KEY, monthlySearches: config.GOOGLE_PLACES_MONTHLY_SEARCHES, monthlyRatingSearches: config.GOOGLE_RATINGS_MONTHLY_SEARCHES, monthlyHoursLookups: config.GOOGLE_HOURS_MONTHLY_LOOKUPS, fetch: fetchImpl, log });
+}
+
+/** Google directions from the configuration: null until its key is set. The gate on each request decides whether it is used. */
+export function createGoogleRoutes(config: AppConfig, fetchImpl: typeof fetch, log: (event: Record<string, unknown>) => void): GoogleRoutes | null {
+  if (!config.GOOGLE_MAPS_API_KEY) return null;
+  return new GoogleRoutes({ apiKey: config.GOOGLE_MAPS_API_KEY, monthlyRequests: config.GOOGLE_ROUTES_MONTHLY_REQUESTS, fetch: fetchImpl, log });
+}
+
+/** The natural voice from the configuration: null until its key is set. The gate on each request decides whether it is used. */
+export function createSpokenVoice(config: AppConfig, fetchImpl: typeof fetch, log: (event: Record<string, unknown>) => void): SpokenVoice | null {
+  const apiKey = config.SPOKEN_VOICE_PROVIDER === 'google' ? config.GOOGLE_TTS_API_KEY : config.ELEVENLABS_API_KEY;
+  if (!apiKey) return null;
+  return new SpokenVoice({ provider: config.SPOKEN_VOICE_PROVIDER, apiKey, voice: config.SPOKEN_VOICE_NAME, model: config.SPOKEN_VOICE_MODEL, monthlyCharacters: config.SPOKEN_VOICE_MONTHLY_CHARACTERS, fetch: fetchImpl, log });
+}
+
+/** The key for cloud hearing, for the service hearingChoice picks (OpenAI first when its key is set). */
+export function hearingKey(config: AppConfig): string | null {
+  return hearingChoice(config).key;
+}
+
+export function createSpokenHearing(config: AppConfig, fetchImpl: typeof fetch, log: (event: Record<string, unknown>) => void): SpokenHearing | null {
+  const { provider, key } = hearingChoice(config);
+  if (!key) return null;
+  return new SpokenHearing({ provider, apiKey: key, model: config.SPOKEN_HEARING_MODEL, monthlySeconds: config.SPOKEN_HEARING_MONTHLY_SECONDS, fetch: fetchImpl, log });
+}
