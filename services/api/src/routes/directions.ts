@@ -332,7 +332,7 @@ export function directionsRoutes(app: FastifyInstance, context: AppContext, deps
         const google = deps.googleRoutes && paidApiAllowed(context.config, context.config.ENABLE_GOOGLE_ROUTES).allowed ? deps.googleRoutes : null;
         if (google) {
           try {
-            const found = await google.routes(from, to, mode, alternates, { preference, avoid, via, tolls, tollPrices, liveTraffic, departAt: new Date(now), ...(heading !== undefined ? { heading } : {}) });
+            const found = await google.routes(from, to, mode, alternates, { preference, avoid, via, tolls, tollPrices, liveTraffic, ...(heading !== undefined ? { heading } : {}) });
             // Google cannot be told to keep away from a point, so a route that still runs through a closure the app
             // reported is dropped; when every Google route does, the free router, which can, answers instead.
             const clear = avoid.length ? found.filter((route) => !passesNear(route.geometry, avoid, CLOSURE_METRES)) : found;
@@ -344,7 +344,7 @@ export function directionsRoutes(app: FastifyInstance, context: AppContext, deps
               const fastest = clear.reduce((best, item) => (item.durationSeconds < best.durationSeconds ? item : best), clear[0]!);
               if (liveTraffic && alternates > 0 && !via.length && jammed(fastest)) {
                 try {
-                  const round = await google.routes(from, to, mode, 0, { preference: 'fastest', avoid, tolls, tollPrices, liveTraffic, departAt: new Date(now), avoidHighways: true, ...(heading !== undefined ? { heading } : {}) });
+                  const round = await google.routes(from, to, mode, 0, { preference: 'fastest', avoid, tolls, tollPrices, liveTraffic, avoidHighways: true, ...(heading !== undefined ? { heading } : {}) });
                   const side = round.find((item) => !(avoid.length && passesNear(item.geometry, avoid, CLOSURE_METRES)));
                   if (side && backStreetsWorth(side, clear)) {
                     trips = [...clear, { ...side, backStreets: true }];

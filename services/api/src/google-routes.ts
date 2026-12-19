@@ -113,7 +113,7 @@ export const streetOf = (instruction: string): string[] => {
 };
 
 /** The computeRoutes request. Stops go in as intermediates; Essentials allows up to 10. */
-export function googleRoutesRequest(from: LngLat, to: LngLat, mode: TravelMode, alternates: number, options: RouteOptions = {}): Record<string, unknown> {
+export function googleRoutesRequest(from: LngLat, to: LngLat, mode: TravelMode, alternates: number, options: RouteOptions = {}, now = Date.now()): Record<string, unknown> {
   const point = (at: LngLat) => ({ location: { latLng: { latitude: at.lat, longitude: at.lng } } });
   const via = (options.via ?? []).slice(0, 10);
   // The way the car is facing, so a route from a moving car does not start with a U-turn.
@@ -130,7 +130,9 @@ export function googleRoutesRequest(from: LngLat, to: LngLat, mode: TravelMode, 
     ...(via.length ? { intermediates: via.map(point) } : {}),
     travelMode: TRAVEL_MODE[mode],
     // Live traffic and the closures Google knows (the Advanced tier) make the times the times for leaving now, as Google Maps shows.
-    ...(mode === 'drive' ? (options.liveTraffic ? { routingPreference: 'TRAFFIC_AWARE_OPTIMAL', departureTime: (options.departAt ?? new Date()).toISOString() } : { routingPreference: 'TRAFFIC_UNAWARE' }) : {}),
+    // Leaving now sends no time: Google then uses the moment it gets the request. A "now" stamped here reaches Google a
+    // moment later, already in the past, and Google refuses it ("Timestamp must be set to a future time").
+    ...(mode === 'drive' ? (options.liveTraffic ? { routingPreference: 'TRAFFIC_AWARE_OPTIMAL', ...(options.departAt && options.departAt.getTime() > now + 60_000 ? { departureTime: options.departAt.toISOString() } : {}) } : { routingPreference: 'TRAFFIC_UNAWARE' }) : {}),
     // Tolls: kept off when asked; otherwise priced (Google's Advanced tier) for a car with an Australian tag.
     ...(Object.keys(modifiers).length ? { routeModifiers: modifiers } : {}),
     ...(mode === 'drive' && options.tolls !== 'avoid' && options.tollPrices ? { extraComputations: ['TOLLS'] } : {}),
@@ -337,7 +339,7 @@ export class GoogleRoutes {
       response = await this.options.fetch('https://routes.googleapis.com/directions/v2:computeRoutes', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': this.options.apiKey.trim(), 'X-Goog-FieldMask': GOOGLE_ROUTES_FIELDS },
-        body: JSON.stringify(googleRoutesRequest(from, to, mode, alternates, options)),
+        body: JSON.stringify(googleRoutesRequest(from, to, mode, alternates, options, (this.options.now ?? Date.now)())),
         signal: AbortSignal.timeout(10_000),
       });
     } catch {

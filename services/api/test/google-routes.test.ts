@@ -82,8 +82,13 @@ describe('Google directions', () => {
   });
 
   it('routes drivers on live traffic for leaving now when asked, and on typical times otherwise', () => {
-    const live = googleRoutesRequest({ lng: 151, lat: -33.8 }, { lng: 151.1, lat: -33.9 }, 'drive', 2, { liveTraffic: true, departAt: new Date('2026-12-14T01:00:00Z') });
+    const now = Date.parse('2026-12-14T00:30:00Z');
+    const live = googleRoutesRequest({ lng: 151, lat: -33.8 }, { lng: 151.1, lat: -33.9 }, 'drive', 2, { liveTraffic: true, departAt: new Date('2026-12-14T01:00:00Z') }, now);
     expect(live).toMatchObject({ routingPreference: 'TRAFFIC_AWARE_OPTIMAL', departureTime: '2026-12-14T01:00:00.000Z' });
+    // Leaving now: no time is sent, since one stamped here is already past when Google reads it, and Google refuses it.
+    const leavingNow = googleRoutesRequest({ lng: 151, lat: -33.8 }, { lng: 151.1, lat: -33.9 }, 'drive', 2, { liveTraffic: true, departAt: new Date(now) }, now);
+    expect(leavingNow).toMatchObject({ routingPreference: 'TRAFFIC_AWARE_OPTIMAL' });
+    expect(leavingNow).not.toHaveProperty('departureTime');
     expect(googleRoutesRequest({ lng: 151, lat: -33.8 }, { lng: 151.1, lat: -33.9 }, 'drive', 2, { liveTraffic: false })).toMatchObject({ routingPreference: 'TRAFFIC_UNAWARE' });
     expect(googleRoutesRequest({ lng: 151, lat: -33.8 }, { lng: 151.1, lat: -33.9 }, 'walk', 0, { liveTraffic: true })).not.toHaveProperty('departureTime');
   });
