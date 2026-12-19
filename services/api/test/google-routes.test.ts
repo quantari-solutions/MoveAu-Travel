@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { audOf, GoogleRoutes, googleRoutesRequest, maneuverType, oneLine, routesFromGoogle, seconds, streetOf, tollOf, type GoogleRoutesResponse } from '../src/google-routes';
+import { audOf, backStreetsWorth, GoogleRoutes, googleRoutesRequest, jammed, sharedShare, maneuverType, oneLine, routesFromGoogle, seconds, streetOf, tollOf, type GoogleRoutesResponse } from '../src/google-routes';
 
 const STEP_A = "~_ulE_w{w[fEgE";
 const STEP_B = "ffulEg}{w[?oK";
@@ -25,6 +25,33 @@ const answer: GoogleRoutesResponse = {
 };
 
 describe('Google directions', () => {
+  it('starts the route the way the car faces, keeps off motorways when asked, and reads the traffic delay', () => {
+    const asked = googleRoutesRequest({ lng: 151, lat: -33.8 }, { lng: 151.1, lat: -33.9 }, 'drive', 0, { heading: 450.4, avoidHighways: true, tolls: 'avoid' });
+    expect(asked).toMatchObject({ origin: { location: { latLng: { latitude: -33.8, longitude: 151 }, heading: 90 } }, routeModifiers: { avoidTolls: true, avoidHighways: true } });
+    const priced = googleRoutesRequest({ lng: 151, lat: -33.8 }, { lng: 151.1, lat: -33.9 }, 'drive', 2, { tolls: 'allow', tollPrices: true, avoidHighways: true });
+    expect(priced).toMatchObject({ routeModifiers: { tollPasses: ['AU_ETOLL_TAG', 'AU_EWAY_TAG', 'AU_LINKT'], avoidHighways: true }, extraComputations: ['TOLLS'] });
+    expect(googleRoutesRequest({ lng: 151, lat: -33.8 }, { lng: 151.1, lat: -33.9 }, 'drive', 2)).not.toHaveProperty('routeModifiers');
+    const [route] = routesFromGoogle({ routes: [{ ...answer.routes![0]!, duration: '900s', staticDuration: '600s' }] }, 'drive');
+    expect(route!.trafficDelaySeconds).toBe(300);
+    // No static time: the delay is unknown, never zero.
+    expect(routesFromGoogle(answer, 'drive')[0]!.trafficDelaySeconds).toBeUndefined();
+  });
+
+  it('calls a road jammed the way a driver would, and keeps a back-streets route only when it is different and not much slower', () => {
+    expect(jammed({ durationSeconds: 1500, trafficDelaySeconds: 300 })).toBe(true);
+    expect(jammed({ durationSeconds: 900, trafficDelaySeconds: 150 })).toBe(true); // a sixth of a 12.5 min trip
+    expect(jammed({ durationSeconds: 3600, trafficDelaySeconds: 200 })).toBe(false);
+    expect(jammed({ durationSeconds: 600, trafficDelaySeconds: 100 })).toBe(false); // under two minutes
+    expect(jammed({ durationSeconds: 1500 })).toBe(false);
+    const main: Array<[number, number]> = [[150.88, -33.7], [150.89, -33.7], [150.9, -33.7]];
+    const side: Array<[number, number]> = [[150.88, -33.7], [150.88, -33.69], [150.89, -33.69], [150.9, -33.69], [150.9, -33.7]];
+    expect(sharedShare(main, main)).toBe(1);
+    expect(sharedShare(main, side)).toBeLessThan(0.5);
+    expect(backStreetsWorth({ durationSeconds: 1600, geometry: side }, [{ durationSeconds: 1500, geometry: main }])).toBe(true);
+    expect(backStreetsWorth({ durationSeconds: 1900, geometry: side }, [{ durationSeconds: 1500, geometry: main }])).toBe(false);
+    expect(backStreetsWorth({ durationSeconds: 1400, geometry: main }, [{ durationSeconds: 1500, geometry: main }])).toBe(false);
+  });
+
   it('turns a Google route into the app route: one line, steps with their stretch, and an arrival step', () => {
     const [route] = routesFromGoogle(answer, 'drive');
     expect(route).toMatchObject({ mode: 'drive', distanceMetres: 320, durationSeconds: 61 });

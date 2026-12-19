@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { paidApiAllowed } from '@moveau/configuration';
-import { GoogleRoutesError, type GoogleRoutes } from '../google-routes';
+import { backStreetsWorth, GoogleRoutesError, jammed, type GoogleRoutes } from '../google-routes';
 import { GOOGLE_PLACES_DESCRIPTOR } from '@moveau/provider-adapters';
 import { GooglePlacesError, type GooglePlaces } from '../google-places';
 import { ApiError, envelope, latSchema, lngSchema, type AppContext } from '../http';
@@ -17,6 +17,8 @@ const TOLL_NOTICE = "Tolls: Google's estimate for a car with an Australian toll 
 const OSRM_NOTICE = 'Route and directions: © OpenStreetMap contributors, routed by OSRM (backup router). Travel times do not include live traffic; incidents are live.';
 const ROUTE_NOTICE = 'Route and directions: © OpenStreetMap contributors, routed by Valhalla. Travel times do not include live traffic; incidents are live.';
 const AVOID_LIMIT = 20;
+const DIRECTIONS_PURPOSES = ['plan', 'reroute', 'recheck'] as const;
+type DirectionsPurpose = (typeof DIRECTIONS_PURPOSES)[number];
 /** The most stops a route can make between its start and its destination. */
 export const STOP_LIMIT = 8;
 const PLACES_NOTICE = 'Places: Transport for NSW, © OpenStreetMap contributors (Photon), and the Australian Postcodes table (matthewproctor.com).';
@@ -275,7 +277,7 @@ export function directionsRoutes(app: FastifyInstance, context: AppContext, deps
     },
   );
 
-  app.post<{ Body: { from: { lng: number; lat: number }; to: { lng: number; lat: number }; via?: Array<{ lng: number; lat: number }>; mode?: TravelMode; alternatives?: boolean; preference?: RoutePreference; tolls?: TollChoice; avoid?: Array<{ lng: number; lat: number }>; fresh?: boolean } }>(
+  app.post<{ Body: { from: { lng: number; lat: number }; to: { lng: number; lat: number }; via?: Array<{ lng: number; lat: number }>; mode?: TravelMode; alternatives?: boolean; preference?: RoutePreference; tolls?: TollChoice; avoid?: Array<{ lng: number; lat: number }>; fresh?: boolean; heading?: number; purpose?: DirectionsPurpose } }>(
     '/directions',
     {
       config: { rateLimit: { max: 40, timeWindow: '1 minute' } },
@@ -296,6 +298,8 @@ export function directionsRoutes(app: FastifyInstance, context: AppContext, deps
             tolls: { type: 'string', enum: TOLL_CHOICES, default: 'allow', description: "'allow' uses toll roads when quicker (each route then carries Google's toll estimate), 'avoid' keeps off them. Drivers only." },
             avoid: { type: 'array', maxItems: AVOID_LIMIT, items: point, description: 'Points to route away from, such as live road closures ahead.' },
             fresh: { type: 'boolean', default: false, description: 'Refresh: ask the router again rather than reuse an answer from the last minute.' },
+            heading: { type: 'number', minimum: 0, maximum: 360, description: 'The way the traveller is moving, degrees clockwise from north: the route starts that way, with no U-turn to begin.' },
+            purpose: { type: 'string', enum: DIRECTIONS_PURPOSES, description: "Why the app asked: 'plan' (choosing a route), 'reroute' (left the route) or 'recheck' (looking for a better one while driving). Logged as a count only." },
           },
         },
       },
@@ -311,10 +315,15 @@ export function directionsRoutes(app: FastifyInstance, context: AppContext, deps
       const tollPrices = mode === 'drive' && tolls === 'allow' && context.config.ENABLE_GOOGLE_TOLLS;
       const liveTraffic = mode === 'drive' && context.config.ENABLE_GOOGLE_TRAFFIC;
       const avoid = (request.body.avoid ?? []).slice(0, AVOID_LIMIT);
+      const purpose: DirectionsPurpose = request.body.purpose ?? 'plan';
+      // The way a moving car faces, so its route does not start with a U-turn (drivers only).
+      const heading = mode === 'drive' && request.body.heading !== undefined ? request.body.heading % 360 : undefined;
       const now = context.now();
       // Rounded to about a metre, so repeated requests while navigating reuse the answer.
       const key = [from.lng, from.lat, to.lng, to.lat, ...avoid.flatMap((p) => [p.lng, p.lat])].map((value) => value.toFixed(5)).join(',') + `|via:${via.map((p) => `${p.lng.toFixed(5)},${p.lat.toFixed(5)}`).join(';')}|${mode}|${alternates}|${preference}|${tolls}|${liveTraffic ? 'live' : 'static'}`;
       let routes = request.body.fresh ? undefined : routeCache.get(key, now);
+      const cached = !!routes;
+      let backStreets = false;
       let source: 'google' | 'osm' | 'osrm' = routeSource.get(key, now) ?? 'osm';
       if (!routes) {
         let trips: Array<Omit<Route, 'incidents' | 'cameras' | 'cameraRoads' | 'speedZones'>> | null = null;
@@ -323,13 +332,28 @@ export function directionsRoutes(app: FastifyInstance, context: AppContext, deps
         const google = deps.googleRoutes && paidApiAllowed(context.config, context.config.ENABLE_GOOGLE_ROUTES).allowed ? deps.googleRoutes : null;
         if (google) {
           try {
-            const found = await google.routes(from, to, mode, alternates, { preference, avoid, via, tolls, tollPrices, liveTraffic, departAt: new Date(now) });
+            const found = await google.routes(from, to, mode, alternates, { preference, avoid, via, tolls, tollPrices, liveTraffic, departAt: new Date(now), ...(heading !== undefined ? { heading } : {}) });
             // Google cannot be told to keep away from a point, so a route that still runs through a closure the app
             // reported is dropped; when every Google route does, the free router, which can, answers instead.
             const clear = avoid.length ? found.filter((route) => !passesNear(route.geometry, avoid, CLOSURE_METRES)) : found;
             if (clear.length) {
               trips = clear;
               source = 'google';
+              // The main roads are jammed: one more ask, keeping off motorways, the way a local would go round it. Only
+              // when choosing between routes (not a reroute), with live traffic, and kept only when it costs little time.
+              const fastest = clear.reduce((best, item) => (item.durationSeconds < best.durationSeconds ? item : best), clear[0]!);
+              if (liveTraffic && alternates > 0 && !via.length && jammed(fastest)) {
+                try {
+                  const round = await google.routes(from, to, mode, 0, { preference: 'fastest', avoid, tolls, tollPrices, liveTraffic, departAt: new Date(now), avoidHighways: true, ...(heading !== undefined ? { heading } : {}) });
+                  const side = round.find((item) => !(avoid.length && passesNear(item.geometry, avoid, CLOSURE_METRES)));
+                  if (side && backStreetsWorth(side, clear)) {
+                    trips = [...clear, { ...side, backStreets: true }];
+                    backStreets = true;
+                  }
+                } catch (error) {
+                  request.log.warn({ event: 'directions-backstreets-failed', code: error instanceof GoogleRoutesError ? error.code : 'Error' });
+                }
+              }
             } else if (found.length) {
               request.log.info({ event: 'directions-google-through-closure', routes: found.length });
             }
@@ -389,7 +413,10 @@ export function directionsRoutes(app: FastifyInstance, context: AppContext, deps
         routes = trips.map((trip, index) => ({ ...trip, speedZones: zones[index] ?? [] }));
         routeCache.set(key, routes, now);
         routeSource.set(key, source, now);
-      }
+      } else backStreets = routes.some((item) => item.backStreets);
+      // What was asked and how it was answered, for following a trip in the logs: never where from or to.
+      const delays = routes.map((item) => item.trafficDelaySeconds).filter((value): value is number => value !== undefined);
+      request.log.info({ event: 'directions', purpose, mode, source, routes: routes.length, cached, backStreets, ...(delays.length ? { trafficDelayMin: Math.round(Math.min(...delays) / 60) } : {}) });
       // Incidents are read fresh for every request: they are the live part.
       const all = routes.flatMap((route) => route.geometry);
       const box = boundsOf(all, 0.01);

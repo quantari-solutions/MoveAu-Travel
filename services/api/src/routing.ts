@@ -78,6 +78,16 @@ export interface Route {
   /** Tolls on the route (drivers only); absent when unknown. */
   toll?: RouteToll;
   /**
+   * How much longer live traffic makes this route than the same roads when clear, in seconds (Google with live
+   * traffic only). Absent when not known, which never means no traffic.
+   */
+  trafficDelaySeconds?: number;
+  /**
+   * True for the route the app found by keeping off motorways when the main roads are jammed: what a local
+   * does to keep moving. Only offered when it costs little or no time over the fastest.
+   */
+  backStreets?: boolean;
+  /**
    * One entry per leg when the route goes through stops (from → stop A → stop B → to):
    * each leg's length and time, and how far along the whole route it ends. Absent for a route with no stops.
    */
@@ -321,6 +331,10 @@ export interface RouteOptions {
   liveTraffic?: boolean;
   /** When the route is asked for; Google's live-traffic times are for this moment. */
   departAt?: Date;
+  /** The way the traveller is heading, degrees clockwise from north (0–359): the route starts that way, with no U-turn to begin. */
+  heading?: number;
+  /** Keep off motorways and freeways (Google's avoidHighways): the back-streets way round a jam. */
+  avoidHighways?: boolean;
 }
 
 /** True when the line passes within `metres` of any of the points: a route that still goes through a reported closure. */
@@ -333,10 +347,11 @@ export function valhallaRequest(from: LngLat, to: LngLat, mode: TravelMode, alte
   const costing = COSTING[mode];
   return {
     // Each stop is a "break": the route stops there, and the guidance for that leg ends there.
-    locations: [{ lat: from.lat, lon: from.lng }, ...(options.via ?? []).map((point) => ({ lat: point.lat, lon: point.lng, type: 'break' })), { lat: to.lat, lon: to.lng }],
+    locations: [{ lat: from.lat, lon: from.lng, ...(options.heading !== undefined ? { heading: Math.round(options.heading) % 360, heading_tolerance: 60 } : {}) }, ...(options.via ?? []).map((point) => ({ lat: point.lat, lon: point.lng, type: 'break' })), { lat: to.lat, lon: to.lng }],
     costing,
     ...(options.preference === 'shortest' || (options.tolls === 'avoid' && mode === 'drive')
-      ? { costing_options: { [costing]: { ...(options.preference === 'shortest' ? { shortest: true } : {}), ...(options.tolls === 'avoid' && mode === 'drive' ? { use_tolls: 0 } : {}) } } }
+    || (options.avoidHighways && mode === 'drive')
+      ? { costing_options: { [costing]: { ...(options.preference === 'shortest' ? { shortest: true } : {}), ...(options.tolls === 'avoid' && mode === 'drive' ? { use_tolls: 0 } : {}), ...(options.avoidHighways && mode === 'drive' ? { use_highways: 0 } : {}) } } }
       : {}),
     ...(options.avoid?.length ? { exclude_locations: options.avoid.slice(0, 20).map((point) => ({ lat: point.lat, lon: point.lng })) } : {}),
     directions_options: { units: 'kilometers', language: 'en-US' },

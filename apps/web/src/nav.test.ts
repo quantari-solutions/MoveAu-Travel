@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Route, RouteIncident } from './api';
-import { advance, announcement, announcer, cameraRoadHere, cameraWarnDistance, cameraWords, camerasAhead, canRecheck, circle, closuresAhead, cumulative, incidentsAhead, metresBetween, offerWords, recheckDelay, sameCourse, shortDistance, spokenDistance, track, turnSymbol, worthOffering, kmhOf, overLimit, overLimitWords, speedLimitAt } from './nav';
+import { advance, keepMovingWords, keepsMoving, updateLive, announcement, announcer, cameraRoadHere, cameraWarnDistance, cameraWords, camerasAhead, canRecheck, circle, closuresAhead, cumulative, incidentsAhead, metresBetween, offerWords, recheckDelay, sameCourse, shortDistance, spokenDistance, track, turnSymbol, worthOffering, kmhOf, overLimit, overLimitWords, speedLimitAt } from './nav';
 
 // East along a street for about 930 m, then north for about 560 m.
 const ROUTE: Route = {
@@ -203,5 +203,41 @@ describe('speed limits', () => {
     expect(kmhOf(16.7)).toBe(60);
     expect(kmhOf(null)).toBeNull();
     expect(overLimitWords(72, 60)).toBe("You're 12 kilometres an hour over the limit. Slow down to 60.");
+  });
+});
+
+describe('rerouting on a long drive', () => {
+  it('does not call the car off the route on a tunnel-grade fix, and does not clear it either', () => {
+    const tracker = track(ROUTE);
+    advance(tracker, [151.003, -33.8175], 10);
+    // In a tunnel the fix is 300 m wide: that reading neither counts nor resets.
+    expect(advance(tracker, [151.003, -33.8175], 300).offRoute).toBe(false);
+    expect(advance(tracker, [151.003, -33.8175], 10).offRoute).toBe(true);
+  });
+
+  it('takes the time left from the latest live estimate, scaled as the car moves on', () => {
+    const tracker = track(ROUTE);
+    const start = advance(tracker, [151.0, -33.815]);
+    expect(start.secondsLeft).toBe(105);
+    // Traffic ahead: the same roads now take 300 s for the whole way.
+    updateLive(tracker, 300, start.metresLeft);
+    expect(advance(tracker, [151.0, -33.815]).secondsLeft).toBe(300);
+    const half = advance(tracker, [151.01, -33.815]);
+    expect(half.secondsLeft).toBeGreaterThan(100);
+    expect(half.secondsLeft).toBeLessThan(130);
+  });
+
+  it('offers a way round a jam that keeps the car moving for about the same time', () => {
+    // Held up 8 minutes; the other way has 1 minute of traffic and costs 90 s more: offered.
+    expect(keepsMoving(480, 1800, { durationSeconds: 1890, trafficDelaySeconds: 60 })).toBe(true);
+    // Costs 4 minutes more: not offered.
+    expect(keepsMoving(480, 1800, { durationSeconds: 2040, trafficDelaySeconds: 60 })).toBe(false);
+    // The other way is jammed too.
+    expect(keepsMoving(480, 1800, { durationSeconds: 1800, trafficDelaySeconds: 300 })).toBe(false);
+    // Only 3 minutes of traffic, or unknown traffic: no offer.
+    expect(keepsMoving(180, 1800, { durationSeconds: 1800, trafficDelaySeconds: 0 })).toBe(false);
+    expect(keepsMoving(undefined, 1800, { durationSeconds: 1800, trafficDelaySeconds: 0 })).toBe(false);
+    expect(keepMovingWords(30, 480)).toBe("Traffic ahead is adding about 8 minutes. There's a way around it: about the same time, but it keeps you moving.");
+    expect(keepMovingWords(120, 480)).toBe("Traffic ahead is adding about 8 minutes. There's a way around it that saves 2 minutes.");
   });
 });

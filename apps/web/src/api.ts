@@ -277,10 +277,14 @@ export interface RouteCameraRoad {
 export interface Route {
   mode: TravelMode;
   distanceMetres: number;
-  /** The routing server's estimate, without live traffic. */
+  /** The routing server's estimate: with live traffic for leaving now when Google answered with traffic on. */
   durationSeconds: number;
   geometry: Array<[number, number]>;
   steps: RouteStep[];
+  /** How much live traffic adds to this route, seconds (Google with traffic only). Absent means unknown, never none. */
+  trafficDelaySeconds?: number;
+  /** The way round a jam the server found by keeping off motorways. */
+  backStreets?: boolean;
   /** Live incidents on or next to the route. */
   incidents: RouteIncident[];
   /** Speed and red-light cameras on the route, in the order they are reached (drivers only). */
@@ -486,7 +490,7 @@ export const api = {
   /** Routes from A to B with turn-by-turn steps, the live incidents and the cameras on the way. `avoid` keeps the route away from closures. */
   /** Refresh: the server fetches car park counts, fuel prices, incidents and vehicles from their providers now. */
   refreshFeeds: () => request<{ feeds: Array<{ jobId: string; capability: string; status: 'updated' | 'recent' | 'busy' | 'quota' | 'failed'; fetchedAt: string | null }> }>('/refresh', { method: 'POST' }),
-  directions: (body: { from: { lng: number; lat: number }; to: { lng: number; lat: number }; via?: Array<{ lng: number; lat: number }>; mode: TravelMode; alternatives?: boolean; preference?: RoutePreference; tolls?: TollChoice; avoid?: Array<{ lng: number; lat: number }>; fresh?: boolean }) =>
+  directions: (body: { from: { lng: number; lat: number }; to: { lng: number; lat: number }; via?: Array<{ lng: number; lat: number }>; mode: TravelMode; alternatives?: boolean; preference?: RoutePreference; tolls?: TollChoice; avoid?: Array<{ lng: number; lat: number }>; fresh?: boolean; heading?: number; purpose?: 'plan' | 'reroute' | 'recheck' }) =>
     request<{ routes: Route[] }>('/directions', { method: 'POST', body: JSON.stringify(body) }),
   /** Three places to eat on the way (a driving route's shape) and three near the destination. Preferences are sent only with the request. */
   foodSuggest: (body: { along?: Array<{ lng: number; lat: number }>; near?: { lng: number; lat: number }; at?: string; minutes?: number; food?: import('@moveau/shared-types').FoodPreferences }) =>

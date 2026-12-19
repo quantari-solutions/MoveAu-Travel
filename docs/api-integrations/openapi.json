@@ -2050,6 +2050,21 @@
                     "type": "boolean",
                     "default": false,
                     "description": "Refresh: ask the router again rather than reuse an answer from the last minute."
+                  },
+                  "heading": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 360,
+                    "description": "The way the traveller is moving, degrees clockwise from north: the route starts that way, with no U-turn to begin."
+                  },
+                  "purpose": {
+                    "type": "string",
+                    "enum": [
+                      "plan",
+                      "reroute",
+                      "recheck"
+                    ],
+                    "description": "Why the app asked: 'plan' (choosing a route), 'reroute' (left the route) or 'recheck' (looking for a better one while driving). Logged as a count only."
                   }
                 }
               }

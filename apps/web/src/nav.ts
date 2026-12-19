@@ -84,10 +84,31 @@ export interface Tracker {
   /** Furthest segment reached, so the snap does not jump back to an earlier pass of the same road. */
   segment: number;
   offRouteCount: number;
+  /**
+   * The latest live estimate for the rest of the route (from a fresh check on the same roads): the time it gave and how
+   * far was left then. The time left is scaled from it, so traffic building up ahead shows in the arrival time.
+   */
+  live?: { secondsLeft: number; metresLeft: number };
 }
 
 export function track(route: Route): Tracker {
   return { route, along: cumulative(route.geometry), segment: 0, offRouteCount: 0 };
+}
+
+/** A fix worse than this (tunnels, city canyons) is not trusted to say the car left the route. */
+export const UNTRUSTED_ACCURACY = 100;
+
+/** Takes a fresh estimate of the rest of the route, from a check that came back on the same roads. */
+export function updateLive(tracker: Tracker, secondsLeft: number, metresLeft: number): void {
+  if (secondsLeft > 0 && metresLeft > 0) tracker.live = { secondsLeft, metresLeft };
+}
+
+/** Time left: the live estimate scaled to the distance left since, or the route's own estimate when there is none. */
+export function timeLeft(tracker: Tracker, metresLeft: number, total: number): number {
+  const live = tracker.live;
+  if (live && metresLeft <= live.metresLeft + 50) return Math.round(live.secondsLeft * Math.min(1, metresLeft / live.metresLeft));
+  const share = tracker.route.distanceMetres > 0 ? metresLeft / Math.max(total, 1) : 0;
+  return Math.round(tracker.route.durationSeconds * share);
 }
 
 /** How far off the line counts as off the route, allowing for the phone's accuracy. */
@@ -106,7 +127,8 @@ export function advance(tracker: Tracker, position: Point, accuracy = 10): Progr
   if (snap.metresFromLine > 120) snap = snapToLine(line, along, position, 0);
   tracker.segment = Math.max(tracker.segment, snap.segment);
   const off = snap.metresFromLine > offRouteLimit(route.mode, accuracy);
-  tracker.offRouteCount = off ? tracker.offRouteCount + 1 : 0;
+  // A poor fix neither counts towards leaving the route nor clears it: tunnels (M5, M8) and tall buildings throw the position about.
+  if (accuracy <= UNTRUSTED_ACCURACY) tracker.offRouteCount = off ? tracker.offRouteCount + 1 : 0;
 
   const steps = route.steps;
   let stepIndex = steps.findIndex((step) => snap.segment >= step.startIndex && snap.segment < step.endIndex);
@@ -115,7 +137,6 @@ export function advance(tracker: Tracker, position: Point, accuracy = 10): Progr
   const total = along[along.length - 1] ?? 0;
   const nextAt = next ? (along[next.startIndex] ?? total) : total;
   const metresLeft = Math.max(0, total - snap.metresAlong);
-  const share = route.distanceMetres > 0 ? metresLeft / Math.max(total, 1) : 0;
   const a = line[snap.segment]!;
   const b = line[Math.min(snap.segment + 1, line.length - 1)]!;
   return {
@@ -124,7 +145,7 @@ export function advance(tracker: Tracker, position: Point, accuracy = 10): Progr
     next,
     metresToNext: Math.max(0, nextAt - snap.metresAlong),
     metresLeft,
-    secondsLeft: Math.round(route.durationSeconds * share),
+    secondsLeft: timeLeft(tracker, metresLeft, total),
     offRoute: tracker.offRouteCount >= 2,
     arrived: metresLeft < (route.mode === 'drive' ? 30 : 15) || metresBetween(position, line[line.length - 1]!) < 20,
     routeBearing: a === b ? 0 : bearing(a, b),
@@ -324,6 +345,30 @@ export function sameCourse(current: Point[], along: number[], candidate: Point[]
 /** A new route is offered only when it saves at least a minute and a half and is not absurdly short (a sign the estimate is off). */
 export function worthOffering(secondsLeft: number, candidateSeconds: number): boolean {
   return secondsLeft - candidateSeconds >= MIN_SAVING_SECONDS && candidateSeconds >= 0.4 * secondsLeft;
+}
+
+/**
+ * The way most drivers think about a jam: sitting still feels worse than a few extra turns. A route that keeps off the
+ * traffic is offered when the current one is held up by five minutes or more, the other has at most half that delay,
+ * and it costs no more than two minutes extra.
+ */
+export const KEEP_MOVING_DELAY = 300;
+export const KEEP_MOVING_EXTRA = 120;
+export function keepsMoving(currentDelay: number | undefined, secondsLeft: number, candidate: Pick<Route, 'durationSeconds' | 'trafficDelaySeconds'>): boolean {
+  if (currentDelay === undefined || candidate.trafficDelaySeconds === undefined) return false;
+  if (currentDelay < KEEP_MOVING_DELAY) return false;
+  return candidate.trafficDelaySeconds <= currentDelay / 2 && candidate.durationSeconds - secondsLeft <= KEEP_MOVING_EXTRA;
+}
+
+/** "There's a way around the traffic ahead…" */
+export function keepMovingWords(savingSeconds: number, delaySeconds: number): string {
+  const jam = Math.max(1, Math.round(delaySeconds / 60));
+  const base = `Traffic ahead is adding about ${jam} minute${jam === 1 ? '' : 's'}. There's a way around it`;
+  if (savingSeconds >= 60) {
+    const minutes = Math.round(savingSeconds / 60);
+    return `${base} that saves ${minutes} minute${minutes === 1 ? '' : 's'}.`;
+  }
+  return `${base}: about the same time, but it keeps you moving.`;
 }
 
 /** Road closures still ahead on the route, as points for the router to keep away from. */

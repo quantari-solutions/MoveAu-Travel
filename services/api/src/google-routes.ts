@@ -18,7 +18,7 @@
  * computations, no more than 10 stops.
  */
 import type { LngLat } from '@moveau/shared-types';
-import { decodePolyline, type Route, type RouteLeg, type RouteOptions, type RouteStep, type RouteToll, type TravelMode } from './routing';
+import { decodePolyline, nearestOnLine, type Route, type RouteLeg, type RouteOptions, type RouteStep, type RouteToll, type TravelMode } from './routing';
 
 export type GoogleRoute = Omit<Route, 'incidents' | 'cameras' | 'cameraRoads' | 'speedZones'>;
 
@@ -76,6 +76,8 @@ interface GoogleMoney {
 interface GoogleRouteBody {
   distanceMeters?: number;
   duration?: string;
+  /** The time on the same roads without traffic. */
+  staticDuration?: string;
   polyline?: { encodedPolyline?: string };
   legs?: GoogleLeg[];
   /** Present when TOLLS were computed and the route has a toll; estimatedPrice when Google could price it. */
@@ -114,16 +116,24 @@ export const streetOf = (instruction: string): string[] => {
 export function googleRoutesRequest(from: LngLat, to: LngLat, mode: TravelMode, alternates: number, options: RouteOptions = {}): Record<string, unknown> {
   const point = (at: LngLat) => ({ location: { latLng: { latitude: at.lat, longitude: at.lng } } });
   const via = (options.via ?? []).slice(0, 10);
+  // The way the car is facing, so a route from a moving car does not start with a U-turn.
+  const heading = options.heading !== undefined && Number.isFinite(options.heading) ? Math.round(((options.heading % 360) + 360) % 360) : undefined;
+  const origin = heading !== undefined ? { location: { ...point(from).location, heading } } : point(from);
+  const modifiers = {
+    ...(mode === 'drive' && options.tolls === 'avoid' ? { avoidTolls: true } : {}),
+    ...(mode === 'drive' && options.tolls !== 'avoid' && options.tollPrices ? { tollPasses: AU_TOLL_PASSES } : {}),
+    ...(mode === 'drive' && options.avoidHighways ? { avoidHighways: true } : {}),
+  };
   return {
-    origin: point(from),
+    origin,
     destination: point(to),
     ...(via.length ? { intermediates: via.map(point) } : {}),
     travelMode: TRAVEL_MODE[mode],
     // Live traffic and the closures Google knows (the Advanced tier) make the times the times for leaving now, as Google Maps shows.
     ...(mode === 'drive' ? (options.liveTraffic ? { routingPreference: 'TRAFFIC_AWARE_OPTIMAL', departureTime: (options.departAt ?? new Date()).toISOString() } : { routingPreference: 'TRAFFIC_UNAWARE' }) : {}),
     // Tolls: kept off when asked; otherwise priced (Google's Advanced tier) for a car with an Australian tag.
-    ...(mode === 'drive' && options.tolls === 'avoid' ? { routeModifiers: { avoidTolls: true } } : {}),
-    ...(mode === 'drive' && options.tolls !== 'avoid' && options.tollPrices ? { routeModifiers: { tollPasses: AU_TOLL_PASSES }, extraComputations: ['TOLLS'] } : {}),
+    ...(Object.keys(modifiers).length ? { routeModifiers: modifiers } : {}),
+    ...(mode === 'drive' && options.tolls !== 'avoid' && options.tollPrices ? { extraComputations: ['TOLLS'] } : {}),
     // "Shortest" asks for the alternatives too, and the shortest of them is put first.
     computeAlternativeRoutes: (alternates > 0 || options.preference === 'shortest') && !via.length,
     languageCode: 'en-AU',
@@ -136,6 +146,7 @@ export function googleRoutesRequest(from: LngLat, to: LngLat, mode: TravelMode, 
 export const GOOGLE_ROUTES_FIELDS = [
   'routes.distanceMeters',
   'routes.duration',
+  'routes.staticDuration',
   'routes.polyline.encodedPolyline',
   'routes.legs.distanceMeters',
   'routes.legs.duration',
@@ -217,11 +228,16 @@ export function routeFromGoogle(body: GoogleRouteBody, mode: TravelMode, priced 
   if (geometry.length < 2 && body.polyline?.encodedPolyline) geometry.splice(0, geometry.length, ...decodePolyline(body.polyline.encodedPolyline, 5));
   if (geometry.length < 2) return null;
   const toll = tollOf(body, priced && mode === 'drive');
+  const durationSeconds = seconds(body.duration);
+  // Live traffic's share of the time: only when Google gave both times (drivers on live traffic).
+  const clear = seconds(body.staticDuration);
+  const trafficDelaySeconds = mode === 'drive' && body.duration && body.staticDuration && clear > 0 ? Math.max(0, durationSeconds - clear) : undefined;
   return {
     mode,
     ...(toll ? { toll } : {}),
+    ...(trafficDelaySeconds !== undefined ? { trafficDelaySeconds } : {}),
     distanceMetres: Math.round(body.distanceMeters ?? travelled),
-    durationSeconds: seconds(body.duration),
+    durationSeconds,
     geometry,
     steps,
     ...(legs.length > 1 ? { legs } : {}),
@@ -233,6 +249,43 @@ export function routesFromGoogle(response: GoogleRoutesResponse, mode: TravelMod
   const routes = (response.routes ?? []).map((route) => routeFromGoogle(route, mode, priced)).filter((route): route is GoogleRoute => route !== null);
   if (preference === 'shortest') routes.sort((a, b) => a.distanceMetres - b.distanceMetres);
   return routes.slice(0, 3);
+}
+
+/** Live traffic adding this much, or a sixth of the clear-road time (and at least two minutes), counts as a jam. */
+export const JAM_SECONDS = 300;
+export const JAM_SHARE = 0.15;
+
+/** Whether live traffic is holding this route up enough that a local would look for a way round it. */
+export function jammed(route: Pick<Route, 'durationSeconds' | 'trafficDelaySeconds'>): boolean {
+  const delay = route.trafficDelaySeconds;
+  if (delay === undefined) return false;
+  const clear = Math.max(1, route.durationSeconds - delay);
+  return delay >= JAM_SECONDS || (delay >= 120 && delay >= JAM_SHARE * clear);
+}
+
+/** The share (0–1) of the candidate's line that runs within `within` metres of the other line, sampled about every 200 m. */
+export function sharedShare(line: Array<[number, number]>, candidate: Array<[number, number]>, within = 40): number {
+  if (line.length < 2 || candidate.length < 2) return 0;
+  const step = Math.max(1, Math.floor(candidate.length / 60));
+  let near = 0;
+  let total = 0;
+  for (let i = 0; i < candidate.length; i += step) {
+    total += 1;
+    if (nearestOnLine(line, candidate[i]!).metresFromLine <= within) near += 1;
+  }
+  return total ? near / total : 0;
+}
+
+/**
+ * Whether the back-streets route is worth showing next to the others: it takes other roads (no more than 85% of it on any
+ * route already shown) and costs at most five minutes, or a tenth of the trip, more than the fastest. Keeping moving on
+ * side streets for about the same time is what most drivers choose over sitting in a jam.
+ */
+export function backStreetsWorth(candidate: Pick<Route, 'durationSeconds' | 'geometry'>, shown: Array<Pick<Route, 'durationSeconds' | 'geometry'>>): boolean {
+  if (!shown.length) return false;
+  const fastest = Math.min(...shown.map((route) => route.durationSeconds));
+  if (candidate.durationSeconds > fastest + Math.max(JAM_SECONDS, 0.1 * fastest)) return false;
+  return shown.every((route) => sharedShare(route.geometry, candidate.geometry) < 0.85);
 }
 
 export class GoogleRoutesError extends Error {

@@ -28,6 +28,8 @@ import {
   closuresAhead, closuresOn,
   cumulative,
   incidentsAhead,
+  keepMovingWords,
+  keepsMoving,
   kmhOf,
   offerWords,
   overLimit,
@@ -40,6 +42,7 @@ import {
   spokenDistance,
   track,
   turnSymbol,
+  updateLive,
   worthOffering,
   type Announcer,
   type Progress,
@@ -111,6 +114,9 @@ function routeLabels(routes: Route[]): Map<number, string[]> {
   add(routes.reduce((best, item, index) => (item.distanceMetres < routes[best]!.distanceMetres ? index : best), 0), 'Shortest');
   const fewest = routes.reduce((best, item, index) => (item.cameras.length < routes[best]!.cameras.length ? index : best), 0);
   if (routes.some((item) => item.cameras.length !== routes[fewest]!.cameras.length)) add(fewest, routes[fewest]!.cameras.length ? 'Fewest cameras' : 'No cameras');
+  routes.forEach((item, index) => {
+    if (item.backStreets) add(index, 'Avoids the traffic');
+  });
   return labels;
 }
 
@@ -122,6 +128,19 @@ function readMode(): TravelMode {
     // Nothing saved.
   }
   return 'drive';
+}
+
+/** The way the car is moving, for a route that starts that way: only when it is moving (over about 10 km/h). */
+function movingHeading(fix: { heading: number | null; speed: number | null } | null): { heading: number } | Record<string, never> {
+  if (!fix || fix.heading === null || !Number.isFinite(fix.heading) || fix.speed === null || fix.speed < 3) return {};
+  return { heading: Math.round(((fix.heading % 360) + 360) % 360) % 360 };
+}
+
+/** "Traffic adds 7 min": shown only when live traffic adds two minutes or more. */
+export function trafficText(route: Pick<Route, 'trafficDelaySeconds'>): string | null {
+  const delay = route.trafficDelaySeconds;
+  if (delay === undefined || delay < 120) return null;
+  return `Traffic adds ${Math.round(delay / 60)} min`;
 }
 
 /** The road most of the route is on, for "via ...". */
@@ -239,7 +258,7 @@ export function Directions({
   /** The camera being warned about, shown for a few seconds. */
   const [cameraCard, setCameraCard] = useState<{ item: RouteCamera; at: number } | null>(null);
   /** A better route found while driving, waiting for the driver's choice. */
-  const [offer, setOffer] = useState<{ route: Route; saving: number; avoidsClosure: boolean; at: number } | null>(null);
+  const [offer, setOffer] = useState<{ route: Route; saving: number; avoidsClosure: boolean; keepMoving?: number; at: number } | null>(null);
   /** Every way to make this trip with its cost, from the trip briefing; null while it loads or when it failed. */
   const [briefing, setBriefing] = useState<TripBriefing | null>(null);
   const briefingKey = useRef<string | null>(null);
@@ -377,7 +396,7 @@ export function Directions({
       setRouteNote(null);
       origin.current = begin;
       try {
-        const ask = { from: begin, to: end.location, ...(via.length ? { via: via.map((stop) => stop.location) } : {}), mode: travel, alternatives: true, preference: travel === 'drive' ? preference : 'fastest', ...(travel === 'drive' ? { tolls } : {}) };
+        const ask = { from: begin, to: end.location, ...(via.length ? { via: via.map((stop) => stop.location) } : {}), mode: travel, alternatives: true, preference: travel === 'drive' ? preference : 'fastest', ...(travel === 'drive' ? { tolls } : {}), purpose: 'plan' as const };
         const fresh = freshRoute.current;
         freshRoute.current = false;
         let answer = await trackRefresh(api.directions(fresh ? { ...ask, fresh } : ask));
@@ -590,8 +609,10 @@ export function Directions({
   );
 
   // ── Navigation ────────────────────────────────────────────────────────
-  const beginNavigation = () => {
-    if (!route) return;
+  /** Guidance starts on the route given (the card tapped), or the one shown. */
+  const beginNavigation = (chosen: Route | null = route) => {
+    if (!chosen) return;
+    const route = chosen;
     tap();
     const along = cumulative(route.geometry);
     const picks = route.mode === 'drive' ? (food?.onTheWay ?? briefing?.food?.onTheWay ?? []) : [];
@@ -640,7 +661,7 @@ export function Directions({
         // Road closures reported ahead are kept away from, as on the first plan.
         const along = nav.current.along[nav.current.tracker.segment] ?? 0;
         const avoid = travel === 'drive' ? closuresAhead(liveIncidentsRef.current, along) : [];
-        const answer = await api.directions({ from: here, to: to.location, ...(via.length ? { via } : {}), mode: travel, alternatives: false, preference: travel === 'drive' ? preference : 'fastest', ...(travel === 'drive' ? { tolls } : {}), ...(avoid.length ? { avoid } : {}) });
+        const answer = await api.directions({ from: here, to: to.location, ...(via.length ? { via } : {}), mode: travel, alternatives: false, preference: travel === 'drive' ? preference : 'fastest', ...(travel === 'drive' ? { tolls, ...movingHeading(fixRef.current) } : {}), ...(avoid.length ? { avoid } : {}), purpose: 'reroute' });
         const next = answer.data.routes[0];
         if (!next || !nav.current) return;
         follow(next);
@@ -993,23 +1014,35 @@ export function Directions({
       try {
         const avoid = closuresAhead(liveIncidentsRef.current, now.snap.metresAlong);
         const via = stopsRef.current.map((stop) => stop.location);
-        const answer = await api.directions({ from: { lng: here.lng, lat: here.lat }, to: to.location, ...(via.length ? { via } : {}), mode: 'drive', alternatives: true, preference, tolls, avoid, ...(fresh ? { fresh } : {}) });
+        const answer = await api.directions({ from: { lng: here.lng, lat: here.lat }, to: to.location, ...(via.length ? { via } : {}), mode: 'drive', alternatives: true, preference, tolls, avoid, ...movingHeading(here), ...(fresh ? { fresh } : {}), purpose: 'recheck' });
         fresh = false;
         if (cancelled || !nav.current) return;
         const current = routeRef.current;
         if (!current) return;
         const closuresNow = closuresAhead(liveIncidentsRef.current, now.snap.metresAlong).length;
-        let best: { route: Route; saving: number; avoidsClosure: boolean } | null = null;
+        // The same roads, timed again with today's traffic: that is the real time left on this route, and how much
+        // traffic is holding it up. The arrival time follows it from here, and offers are measured against it.
+        const same = answer.data.routes.filter((candidate) => sameCourse(current.geometry, state.along, candidate.geometry, state.tracker.segment));
+        const ahead = same.find((candidate) => !candidate.backStreets) ?? same[0];
+        if (ahead) updateLive(state.tracker, ahead.durationSeconds, now.metresLeft);
+        const secondsLeft = ahead?.durationSeconds ?? now.secondsLeft;
+        const delay = ahead?.trafficDelaySeconds;
+        let best: { route: Route; saving: number; avoidsClosure: boolean; keepMoving?: number } | null = null;
         for (const candidate of answer.data.routes) {
-          if (sameCourse(current.geometry, state.along, candidate.geometry, state.tracker.segment)) continue;
-          const saving = now.secondsLeft - candidate.durationSeconds;
+          if (same.includes(candidate)) continue;
+          const saving = secondsLeft - candidate.durationSeconds;
           const avoidsClosure = closuresNow > 0 && candidate.incidents.filter((item) => item.incident.isClosure).length < closuresNow;
-          if (!avoidsClosure && !worthOffering(now.secondsLeft, candidate.durationSeconds)) continue;
-          if (!best || saving > best.saving) best = { route: candidate, saving, avoidsClosure };
+          const faster = worthOffering(secondsLeft, candidate.durationSeconds);
+          // Most drivers would rather keep moving round a jam than sit in it, for about the same time.
+          const moving = !faster && !avoidsClosure && keepsMoving(delay, secondsLeft, candidate);
+          if (!avoidsClosure && !faster && !moving) continue;
+          const pick = { route: candidate, saving, avoidsClosure, ...(moving && delay !== undefined ? { keepMoving: delay } : {}) };
+          // A faster route or one round a closure wins over one that only keeps the car moving.
+          if (!best || (best.keepMoving !== undefined && !moving) || ((best.keepMoving === undefined) === !moving && saving > best.saving)) best = pick;
         }
         if (best) {
           setOffer({ ...best, at: Date.now() });
-          say(offerWords(best.saving, best.avoidsClosure));
+          say(best.keepMoving !== undefined ? keepMovingWords(best.saving, best.keepMoving) : offerWords(best.saving, best.avoidsClosure));
         }
       } catch {
         // Nothing to offer this time; the next check tries again.
@@ -1135,6 +1168,17 @@ export function Directions({
   );
 
   const labels = useMemo(() => routeLabels(routes ?? []), [routes]);
+  // The arrival times under each route are for leaving now: the clock moves on at each new minute.
+  const [clockNow, setClockNow] = useState(() => Date.now());
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    const tick = () => {
+      setClockNow(Date.now());
+      timer = setTimeout(tick, 60_000 - (Date.now() % 60_000) + 50);
+    };
+    timer = setTimeout(tick, 60_000 - (Date.now() % 60_000) + 50);
+    return () => clearTimeout(timer);
+  }, []);
   const incidentsOnRoute = useMemo(() => (stage === 'navigate' ? incidentsNow : (route?.incidents ?? [])), [stage, incidentsNow, route]);
 
   // ── Views ─────────────────────────────────────────────────────────────
@@ -1210,9 +1254,9 @@ export function Directions({
           {offer && !arrived ? (
             <div className="nav-offer" role="dialog" aria-label="A better route">
               <div>
-                <strong>{offer.avoidsClosure ? 'Route around the closure' : 'Faster route'}</strong>
+                <strong>{offer.avoidsClosure ? 'Route around the closure' : offer.keepMoving !== undefined ? 'Way around the traffic' : 'Faster route'}</strong>
                 <span className="faint">
-                  {offer.saving >= 60 ? `Saves ${minutes(offer.saving)}` : offer.avoidsClosure ? 'Avoids the reported road closure' : 'A little quicker'} · {minutes(offer.route.durationSeconds)} · {shortDistance(offer.route.distanceMetres)}
+                  {offer.saving >= 60 ? `Saves ${minutes(offer.saving)}` : offer.avoidsClosure ? 'Avoids the reported road closure' : offer.keepMoving !== undefined ? `Keeps you moving · traffic adds ${minutes(offer.keepMoving)} on this road` : 'A little quicker'} · {minutes(offer.route.durationSeconds)} · {shortDistance(offer.route.distanceMetres)}
                   {offer.route.cameras.length ? ` · ${offer.route.cameras.length} camera${offer.route.cameras.length === 1 ? '' : 's'}` : ''}
                 </span>
               </div>
@@ -1454,19 +1498,58 @@ export function Directions({
               const count = item.incidents.length;
               const cameras = item.cameras.length;
               return (
-                <button key={index} type="button" role="option" aria-selected={index === selected} className="dir-route" onClick={() => { tap(); setSelected(index); }}>
-                  <span className="dir-route-time">{minutes(item.durationSeconds)}</span>
+                <div
+                  key={index}
+                  role="option"
+                  tabIndex={0}
+                  aria-selected={index === selected}
+                  aria-label={`${minutes(item.durationSeconds)}, arrive ${arrivalTime(item.durationSeconds, clockNow)}${from ? '' : '. Tap to start'}`}
+                  className={`dir-route${from ? '' : ' startable'}`}
+                  onClick={() => {
+                    tap();
+                    setSelected(index);
+                    // Tapping a route starts it; planned from somewhere else, it only shows it.
+                    if (!from) beginNavigation(item);
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key !== 'Enter' && event.key !== ' ') return;
+                    event.preventDefault();
+                    setSelected(index);
+                    if (!from) beginNavigation(item);
+                  }}
+                >
+                  <span className="dir-route-when">
+                    <span className="dir-route-time">{minutes(item.durationSeconds)}</span>
+                    <span className="dir-route-eta">Arrive {arrivalTime(item.durationSeconds, clockNow)}</span>
+                  </span>
                   <span className="dir-route-info">
                     {shortDistance(item.distanceMetres)}
                     {road ? ` · via ${road}` : ''}
                     {labels.get(index)?.length ? <span className="dir-route-labels">{labels.get(index)!.join(' · ')}</span> : null}
+                    {trafficText(item) ? <span className="dir-route-traffic">{trafficText(item)}</span> : null}
                     <span className="dir-route-cost">{mode === 'drive' ? (briefing ? driveCostText(item.distanceMetres / 1000, settings.consumption, fuelPrice, tollText(item.toll)) : 'Working out the fuel cost…') : 'Free'}</span>
+                    <span className="dir-route-tags">
+                      {count ? <span className="tag bad">{count} incident{count === 1 ? '' : 's'}</span> : <span className="tag good">No incidents</span>}
+                      {mode === 'drive' && cameras ? <span className="tag camera">{cameras} camera{cameras === 1 ? '' : 's'}</span> : null}
+                    </span>
                   </span>
-                  <span className="dir-route-tags">
-                    {count ? <span className="tag bad">{count} incident{count === 1 ? '' : 's'}</span> : <span className="tag good">No incidents</span>}
-                    {mode === 'drive' && cameras ? <span className="tag camera">{cameras} camera{cameras === 1 ? '' : 's'}</span> : null}
-                  </span>
-                </button>
+                  {from ? null : (
+                    <button
+                      type="button"
+                      className="btn-primary dir-route-go"
+                      aria-label={`Start the ${minutes(item.durationSeconds)} route`}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        tap();
+                        setSelected(index);
+                        beginNavigation(item);
+                      }}
+                      onKeyDown={(event) => event.stopPropagation()}
+                    >
+                      <Icon name="directions" /> Start
+                    </button>
+                  )}
+                </div>
               );
             })}
           </div>
@@ -1517,18 +1600,14 @@ export function Directions({
             </div>
           ) : null}
           <p className="faint dir-note">
-            Times are the route\u2019s estimates without live traffic. Incidents are live from the traffic authority. While you drive, MoveAU checks for a better route every two minutes and warns before each camera on TfNSW\u2019s list. Police
-            sightings aren\u2019t available: Waze and Google don\u2019t share theirs. {routeCredit?.includes('Google') ? 'Route: Powered by Google.' : 'Route: © OpenStreetMap contributors.'}
+            {routeCredit?.includes('Google') && !routeCredit.includes('not include live traffic') ? 'Times include live traffic for leaving now; arrival times move on with the clock.' : 'Times are the route’s estimates without live traffic.'} {from ? '' : 'Tap a route, or its Start button, to go. '}Incidents are live from the traffic authority. While you drive, MoveAU checks for a better route every two minutes and warns before each camera on TfNSW’s list. Police
+            sightings aren’t available: Waze and Google don’t share theirs. {routeCredit?.includes('Google') ? 'Route: Powered by Google.' : 'Route: © OpenStreetMap contributors.'}
           </p>
           {from ? (
             <button type="button" className="btn-outline dir-start" onClick={() => setFrom(null)}>
               Guidance starts from where you are: use your location
             </button>
-          ) : (
-            <button type="button" className="btn-primary dir-start" onClick={beginNavigation} disabled={!route}>
-              <Icon name="directions" /> Start
-            </button>
-          )}
+          ) : null}
         </>
       ) : null}
     </div>

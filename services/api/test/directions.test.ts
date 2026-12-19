@@ -551,6 +551,63 @@ describe('directions and place search endpoints', () => {
     await withGoogle.close();
   });
 
+  it('adds a back-streets route when live traffic jams the main road, and logs why it asked without saying where', async () => {
+    const encode = (points: Array<[number, number]>): string => {
+      let out = '';
+      let lastLat = 0;
+      let lastLng = 0;
+      const one = (value: number) => {
+        let v = value < 0 ? ~(value << 1) : value << 1;
+        while (v >= 0x20) {
+          out += String.fromCharCode((0x20 | (v & 0x1f)) + 63);
+          v >>= 5;
+        }
+        out += String.fromCharCode(v + 63);
+      };
+      for (const [lng, lat] of points) {
+        const la = Math.round(lat * 1e5);
+        const ln = Math.round(lng * 1e5);
+        one(la - lastLat);
+        one(ln - lastLng);
+        lastLat = la;
+        lastLng = ln;
+      }
+      return out;
+    };
+    const body = (points: Array<[number, number]>, duration: number, clear: number) => ({
+      distanceMeters: 2000,
+      duration: `${duration}s`,
+      staticDuration: `${clear}s`,
+      legs: [{ distanceMeters: 2000, duration: `${duration}s`, steps: [{ distanceMeters: 2000, staticDuration: `${clear}s`, polyline: { encodedPolyline: encode(points) }, navigationInstruction: { maneuver: 'DEPART', instructions: 'Head east' } }] }],
+    });
+    const main = body([[150.88, -33.7], [150.89, -33.7], [150.9, -33.7]], 1500, 900);
+    const side = body([[150.88, -33.7], [150.88, -33.69], [150.89, -33.69], [150.9, -33.69], [150.9, -33.7]], 1600, 1500);
+    const asked: Array<Record<string, unknown>> = [];
+    const googleFetch = (async (_input: string | URL | Request, init?: RequestInit) => {
+      const sent = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      asked.push(sent);
+      const modifiers = sent.routeModifiers as { avoidHighways?: boolean } | undefined;
+      return Response.json({ routes: [modifiers?.avoidHighways ? side : main] });
+    }) as typeof fetch;
+    answer = () => Response.json({});
+    const routes = new GoogleRoutes({ apiKey: 'test-key', monthlyRequests: 100, fetch: googleFetch, now: () => NOW });
+    const withGoogle = await buildServer({ config: loadConfig({ DATA_MODE: 'live', ENABLE_PAID_APIS: 'true', MONTHLY_API_BUDGET_AUD: '20', GOOGLE_MAPS_API_KEY: 'test-key', ENABLE_GOOGLE_TOLLS: 'false' }), store, now: () => NOW, assistantUnderstander: null, fetch: fakeFetch, googlePlaces: null, googleRoutes: routes });
+    const found = (await withGoogle.inject({ method: 'POST', url: '/api/v1/directions', payload: { from: { lng: 150.88, lat: -33.7 }, to: { lng: 150.9, lat: -33.7 }, heading: 95, purpose: 'recheck' } })).json();
+    expect(found.data.routes).toHaveLength(2);
+    expect(found.data.routes[0]).toMatchObject({ durationSeconds: 1500, trafficDelaySeconds: 600 });
+    expect(found.data.routes[1]).toMatchObject({ durationSeconds: 1600, trafficDelaySeconds: 100, backStreets: true });
+    expect(asked).toHaveLength(2);
+    expect(asked[0]).toMatchObject({ origin: { location: { heading: 95 } } });
+    expect(asked[1]).toMatchObject({ routeModifiers: { avoidHighways: true }, computeAlternativeRoutes: false });
+    // A reroute (no alternatives) never makes the extra ask.
+    asked.length = 0;
+    await withGoogle.inject({ method: 'POST', url: '/api/v1/directions', payload: { from: { lng: 150.881, lat: -33.7 }, to: { lng: 150.9, lat: -33.7 }, alternatives: false, purpose: 'reroute' } });
+    expect(asked).toHaveLength(1);
+    // An unknown purpose is refused.
+    expect((await withGoogle.inject({ method: 'POST', url: '/api/v1/directions', payload: { from: { lng: 150.88, lat: -33.7 }, to: { lng: 150.9, lat: -33.7 }, purpose: 'spy' } })).statusCode).toBe(400);
+    await withGoogle.close();
+  });
+
   it('scores a place by how well its name answers what was typed', () => {
     const place = (name: string) => ({ name, address: '', location: { lng: 151, lat: -33.9 }, kind: null });
     expect(matchScore(place('Koala Living'), 'koala living')).toBe(3);

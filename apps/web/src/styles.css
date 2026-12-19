@@ -4889,3 +4889,59 @@ button.row:active {
 .opening-notice.warn { background: rgba(255, 159, 10, .14); border: 1px solid rgba(255, 159, 10, .45); color: #ffd08a; }
 .opening-notice strong { color: inherit; }
 .opening-notice .faint { font-size: 12px; }
+/* Route cards: tap the card or its Start button to go; the arrival time for leaving now sits under the time. */
+.dir-route.startable {
+  cursor: pointer;
+}
+.dir-route:focus-visible {
+  outline: 2px solid #2f7cf6;
+  outline-offset: 2px;
+}
+.dir-route-when {
+  display: grid;
+  gap: 2px;
+}
+.dir-route-eta {
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.dir-route-traffic {
+  display: block;
+  color: #f0a04c;
+  font-size: 12px;
+  font-weight: 600;
+}
+.dir-route-info .dir-route-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+  justify-items: start;
+}
+.dir-route-go {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 40px;
+  padding: 0 14px;
+  border-radius: 12px;
+  font-size: 15px;
+  font-weight: 700;
+}
+.dir-route-go svg {
+  width: 16px;
+  height: 16px;
+}
+.dir-route .dir-route-info {
+  white-space: normal;
+  line-height: 1.35;
+}
+.dir-route .dir-route-time {
+  font-size: 19px;
+  white-space: nowrap;
+}
+.dir-route {
+  gap: 8px;
+}
