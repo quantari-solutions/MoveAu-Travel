@@ -49,12 +49,26 @@ export function plannerGap(error: unknown): string {
   return "Transport for NSW's Trip Planner didn't answer just now. Plan the trip again in a minute.";
 }
 
+const ROAD_TIME_MS = 5 * 60_000;
+const googleRoadTimes = new Map<string, { at: number; routes: ReturnType<NonNullable<LiveTripDeps['google']>['routes']> }>();
+
 /** A road route's time and distance from Valhalla, or null when it can't be had. */
 export async function roadTime(deps: LiveTripDeps, from: LngLat, to: LngLat, mode: TravelMode): Promise<RoadTime | null> {
-  // Google's directions first when they are switched on; the free OpenStreetMap router after.
+  // Google's directions first when they are switched on; the free OpenStreetMap router after. One trip briefing asks
+  // for the same road time several times at once (drive, taxi, drive to a station): one Google call answers them all,
+  // and the answer is kept five minutes, so the Google daily allowance is not spent on repeats.
   if (deps.google) {
     try {
-      const route = (await deps.google.routes(from, to, mode, 0))[0];
+      const key = `${from.lng.toFixed(4)},${from.lat.toFixed(4)}>${to.lng.toFixed(4)},${to.lat.toFixed(4)}|${mode}`;
+      const now = Date.now();
+      for (const [old, entry] of googleRoadTimes) if (now - entry.at > ROAD_TIME_MS) googleRoadTimes.delete(old);
+      let entry = googleRoadTimes.get(key);
+      if (!entry) {
+        entry = { at: now, routes: deps.google.routes(from, to, mode, 0) };
+        googleRoadTimes.set(key, entry);
+        entry.routes.catch(() => googleRoadTimes.delete(key));
+      }
+      const route = (await entry.routes)[0];
       if (route && route.distanceMetres > 0 && route.durationSeconds > 0) return { km: Math.round(route.distanceMetres / 100) / 10, minutes: Math.max(1, Math.round(route.durationSeconds / 60)), source: 'route' };
     } catch {
       // Falls through to the free router.

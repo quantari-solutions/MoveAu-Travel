@@ -4945,3 +4945,15 @@ button.row:active {
 .dir-route {
   gap: 8px;
 }
+/* While driving: a Fuel button above the microphone, and a short card when a cheaper station comes up nearby. */
+.fab.nav-fuel { position: absolute; right: max(12px, env(safe-area-inset-right)); bottom: calc(244px + env(safe-area-inset-bottom)); z-index: 9; box-shadow: 0 4px 14px rgb(0 0 0 / 0.25); background: var(--card); color: var(--text); }
+.fab.nav-fuel.on { background: var(--accent, #f0c44c); color: #050508; }
+.nav-fuel-tip { position: absolute; left: max(12px, env(safe-area-inset-left)); right: max(76px, calc(64px + env(safe-area-inset-right))); bottom: calc(244px + env(safe-area-inset-bottom)); z-index: 9; display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 14px; }
+.nav-fuel-tip-main { display: grid; gap: 2px; min-width: 0; flex: 1; font-size: 13px; }
+.nav-fuel-tip-main strong { font-size: 14px; }
+.nav-fuel-tip-main span { color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nav-fuel-tip .btn-primary { min-height: 38px; padding: 0 12px; white-space: nowrap; }
+.nav-fuel-tip .btn-outline { min-height: 38px; width: 38px; padding: 0; display: inline-grid; place-items: center; }
+.nav-fuel-tip svg { width: 16px; height: 16px; }
+.nav-fuel-tip-main .nav-fuel-tip-price { color: var(--accent-text); font-weight: 700; font-size: 14px; }
+.nav-fuel-tip-main strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

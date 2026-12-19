@@ -473,6 +473,27 @@ export function Directions({
 
   // ── Every way to go, with its cost ────────────────────────────────────
   const startRef = useRef(start);
+  // The fuel price for the cost on each route card, read straight from the stations near the start (quick), so the cards
+  // do not wait for the whole trip briefing. Undefined while asking; null when no price is known.
+  const [quickFuel, setQuickFuel] = useState<number | null | undefined>(undefined);
+  const quickFuelKey = start ? `${start.lng.toFixed(2)},${start.lat.toFixed(2)}|${settings.fuelType}` : null;
+  useEffect(() => {
+    if (!quickFuelKey || !start) return;
+    let cancelled = false;
+    setQuickFuel(undefined);
+    api
+      .cheapest(start.lng, start.lat, settings.fuelType, settings.litres, settings.consumption, 5_000)
+      .then((answer) => {
+        if (!cancelled) setQuickFuel(answer.data.stations[0]?.centsPerLitre ?? null);
+      })
+      .catch(() => {
+        if (!cancelled) setQuickFuel(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+    // Asked again only when the start moves about a kilometre or the fuel type changes.
+  }, [quickFuelKey]);
   startRef.current = start;
   useEffect(() => {
     const begin = startRef.current;
@@ -696,7 +717,7 @@ export function Directions({
   };
 
   // ── Voice commands ────────────────────────────────────────────────────
-  const fuelPrice = briefing?.fuel?.centsPerLitre ?? null;
+  const fuelPrice = briefing?.fuel?.centsPerLitre ?? quickFuel ?? null;
   const onTheWay = food?.onTheWay ?? briefing?.food?.onTheWay ?? [];
   /** Guidance starts by itself once routes have loaded, after "take me to…" or "switch to walking" while on the way. */
   const autoStart = useRef(false);
@@ -844,13 +865,29 @@ export function Directions({
           }
           case 'along':
             return addAlong(command.query);
+          case 'stop': {
+            const current = routeRef.current;
+            if (!to || !current) return 'Tell me where to go first.';
+            const place = command.place;
+            if (stopsRef.current.some((stop) => stop.name === place.name && Math.abs(stop.location.lat - place.location.lat) < 0.001)) return `${place.name} is already a stop.`;
+            if (stopsRef.current.length >= MAX_STOPS) return `You already have ${MAX_STOPS} stops.`;
+            const next = insertByRoute(stopsRef.current, place, current.geometry);
+            stopsRef.current = next;
+            setStops(next);
+            if (navigating) {
+              const position = fixRef.current;
+              if (position) void reroute({ lng: position.lng, lat: position.lat });
+            }
+            say(`Adding ${place.name} as a stop.`);
+            return true;
+          }
           case 'fuel':
             return fuelPrice !== null ? `Fuel is about ${(fuelPrice / 100).toFixed(2)} dollars a litre around here. Ask me for the cheapest fuel to see the stations around you.` : 'Ask me for the cheapest fuel to see the stations around you.';
           default:
             return 'I did not get that.';
         }
       },
-      [stage, mode, to, endNavigation, onTheWay, food, briefing, fuelPrice, addAlong],
+      [stage, mode, to, endNavigation, onTheWay, food, briefing, fuelPrice, addAlong, reroute, say],
     ),
   );
 
@@ -1527,7 +1564,7 @@ export function Directions({
                     {road ? ` · via ${road}` : ''}
                     {labels.get(index)?.length ? <span className="dir-route-labels">{labels.get(index)!.join(' · ')}</span> : null}
                     {trafficText(item) ? <span className="dir-route-traffic">{trafficText(item)}</span> : null}
-                    <span className="dir-route-cost">{mode === 'drive' ? (briefing ? driveCostText(item.distanceMetres / 1000, settings.consumption, fuelPrice, tollText(item.toll)) : 'Working out the fuel cost…') : 'Free'}</span>
+                    <span className="dir-route-cost">{mode === 'drive' ? (briefing || quickFuel !== undefined ? driveCostText(item.distanceMetres / 1000, settings.consumption, fuelPrice, tollText(item.toll)) : 'Working out the fuel cost…') : 'Free'}</span>
                     <span className="dir-route-tags">
                       {count ? <span className="tag bad">{count} incident{count === 1 ? '' : 's'}</span> : <span className="tag good">No incidents</span>}
                       {mode === 'drive' && cameras ? <span className="tag camera">{cameras} camera{cameras === 1 ? '' : 's'}</span> : null}

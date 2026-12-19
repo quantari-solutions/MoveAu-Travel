@@ -25,10 +25,10 @@ function SaveButton({ saved, onToggle }: { saved: boolean; onToggle: () => void 
   );
 }
 
-function DirectionsButton({ onClick }: { onClick: () => void }) {
+function DirectionsButton({ onClick, label = 'Directions' }: { onClick: () => void; label?: string }) {
   return (
     <button type="button" className="btn-primary" onClick={onClick}>
-      <Icon name="directions" /> Directions
+      <Icon name="directions" /> {label}
     </button>
   );
 }
@@ -259,7 +259,7 @@ export function AccessibleSheet({ spot, onClose, onDirections }: { spot: Accessi
   );
 }
 
-export function FuelSheet({ item, fuelType, onClose, saved, onToggleSave, onDirections }: { item: FuelItem; fuelType?: FuelType; onClose: () => void; saved: boolean; onToggleSave: () => void; onDirections?: () => void }) {
+export function FuelSheet({ item, fuelType, onClose, saved, onToggleSave, onDirections, directionsLabel }: { item: FuelItem; fuelType?: FuelType; onClose: () => void; saved: boolean; onToggleSave: () => void; onDirections?: () => void; directionsLabel?: string }) {
   const now = Date.now();
   // Every fuel the station sells, the traveller's own fuel first, then in the usual order (unleaded, premium, diesel, LPG).
   const order = (type: FuelType) => (type === fuelType ? -1 : FUEL_TYPES.indexOf(type));
@@ -292,7 +292,7 @@ export function FuelSheet({ item, fuelType, onClose, saved, onToggleSave, onDire
       </table>
       <p className="faint">{prices.length ? `${prices.length} fuel${prices.length === 1 ? '' : 's'} as the station reported them` : 'No prices reported'} · Source: {item.station.source.providerName}</p>
       <div className="sheet-actions">
-        {onDirections ? <DirectionsButton onClick={onDirections} /> : null}
+        {onDirections ? <DirectionsButton onClick={onDirections} {...(directionsLabel ? { label: directionsLabel } : {})} /> : null}
         <SaveButton saved={saved} onToggle={onToggleSave} />
       </div>
     </div>

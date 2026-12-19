@@ -3,7 +3,8 @@ import { Map as MapLibreMap, Marker, NavigationControl, setWorkerUrl, type GeoJS
 // MapLibre v6 finds its worker next to its own module; once bundled it must be told where Vite put it.
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import type { FeatureCollection } from 'geojson';
-import { api, type AccessibleSpot, type CongestionLevel, type FuelItem, type ParkingItem, type Place, type TrafficIncident } from '../api';
+import { api, type AccessibleSpot, type CongestionLevel, type FuelItem, type ParkingItem, type Place, type RankedStation, type TrafficIncident } from '../api';
+import { sendCommand } from '../commands';
 import { Icon } from '../components';
 import { addCheck, recordProblem } from '../diagnostics';
 import { retryLocation, useLocation } from '../location';
@@ -61,7 +62,7 @@ interface Area {
   key: string;
 }
 
-function areaOf(map: MapLibreMap): Area {
+function areaOf(map: MapLibreMap, driving = false): Area {
   const centre = map.getCenter();
   const bounds = map.getBounds();
   const half = 0.99;
@@ -69,11 +70,12 @@ function areaOf(map: MapLibreMap): Area {
   const east = Math.min(170, bounds.getEast(), centre.lng + half);
   const south = Math.max(-50, bounds.getSouth(), centre.lat - half);
   const north = Math.min(0, bounds.getNorth(), centre.lat + half);
-  const radius = Math.round(Math.min(25_000, Math.max(1_500, metresBetween([centre.lng, centre.lat], [bounds.getEast(), bounds.getNorth()]))));
+  // While driving the view follows the car: a wider circle (at least 8 km) asked for less often, about every 5 km.
+  const radius = Math.round(Math.min(25_000, Math.max(driving ? 8_000 : 1_500, metresBetween([centre.lng, centre.lat], [bounds.getEast(), bounds.getNorth()]))));
   const round = (value: number) => Number(value.toFixed(3));
   const bbox = [west, south, east, north].map(round).join(',');
   // Small pans reuse the answer; the key changes when the view moves about a fifth of its size.
-  const step = Math.max(0.005, (north - south) / 5);
+  const step = Math.max(driving ? 0.05 : 0.005, (north - south) / 5);
   const key = `${Math.round(centre.lng / step)},${Math.round(centre.lat / step)},${Math.round(Math.log2(radius))}`;
   return { lng: round(centre.lng), lat: round(centre.lat), radius, bbox, key };
 }
@@ -273,7 +275,7 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
     const onMove = () => {
       if (moveTimer) clearTimeout(moveTimer);
       moveTimer = setTimeout(() => {
-        setArea(areaOf(map));
+        setArea(areaOf(map, navigatingRef.current));
         const centre = map.getCenter();
         try {
           localStorage.setItem(VIEW_KEY, JSON.stringify({ centre: { lng: centre.lng, lat: centre.lat }, zoom: map.getZoom() }));
@@ -795,13 +797,37 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
     }
   }, [accessible.data, layers.parking, bays, navigating, ready]);
 
+  // While driving with fuel shown: the cheapest station around (after the detour) is suggested once, for 15 seconds,
+  // each time a different one becomes the cheapest. Nothing is said aloud; it is there to glance at.
+  const [fuelTip, setFuelTip] = useState<RankedStation | null>(null);
+  const tipShown = useRef<string | null>(null);
+  useEffect(() => {
+    if (!navigating || !layers.fuel) {
+      setFuelTip(null);
+      if (!navigating) tipShown.current = null;
+      return;
+    }
+    const best = fuel.data?.data.stations[0];
+    if (!best || best.stationId === tipShown.current) return;
+    tipShown.current = best.stationId;
+    setFuelTip(best);
+  }, [navigating, layers.fuel, fuel.data]);
+  useEffect(() => {
+    if (!fuelTip) return;
+    const timer = setTimeout(() => setFuelTip(null), 15_000);
+    return () => clearTimeout(timer);
+  }, [fuelTip]);
+  const addFuelStop = (station: { name: string; location: { lng: number; lat: number } }) => {
+    sendCommand({ type: 'stop', place: { name: station.name, address: '', location: station.location, kind: 'fuel' } });
+  };
   const cheapestIds = useMemo(() => new Set((fuel.data?.data.stations ?? []).slice(0, 3).map((station) => station.stationId)), [fuel.data]);
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
     for (const marker of markers.current.fuel) marker.remove();
     markers.current.fuel = [];
-    if (!layers.fuel || navigating) return;
+    // Fuel stays on the map while driving, so the cheapest around can be seen by zooming out.
+    if (!layers.fuel) return;
     for (const item of fuelStations.data?.data ?? []) {
       const price = item.prices.find((entry) => entry.fuelType === settings.fuelType)?.current;
       if (!price) continue;
@@ -812,7 +838,7 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
       element.append(small, document.createTextNode(price.centsPerLitre.toFixed(1)));
       markers.current.fuel.push(new Marker({ element, anchor: 'bottom' }).setLngLat([item.station.location.lng, item.station.location.lat]).addTo(map));
     }
-  }, [fuelStations.data, layers.fuel, settings.fuelType, cheapestIds, navigating, ready]);
+  }, [fuelStations.data, layers.fuel, settings.fuelType, cheapestIds, ready]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -1012,7 +1038,39 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
           </button>
         </div>
       ) : (
-        <VoiceCommand settings={settings} update={onSettings} navigating />
+        <>
+          <VoiceCommand settings={settings} update={onSettings} navigating />
+          <button
+            type="button"
+            className={`fab nav-fuel${layers.fuel ? ' on' : ''}`}
+            aria-pressed={layers.fuel}
+            aria-label={layers.fuel ? 'Hide fuel prices on the map' : 'Show fuel prices on the map'}
+            onClick={() => {
+              tap();
+              setLayers((current) => ({ ...current, fuel: !current.fuel }));
+              setFuelTip(null);
+            }}
+          >
+            <Icon name="fuel" />
+          </button>
+          {fuelTip ? (
+            <div className="nav-fuel-tip glass" role="status" aria-live="polite">
+              <div className="nav-fuel-tip-main">
+                <strong>Cheapest {settings.fuelType}</strong>
+                <span className="nav-fuel-tip-price">
+                  {fuelTip.centsPerLitre.toFixed(1)}¢ · {fuelTip.detourKm < 0.1 ? 'on your way' : `${fuelTip.detourKm.toFixed(1)} km off`}
+                </span>
+                <span>{fuelTip.name}</span>
+              </div>
+              <button type="button" className="btn-primary" onClick={() => { tap(); addFuelStop({ name: fuelTip.name, location: fuelTip.location }); setFuelTip(null); }}>
+                Add stop
+              </button>
+              <button type="button" className="btn-outline" aria-label="Dismiss" onClick={() => { tap(); setFuelTip(null); }}>
+                <Icon name="close" />
+              </button>
+            </div>
+          ) : null}
+        </>
       )}
 
       {view3D && !navigating && !directionsOpen ? (
@@ -1090,7 +1148,7 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
         </aside>
       ) : null}
 
-      {selected && !navigating && !directionsOpen ? (
+      {selected && (!navigating || selected.kind === 'fuel') && !directionsOpen ? (
         <div className="sheet glass" role="dialog" aria-label="Details">
           <span className="grabber" aria-hidden="true" />
           {selected.kind === 'parking' ? (
@@ -1115,7 +1173,9 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
               onClose={() => setSelected(null)}
               saved={isSaved(selected.item.station.id)}
               onToggleSave={() => savedToggle({ id: selected.item.station.id, kind: 'fuel_station', name: selected.item.station.name, location: selected.item.station.location })}
-              onDirections={() => directionsTo({ name: selected.item.station.name, address: selected.item.station.address ?? '', location: selected.item.station.location, kind: 'fuel' })}
+              {...(navigating
+                ? { onDirections: () => { addFuelStop(selected.item.station); setSelected(null); }, directionsLabel: 'Add as a stop' }
+                : { onDirections: () => directionsTo({ name: selected.item.station.name, address: selected.item.station.address ?? '', location: selected.item.station.location, kind: 'fuel' }) })}
             />
           ) : selected.kind === 'incident' ? (
             <IncidentSheet incident={selected.item} onClose={() => setSelected(null)} />

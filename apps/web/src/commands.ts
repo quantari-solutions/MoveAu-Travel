@@ -14,6 +14,8 @@ export type Command =
   | { type: 'navigate-to'; query: string; travel?: Travel }
   /** Find something along the route and add it as a stop: "find me an Indian restaurant on the way". */
   | { type: 'along'; query: string }
+  /** Add this place as a stop on the trip being driven (a fuel station tapped on the map). */
+  | { type: 'stop'; place: Place }
   | { type: 'mode'; travel: Travel }
   | { type: 'preference'; preference: RoutePreference }
   | { type: 'start' }
