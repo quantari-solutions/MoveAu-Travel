@@ -49,7 +49,9 @@ export function clusterLights(points: Array<[number, number]>, within = 35): Arr
     if (near) continue;
     kept.push(point);
     const key = `${cx},${cy}`;
-    grid.set(key, [...(grid.get(key) ?? []), point]);
+    const here = grid.get(key);
+    if (here) here.push(point);
+    else grid.set(key, [point]);
   }
   return kept;
 }
@@ -65,7 +67,9 @@ export async function build(input: string): Promise<{ file: Buffer; counts: Reco
     if (!kind) continue;
     const point = pointOf(feature.geometry);
     if (!point) continue;
-    byKind.set(kind, [...(byKind.get(kind) ?? []), point]);
+    const list = byKind.get(kind);
+    if (list) list.push(point);
+    else byKind.set(kind, [point]);
   }
   const counts: Record<string, number> = {};
   const cells: Record<string, number[]> = {};
