@@ -37,7 +37,7 @@ const accessibleParking = config.ENABLE_ACCESSIBLE_PARKING && config.DATA_MODE !
 // Road signs from OpenStreetMap, the same servers, a 2 km square at a time, kept a day.
 let logSigns: (event: Record<string, unknown>) => void = () => undefined;
 // In NSW, traffic lights from Transport for NSW's official list, downloaded by the server at start and weekly.
-const officialLights = config.ENABLE_ROAD_SIGNS && config.DATA_MODE !== 'demo' ? createOfficialLights({ fetch, userAgent: USER_AGENT, log: (event) => logSigns(event) }) : null;
+const officialLights = config.ENABLE_ROAD_SIGNS && config.DATA_MODE !== 'demo' ? createOfficialLights({ fetch, userAgent: USER_AGENT, log: (event) => logSigns(event), tfnswKey: config.TFNSW_API_KEY ?? null }) : null;
 const roadSigns = config.ENABLE_ROAD_SIGNS && config.DATA_MODE !== 'demo' ? createRoadSigns({ fetch, url: config.OVERPASS_URL, now: Date.now, userAgent: USER_AGENT, log: (event) => logSigns(event), official: officialLights }) : null;
 // Refresh taps fetch the live feeds at once through the worker, once it has started.
 let worker: IngestionWorker | null = null;

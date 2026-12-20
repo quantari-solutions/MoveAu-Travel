@@ -3,7 +3,7 @@ import { loadConfig } from '@moveau/configuration';
 import { MemoryStore } from '@moveau/database';
 import { buildServer } from '../src/index';
 import { cellOf, createRoadSigns, signKind, signOf, signsQuery } from '../src/road-signs';
-import { createOfficialLights, csvFields, lightsFromCsv } from '../src/traffic-lights';
+import { createOfficialLights, csvFields, isTfnswHost, lightsFromCsv } from '../src/traffic-lights';
 
 const elements = [
   { type: 'node', id: 1, lat: -33.87, lon: 151.21, tags: { highway: 'traffic_signals' } },
@@ -80,6 +80,8 @@ describe('official NSW traffic lights', () => {
     const logs: Array<Record<string, unknown>> = [];
     const official = createOfficialLights({ fetch: fetcher, userAgent: 'test', log: (event) => logs.push(event) });
     expect(official.cell(7560, -1694)).toBeNull();
+    expect(isTfnswHost('https://opendata.transport.nsw.gov.au/x.csv')).toBe(true);
+    expect(isTfnswHost('https://transport.nsw.gov.au.evil.example/x')).toBe(false);
     expect(await official.load()).toBe(1);
     expect(logs.at(-1)).toMatchObject({ event: 'traffic-lights', ok: true, lights: 1 });
     // Outside NSW (Melbourne) there is no official list: OpenStreetMap's lights stay.
@@ -91,5 +93,21 @@ describe('official NSW traffic lights', () => {
     overpassUp = false;
     const fresh = createRoadSigns({ fetch: fetcher, url: 'https://ok.example/api', now: () => 1_000, userAgent: 'test', log: () => undefined, official });
     expect((await fresh.cell(7560, -1694))?.map((sign) => sign.source)).toEqual(['tfnsw']);
+  });
+});
+
+describe('official lights download', () => {
+  it('gives the Transport for NSW key to its own site only, and tries the next file when one is refused', async () => {
+    const seen: Array<{ url: string; auth: string | null }> = [];
+    const catalogue = { result: { resources: [{ format: 'CSV', url: 'https://mirror.example/lights.csv' }, { format: 'CSV', url: 'https://opendata.transport.nsw.gov.au/lights.csv' }] } };
+    const fetcher = (async (url: string, init: { headers: Record<string, string> }) => {
+      seen.push({ url, auth: init.headers.Authorization ?? null });
+      if (url.includes('package_show')) return new Response(JSON.stringify(catalogue), { status: 200 });
+      if (url.includes('mirror')) return new Response('no', { status: 403 });
+      return init.headers.Authorization === 'apikey k' ? new Response('lat,lon\n-33.86,151.2\n', { status: 200 }) : new Response('no', { status: 403 });
+    }) as unknown as typeof fetch;
+    const official = createOfficialLights({ fetch: fetcher, userAgent: 'test', log: () => undefined, tfnswKey: 'k' });
+    expect(await official.load()).toBe(1);
+    expect(seen.map((item) => item.auth)).toEqual([null, null, 'apikey k']);
   });
 });

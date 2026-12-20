@@ -80,7 +80,19 @@ interface Deps {
   userAgent: string;
   log: (event: Record<string, unknown>) => void;
   packageUrl?: string;
+  /** The Transport for NSW key: its Open Data Hub wants it for downloads. Sent to Transport for NSW's own sites only. */
+  tfnswKey?: string | null;
 }
+
+/** Only Transport for NSW's own sites are given its key. */
+export const isTfnswHost = (url: string) => {
+  try {
+    const host = new URL(url).host.toLowerCase();
+    return host === 'transport.nsw.gov.au' || host.endsWith('.transport.nsw.gov.au');
+  } catch {
+    return false;
+  }
+};
 
 const WEEK_MS = 7 * 24 * 60 * 60_000;
 
@@ -89,7 +101,9 @@ export function createOfficialLights(deps: Deps): OfficialLights {
   let timer: ReturnType<typeof setInterval> | null = null;
 
   async function get(url: string): Promise<Response> {
-    return deps.fetch(url, { headers: { 'User-Agent': deps.userAgent, Accept: 'application/json, text/csv, */*' }, signal: AbortSignal.timeout(60_000) });
+    const headers: Record<string, string> = { 'User-Agent': deps.userAgent, Accept: 'application/json, text/csv, */*' };
+    if (deps.tfnswKey && isTfnswHost(url)) headers.Authorization = `apikey ${deps.tfnswKey}`;
+    return deps.fetch(url, { headers, signal: AbortSignal.timeout(60_000) });
   }
 
   async function load(): Promise<number> {
@@ -101,24 +115,27 @@ export function createOfficialLights(deps: Deps): OfficialLights {
         return 0;
       }
       const resources = ((await catalogue.json()) as { result?: { resources?: Array<{ format?: string; url?: string }> } }).result?.resources ?? [];
-      const pick = (format: string) => resources.find((item) => (item.format ?? '').toLowerCase() === format && item.url);
-      const resource = pick('csv') ?? pick('geojson');
-      if (!resource?.url) {
+      const files = [...resources.filter((item) => (item.format ?? '').toLowerCase() === 'csv'), ...resources.filter((item) => (item.format ?? '').toLowerCase() === 'geojson')].filter((item) => item.url);
+      if (!files.length) {
         deps.log({ event: 'traffic-lights', ok: false, step: 'no-file', formats: resources.map((item) => item.format ?? '?') });
         return 0;
       }
-      const response = await get(resource.url);
-      if (!response.ok) {
-        deps.log({ event: 'traffic-lights', ok: false, step: 'download', status: response.status, host: new URL(resource.url).host });
-        return 0;
-      }
-      let lights: Array<[number, number]>;
+      // Each file the catalogue lists is tried in turn, until one reads as lights.
+      let lights: Array<[number, number]> = [];
       let columns: string[] = [];
-      if ((resource.format ?? '').toLowerCase() === 'csv') {
-        const read = lightsFromCsv(await response.text());
-        lights = read?.lights ?? [];
-        columns = read?.columns ?? [];
-      } else lights = lightsFromGeoJson(await response.json());
+      for (const file of files) {
+        const response = await get(file.url!);
+        if (!response.ok) {
+          deps.log({ event: 'traffic-lights', ok: false, step: 'download', status: response.status, host: new URL(file.url!).host, keyed: Boolean(deps.tfnswKey && isTfnswHost(file.url!)) });
+          continue;
+        }
+        if ((file.format ?? '').toLowerCase() === 'csv') {
+          const read = lightsFromCsv(await response.text());
+          lights = read?.lights ?? [];
+          columns = read?.columns ?? [];
+        } else lights = lightsFromGeoJson(await response.json());
+        if (lights.length) break;
+      }
       if (!lights.length) {
         // The column names help put this right; they hold no traveller's data.
         deps.log({ event: 'traffic-lights', ok: false, step: 'unreadable', columns: columns.slice(0, 20) });
