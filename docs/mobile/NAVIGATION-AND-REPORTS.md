@@ -323,3 +323,20 @@ Every search list (Drive search, Directions, Public Transport) shows a station o
 Driving, walking and cycling routes and their turn-by-turn steps come from **Google Routes** when the server has the Routes API on the key and the paid guard set; the route sheet then says "Route: Powered by Google". When Google is off, over its monthly cap or refuses, the free OpenStreetMap router (Valhalla) answers instead and the sheet credits OpenStreetMap. On 13 Dec 2026 the public OpenStreetMap router, Photon and Overpass stopped accepting connections from Render, which is why directions failed; Google is now first so that one outage no longer stops directions. Speed-limit signs still come only from the OpenStreetMap router, so they are missing while it is down. With Google answering, times are on live traffic and known closures for leaving now (`ENABLE_GOOGLE_TRAFFIC`, Google's Advanced tier); the free router's times are typical times. Place suggestions in the search box come from Google Places first, then Transport for NSW stops, OpenStreetMap and the suburbs bundled in the app. The street map itself is OpenFreeMap (OpenStreetMap data), not Google's map.
 
 **Search box fixes (13 Dec 2026).** Pressing Enter (Search on the keyboard) now waits for the full search for exactly what is typed and takes its best place, instead of the suburb shown instantly or a result left over from fewer letters. Google's answers are never dropped as loose guesses, so a misspelling such as "Parramata Park" still finds the park. An apostrophe joins its word, so "mcdonalds" finds "McDonald's".
+
+## EV chargers and your kind of car (20 Dec 2026)
+
+- **Profile, Your car runs on:** Fuel, Electric or Plug-in hybrid. The energy layer on the map follows it: fuel prices for
+  fuel cars, chargers for electric cars, both for a plug-in hybrid. The map chip reads Fuel, Charging or Fuel & EV.
+- **Profile, Charging your EV** (electric and hybrid only): your plug (Type 2, CCS2, CHAdeMO, Tesla/NACS, Type 1 or any),
+  the least power you want (7 to 250 kW), the most you will pay a kWh, your battery size, and whether to show chargers
+  whose price isn't listed. All of it stays on the phone; the server is only asked for chargers around the map, and the
+  phone picks the ones that suit the car.
+- **On the map:** each charger pin shows its most power (⚡ from 50 kW, fast DC) and its price a kWh. Pins are coloured
+  among the chargers shown: green the cheapest (and free), amber middling, red the dearest, grey price not listed. Tap
+  one for its card: price, what a 10–80% top-up of your battery would cost, the plugs with power and count, whether it
+  needs a membership, and Directions (or Add as a stop during a trip).
+- **Extras:** "Charging near you, cheapest first", the five cheapest within 10 km that suit the car, with the same colours.
+- **Where it comes from:** Open Charge Map (free, needs `OPEN_CHARGE_MAP_API_KEY` on the server). No Australian network
+  publishes an open price feed, so prices are what operators list there, read as a number only when certain; anything
+  else is "Price not listed", never a guess. There is no live availability.

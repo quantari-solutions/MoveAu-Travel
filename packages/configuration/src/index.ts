@@ -175,6 +175,12 @@ export const envSchema = z.object({
   SPOKEN_HEARING_PROVIDER: z.enum(['auto', 'openai', 'elevenlabs', 'google']).default('auto'),
   /** OpenAI's key, for its speech-to-text (gpt-4o-transcribe). Server only. */
   OPENAI_API_KEY: optionalSecret,
+  /**
+   * EV chargers on the map from Open Charge Map (openchargemap.org): where they are, plugs, kW and the price operators
+   * list. Free; needs OPEN_CHARGE_MAP_API_KEY (a free key from openchargemap.org, My Profile, My Apps).
+   */
+  ENABLE_EV_CHARGERS: bool(true),
+  OPEN_CHARGE_MAP_API_KEY: optionalSecret,
   /** OpenAI: gpt-4o-transcribe (falls back to whisper-1). ElevenLabs: scribe_v2 (falls back to scribe_v1 when the account cannot use it). Google: latest_short or default. */
   SPOKEN_HEARING_MODEL: z.string().trim().default(''),
   /** Google Cloud Speech-to-Text key; when empty, GOOGLE_TTS_API_KEY, is used (one key with both APIs enabled). */

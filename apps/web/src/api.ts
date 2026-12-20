@@ -114,6 +114,31 @@ export interface FuelItem {
   prices: Array<{ fuelType: FuelType; label: string; current: PriceView | null; upcoming: PriceView | null }>;
 }
 
+export type PlugKind = 'type2' | 'ccs2' | 'chademo' | 'tesla' | 'type1' | 'other';
+export interface EvPlug {
+  kind: PlugKind;
+  name: string;
+  kw: number | null;
+  count: number;
+}
+/** What charging costs, as the operator lists it on Open Charge Map; 'not_listed' is never a guess. */
+export type EvPrice = { kind: 'free' } | { kind: 'per_kwh'; min: number; max: number } | { kind: 'per_minute'; min: number; max: number } | { kind: 'not_listed' };
+export interface EvCharger {
+  id: string;
+  name: string;
+  operator: string | null;
+  address: string;
+  location: { lng: number; lat: number };
+  plugs: EvPlug[];
+  maxKw: number | null;
+  price: EvPrice;
+  priceText: string | null;
+  operational: boolean | null;
+  membership: boolean | null;
+  distanceMetres: number | null;
+  updatedAt: string | null;
+}
+
 export interface RankedStation {
   stationId: string;
   name: string;
@@ -465,6 +490,7 @@ export const api = {
     request<FuelItem[]>(`/fuel/stations?lng=${lng}&lat=${lat}&radius=${radius}${fuelType ? `&fuelType=${fuelType}` : ''}`),
   cheapest: (lng: number, lat: number, fuelType: FuelType, litres: number, consumption: number, radius = 15000) =>
     request<{ stations: RankedStation[] }>(`/fuel/cheapest?lng=${lng}&lat=${lat}&radius=${radius}&fuelType=${fuelType}&litres=${litres}&consumption=${consumption}`),
+  evChargers: (lng: number, lat: number, radius = 10_000) => request<{ chargers: EvCharger[] }>(`/ev/chargers?lng=${lng}&lat=${lat}&radius=${Math.max(500, Math.min(50_000, Math.round(radius)))}`),
   savings: (input: Record<string, number | null>) => request<SavingsResult>('/fuel/savings', { method: 'POST', body: JSON.stringify(input) }),
   incidents: (bbox?: string) => request<TrafficIncident[]>(`/traffic/incidents${bbox ? `?bbox=${bbox}` : ''}`),
   flow: (bbox?: string) =>

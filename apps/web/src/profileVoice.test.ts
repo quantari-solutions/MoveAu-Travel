@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { applyProfileWords, daysIn, profileReply, profileWordsIn } from './profileVoice';
-import { DEFAULT_ROUTINE, NO_FOOD_PREFERENCES, type Settings } from './settings';
+import { DEFAULT_EV_NEEDS, DEFAULT_ROUTINE, NO_FOOD_PREFERENCES, type Settings } from './settings';
 
-const base: Settings = { theme: 'dark', name: '', car: '', fuelType: 'U91', consumption: 8, litres: 50, speakAnswers: 'voice', voice: null, food: NO_FOOD_PREFERENCES, mealBudget: null, favouriteCuisine: null, suggestFood: true, autoReports: true, navVoice: true, mapStyle: 'light', carColour: 'red', transitModes: [], opalCard: 'adult', accessibleParking: false, routine: null };
+const base: Settings = { theme: 'dark', name: '', car: '', fuelType: 'U91', consumption: 8, litres: 50, speakAnswers: 'voice', voice: null, food: NO_FOOD_PREFERENCES, mealBudget: null, favouriteCuisine: null, suggestFood: true, autoReports: true, navVoice: true, mapStyle: 'light', carColour: 'red', transitModes: [], opalCard: 'adult', accessibleParking: false, routine: null, vehicleKind: 'fuel', ev: DEFAULT_EV_NEEDS };
 
 describe('setting up the profile by voice', () => {
   it('reads the name, car, fuel, tank, Opal card and food from one description', () => {

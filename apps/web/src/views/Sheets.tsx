@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { api, type AccessibleSpot, type CongestionLevel, type FuelItem, type ParkingItem, type ParkingZone, type Prediction, type PredictionLive, type TrafficIncident, type TrafficSegment, type VehiclePosition } from '../api';
+import { api, type AccessibleSpot, type CongestionLevel, type EvCharger, type FuelItem, type ParkingItem, type ParkingZone, type Prediction, type PredictionLive, type TrafficIncident, type TrafficSegment, type VehiclePosition } from '../api';
 import { DemoTag, ErrorNote, Icon, Loading, Pin, StateTag } from '../components';
 import { accessibleBaysText, age, centsPerLitre, clock, distance, money, parkingStateText } from '../format';
+import { chargeCost, evPriceText, FAST_KW, PLUG_LABELS, type PriceTier } from '../ev';
 import { headFor } from '../parkingLevels';
+import type { EvNeeds } from '../settings';
 import { onRefresh, trackRefresh } from '../refresh';
 import { useApi } from '../settings';
 import { headingText, lineName, modeColour, modeName, occupancyText, speedKmh } from '../transitLines';
@@ -255,6 +257,61 @@ export function AccessibleSheet({ spot, onClose, onDirections }: { spot: Accessi
         <DirectionsButton onClick={onDirections} />
       </div>
       <p className="faint">© OpenStreetMap contributors (ODbL).</p>
+    </div>
+  );
+}
+
+const TIER_WORDS: Record<PriceTier, string> = { cheap: 'Among the cheapest here', mid: 'Middling price here', dear: 'Among the dearest here', unknown: 'Price not listed' };
+
+/** An EV charger: what it costs (as the operator lists it), what a 10–80% top-up would cost the traveller's car, and its plugs. */
+export function EvSheet({ item, needs, tier, onClose, onDirections, directionsLabel }: { item: EvCharger; needs: EvNeeds; tier: PriceTier; onClose: () => void; onDirections?: () => void; directionsLabel?: string }) {
+  const now = Date.now();
+  const cost = chargeCost(item.price, needs.batteryKwh);
+  const plugs = [...item.plugs].sort((a, b) => (b.kw ?? 0) - (a.kw ?? 0));
+  return (
+    <div className="list">
+      <div className="card-title" style={{ marginBottom: 0 }}>
+        <div>
+          <p className="section-label">EV charger{item.operator ? ` · ${item.operator}` : ''}</p>
+          <h2 style={{ fontSize: 19 }}>{item.name}</h2>
+          <p className="faint">{item.address}</p>
+        </div>
+        <Close onClose={onClose} />
+      </div>
+      <div className={`ev-price ${tier}`}>
+        <strong>{evPriceText(item.price)}</strong>
+        <span>{TIER_WORDS[tier]}</span>
+        {cost ? <span>10–80% of your {needs.batteryKwh} kWh battery ({cost.kwh} kWh): {cost.min === cost.max ? `$${cost.min.toFixed(2)}` : `$${cost.min.toFixed(2)}–${cost.max.toFixed(2)}`}</span> : null}
+      </div>
+      {item.priceText ? <p className="faint">The operator lists: “{item.priceText}”</p> : null}
+      {plugs.length ? (
+        <table className="fuel-table">
+          <thead>
+            <tr><th>Plug</th><th>Power</th><th>How many</th></tr>
+          </thead>
+          <tbody>
+            {plugs.map((plug, index) => (
+              <tr key={`${plug.name}-${index}`} className={needs.plug === plug.kind ? 'mine' : ''}>
+                <td>{plug.kind === 'other' ? plug.name : PLUG_LABELS[plug.kind]}{needs.plug === plug.kind ? <small className="faint"> your plug</small> : null}</td>
+                <td className="mono">{plug.kw !== null ? `${Math.round(plug.kw)} kW` : '—'}{plug.kw !== null && plug.kw >= FAST_KW ? <small className="ev-fast"> ⚡ fast</small> : null}</td>
+                <td className="mono">{plug.count || '—'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : <p className="faint">Plugs not listed.</p>}
+      <p className="faint">
+        {[
+          item.operational === true ? 'Listed as working' : item.operational === false ? 'Listed as not working' : null,
+          item.membership ? 'Needs a membership or the operator’s app' : null,
+          item.updatedAt ? `details updated ${age(item.updatedAt, now)}` : null,
+          'no live availability',
+          'Source: Open Charge Map',
+        ].filter(Boolean).join(' · ')}
+      </p>
+      <div className="sheet-actions">
+        {onDirections ? <DirectionsButton onClick={onDirections} {...(directionsLabel ? { label: directionsLabel } : {})} /> : null}
+      </div>
     </div>
   );
 }

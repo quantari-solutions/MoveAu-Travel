@@ -48,7 +48,26 @@ export interface Settings {
    * to plan, never the days or the name of either place.
    */
   routine: Routine | null;
+  /** What the car runs on: fuel, electric or a plug-in hybrid. The map shows fuel, chargers or both to match. */
+  vehicleKind: VehicleKind;
+  /** What the car needs from a charger, for filtering chargers on the phone. Kept on this device, never sent. */
+  ev: EvNeeds;
 }
+
+export type VehicleKind = 'fuel' | 'electric' | 'hybrid';
+export interface EvNeeds {
+  /** The plug the car takes; 'any' shows every charger. */
+  plug: 'any' | 'type2' | 'ccs2' | 'chademo' | 'tesla' | 'type1';
+  /** The least power worth stopping for, kW (0 = any). */
+  minKw: number;
+  /** The most to pay a kWh in dollars, or null for any price. */
+  maxPricePerKwh: number | null;
+  /** Show chargers whose price is not listed (they cannot be checked against the most to pay). */
+  showUnpriced: boolean;
+  /** The battery's usable size, kWh: what a 10 to 80% charge costs is worked out for it. */
+  batteryKwh: number;
+}
+export const DEFAULT_EV_NEEDS: EvNeeds = { plug: 'any', minKw: 0, maxPricePerKwh: null, showUnpriced: true, batteryKwh: 60 };
 
 export interface RoutinePlace {
   name: string;
@@ -80,6 +99,8 @@ const DEFAULTS: Settings = {
   opalCard: 'adult',
   routine: null,
   accessibleParking: false,
+  vehicleKind: 'fuel',
+  ev: DEFAULT_EV_NEEDS,
 };
 
 /** The Opal card to send with a trip or a question: nothing for Adult, which the server assumes. */

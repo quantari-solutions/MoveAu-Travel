@@ -4959,3 +4959,46 @@ button.row:active {
 .nav-fuel-tip-main strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* A fuel station's card over a trip sits above the trip's bottom bar and panel. */
 .sheet.over-trip { z-index: 12; }
+
+/* EV chargers: filled by price so the cheapest stand out green; amber middling, red the dearest, grey not listed. */
+.ev-pin {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 8px;
+  border: 2px solid #fff;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 2px 6px rgb(0 0 0 / 0.3);
+}
+.ev-pin small {
+  font-size: 9px;
+  font-weight: 700;
+  opacity: 0.92;
+}
+.ev-pin.cheap { background: #12a160; }
+.ev-pin.mid { background: #d99a12; }
+.ev-pin.dear { background: #d0453f; }
+.ev-pin.unknown { background: #6b7280; }
+.cell-icon.ev-tier.cheap { background: color-mix(in srgb, #12a160 18%, transparent); color: #12a160; }
+.cell-icon.ev-tier.mid { background: color-mix(in srgb, #d99a12 18%, transparent); color: #b57f08; }
+.cell-icon.ev-tier.dear { background: color-mix(in srgb, #d0453f 16%, transparent); color: #d0453f; }
+.cell-icon.ev-tier.unknown { background: color-mix(in srgb, #6b7280 16%, transparent); color: #6b7280; }
+.ev-price {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border-left: 4px solid #6b7280;
+  background: color-mix(in srgb, #6b7280 10%, transparent);
+}
+.ev-price strong { font-size: 20px; font-variant-numeric: tabular-nums; }
+.ev-price span { font-size: 13px; color: var(--text-faint); }
+.ev-price.cheap { border-left-color: #12a160; background: color-mix(in srgb, #12a160 12%, transparent); }
+.ev-price.mid { border-left-color: #d99a12; background: color-mix(in srgb, #d99a12 12%, transparent); }
+.ev-price.dear { border-left-color: #d0453f; background: color-mix(in srgb, #d0453f 10%, transparent); }
+.ev-fast { color: #12a160; font-weight: 700; }

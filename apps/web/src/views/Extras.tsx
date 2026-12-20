@@ -1,6 +1,7 @@
 import { api } from '../api';
 import { Card, Icon, Pin } from '../components';
 import { useLocation } from '../location';
+import { cheapestFirst, evPriceText, FAST_KW, priceTiers, showsChargers, showsFuel, suitsCar } from '../ev';
 import { useMapLayers } from '../mapLayers';
 import { showOnMap } from '../mapFocus';
 import { tap } from '../native';
@@ -20,13 +21,19 @@ export function MapExtras({ settings, go }: { settings: Settings; go: (tab: stri
   const near = fix ? { lng: Number(fix.lng.toFixed(3)), lat: Number(fix.lat.toFixed(3)) } : null;
   const key = near ? `${near.lng},${near.lat}` : '';
   const parking = useApi(() => (layers.parking && bays === 'standard' && near ? api.parkingNearby(near.lng, near.lat, 3000) : Promise.resolve(null)), [layers.parking, bays, key], 60_000);
-  const fuel = useApi(() => (layers.fuel && near ? api.cheapest(near.lng, near.lat, settings.fuelType, settings.litres, settings.consumption, 10_000) : Promise.resolve(null)), [layers.fuel, key, settings.fuelType], 300_000);
+  const wantFuel = layers.fuel && showsFuel(settings.vehicleKind);
+  const wantChargers = layers.fuel && showsChargers(settings.vehicleKind);
+  const chargers = useApi(() => (wantChargers && near ? api.evChargers(near.lng, near.lat, 10_000) : Promise.resolve(null)), [wantChargers, key], 900_000);
+  const fuel = useApi(() => (wantFuel && near ? api.cheapest(near.lng, near.lat, settings.fuelType, settings.litres, settings.consumption, 10_000) : Promise.resolve(null)), [wantFuel, key, settings.fuelType], 300_000);
   const box = near ? [near.lng - 0.12, near.lat - 0.1, near.lng + 0.12, near.lat + 0.1].map((value) => value.toFixed(3)).join(',') : '';
   const incidents = useApi(() => (layers.traffic && near ? api.incidents(box) : Promise.resolve(null)), [layers.traffic, key], 120_000);
 
   const distance = (location: { lng: number; lat: number }) => (near ? Math.hypot((location.lng - near.lng) * 92_000, (location.lat - near.lat) * 111_000) : 0);
   const nearbyParking = (parking.data?.data ?? []).slice(0, 4);
   const cheapest = (fuel.data?.data.stations ?? []).slice(0, 3);
+  const suited = cheapestFirst((chargers.data?.data.chargers ?? []).filter((charger) => suitsCar(charger, settings.ev)));
+  const tiers = priceTiers(suited);
+  const cheapestChargers = suited.slice(0, 5);
   const nearbyIncidents = [...(incidents.data?.data ?? [])].sort((a, b) => distance(a.location) - distance(b.location)).slice(0, 4);
 
   return (
@@ -63,7 +70,7 @@ export function MapExtras({ settings, go }: { settings: Settings; go: (tab: stri
             </section>
           ) : null}
           {near && layers.parking && bays === 'accessible' ? <p className="faint">Accessible bays show on the Drive map, as OpenStreetMap maps them (no live count).</p> : null}
-          {near && layers.fuel ? (
+          {near && wantFuel ? (
             <section className="extras-section" aria-label="Cheapest fuel near you">
               <h3 className="group-title"><Icon name="fuel" /> Cheapest {settings.fuelType} near you</h3>
               {fuel.error && !fuel.data ? <p className="faint">Fuel prices aren't answering just now.</p> : null}
@@ -82,6 +89,28 @@ export function MapExtras({ settings, go }: { settings: Settings; go: (tab: stri
                   </li>
                 ))}
               </ul>
+            </section>
+          ) : null}
+          {near && wantChargers ? (
+            <section className="extras-section" aria-label="Charging near you, cheapest first">
+              <h3 className="group-title"><Icon name="ev" /> Charging near you, cheapest first</h3>
+              {chargers.error && !chargers.data ? <p className="faint">EV chargers aren't answering just now.</p> : null}
+              {chargers.data && !cheapestChargers.length ? <p className="faint">No chargers within 10 km suit your car. Your plug, power and price are set in Profile.</p> : null}
+              <ul className="cells">
+                {cheapestChargers.map((charger) => (
+                  <li key={charger.id}>
+                    <button type="button" className="cell" onClick={() => { tap(); showOnMap({ kind: 'ev', id: charger.id, location: charger.location }); }}>
+                      <span className={`cell-icon ev-tier ${tiers.get(charger.id) ?? 'unknown'}`}><Icon name="ev" /></span>
+                      <span className="cell-main">
+                        <span className="cell-title">{charger.name}</span>
+                        <span className="cell-sub">{[evPriceText(charger.price), charger.maxKw !== null ? `${Math.round(charger.maxKw)} kW${charger.maxKw >= FAST_KW ? ' fast' : ''}` : null, km(charger.distanceMetres)].filter(Boolean).join(' · ')}</span>
+                      </span>
+                      <Icon name="chevron" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              {chargers.data ? <p className="faint">Prices as operators list them on Open Charge Map; check the charger or its app before you plug in.</p> : null}
             </section>
           ) : null}
           {near && layers.traffic ? (

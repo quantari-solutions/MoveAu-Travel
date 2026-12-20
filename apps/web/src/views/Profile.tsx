@@ -6,7 +6,8 @@ import { age } from '../format';
 import { isNative, platform, tap } from '../native';
 import { useServerVoiceStatus, useSpeech } from '../voice';
 import { describeVoice, PHONE_VOICE_ID, SERVER_VOICE_ID } from '../voices';
-import { NO_FOOD_PREFERENCES, priceLevelFor, type Settings, type SpeakChoice, type ThemeChoice } from '../settings';
+import { DEFAULT_EV_NEEDS, NO_FOOD_PREFERENCES, priceLevelFor, type EvNeeds, type Settings, type SpeakChoice, type ThemeChoice, type VehicleKind } from '../settings';
+import { MIN_KW_CHOICES, PLUG_LABELS } from '../ev';
 import { suggestCars } from '../cars';
 import { CAR_COLOURS } from '../carBody';
 import { useApi } from '../settings';
@@ -503,6 +504,20 @@ function YouCard({ settings, update }: { settings: Settings; update: (patch: Par
           <input type="text" maxLength={40} autoComplete="given-name" placeholder="What should MoveAU call you?" value={settings.name} onChange={(event) => update({ name: event.target.value })} />
         </label>
         <CarField value={settings.car} onChange={(car) => update({ car })} />
+      </div>
+      <div className="field" style={{ marginTop: 12 }}>
+        Your car runs on
+        <div className="segmented" role="group" aria-label="Your car runs on">
+          {(['fuel', 'electric', 'hybrid'] as VehicleKind[]).map((kind) => (
+            <button key={kind} type="button" aria-pressed={(settings.vehicleKind ?? 'fuel') === kind} onClick={() => update({ vehicleKind: kind })}>
+              {kind === 'fuel' ? 'Fuel' : kind === 'electric' ? 'Electric' : 'Plug-in hybrid'}
+            </button>
+          ))}
+        </div>
+        <span className="faint">The map shows {settings.vehicleKind === 'electric' ? 'EV chargers' : settings.vehicleKind === 'hybrid' ? 'both fuel stations and EV chargers' : 'fuel stations'} to match.</span>
+      </div>
+      {settings.vehicleKind !== 'electric' ? (
+      <div className="form-grid" style={{ marginTop: 12 }}>
         <label className="field">
           Fuel
           <select value={settings.fuelType} onChange={(event) => update({ fuelType: event.target.value as FuelType })}>
@@ -514,7 +529,8 @@ function YouCard({ settings, update }: { settings: Settings; update: (patch: Par
         <NumberField label="Tank size (litres)" value={settings.litres} min={5} max={200} step={1} fallback={50} onChange={(litres) => update({ litres })} />
         <NumberField label="Consumption (L/100 km)" value={settings.consumption} min={2} max={40} step={0.1} fallback={8} onChange={(consumption) => update({ consumption })} />
       </div>
-      <p className="faint" style={{ marginTop: 10 }}>The Drive tab uses this: the cheapest fuel for your car, what a full tank costs, and the fuel a route burns. It stays on this phone.</p>
+      ) : null}
+      {settings.vehicleKind !== 'electric' ? <p className="faint" style={{ marginTop: 10 }}>The Drive tab uses this: the cheapest fuel for your car, what a full tank costs, and the fuel a route burns. It stays on this phone.</p> : null}
       <label className="switch-row" style={{ marginTop: 14 }}>
         <span>
           <strong>Accessible parking first</strong>
@@ -522,6 +538,54 @@ function YouCard({ settings, update }: { settings: Settings; update: (patch: Par
         </span>
         <input type="checkbox" role="switch" className="switch" checked={settings.accessibleParking} onChange={(event) => update({ accessibleParking: event.target.checked })} />
       </label>
+    </Card>
+  );
+}
+
+/** What the car needs from a charger: plug, power, the most to pay, and the battery a charge is costed for. */
+function EvCard({ settings, update }: { settings: Settings; update: (patch: Partial<Settings>) => void }) {
+  const ev: EvNeeds = { ...DEFAULT_EV_NEEDS, ...(settings.ev ?? {}) };
+  const set = (change: Partial<EvNeeds>) => update({ ev: { ...ev, ...change } });
+  return (
+    <Card title="Charging your EV">
+      <div className="form-grid">
+        <label className="field">
+          Plug your car takes
+          <select value={ev.plug} onChange={(event) => set({ plug: event.target.value as EvNeeds['plug'] })}>
+            {(['any', 'type2', 'ccs2', 'chademo', 'tesla', 'type1'] as const).map((plug) => (
+              <option key={plug} value={plug}>{PLUG_LABELS[plug]}</option>
+            ))}
+          </select>
+        </label>
+        <label className="field">
+          Least charging power
+          <select value={ev.minKw} onChange={(event) => set({ minKw: Number(event.target.value) })}>
+            {MIN_KW_CHOICES.map((kw) => (
+              <option key={kw} value={kw}>{kw === 0 ? 'Any power' : `${kw} kW or more${kw >= 50 ? ' (fast)' : ''}`}</option>
+            ))}
+          </select>
+        </label>
+        <label className="field">
+          Most to pay
+          <select value={ev.maxPricePerKwh === null ? '' : String(ev.maxPricePerKwh)} onChange={(event) => set({ maxPricePerKwh: event.target.value === '' ? null : Number(event.target.value) })}>
+            <option value="">Any price</option>
+            {[0.3, 0.4, 0.5, 0.6, 0.7, 0.8].map((price) => (
+              <option key={price} value={price}>Up to ${price.toFixed(2)} a kWh</option>
+            ))}
+          </select>
+        </label>
+        <NumberField label="Battery (usable kWh)" value={ev.batteryKwh} min={5} max={200} step={1} fallback={60} onChange={(batteryKwh) => set({ batteryKwh })} />
+      </div>
+      <label className="switch-row" style={{ marginTop: 14 }}>
+        <span>
+          <strong>Show chargers with no listed price</strong>
+          <span className="faint">Many operators don't publish their price openly. These show in grey, after the priced ones.</span>
+        </span>
+        <input type="checkbox" role="switch" className="switch" checked={ev.showUnpriced} onChange={(event) => set({ showUnpriced: event.target.checked })} />
+      </label>
+      <p className="faint" style={{ marginTop: 10 }}>
+        The map shows only chargers that suit these, cheapest first and coloured green (cheapest), amber and red (dearest). A charge from 10% to 80% is costed for your battery. Chargers and prices come from Open Charge Map, as operators list them; they can be out of date, so check the charger or its app before you plug in. This stays on this phone.
+      </p>
     </Card>
   );
 }
@@ -565,6 +629,7 @@ export function Profile({ settings, update }: { settings: Settings; update: (pat
         <>
           <ProfileVoiceCard settings={draft} update={patch} />
           <YouCard settings={draft} update={patch} />
+          {draft.vehicleKind === 'electric' || draft.vehicleKind === 'hybrid' ? <EvCard settings={draft} update={patch} /> : null}
           <RoutineCard settings={draft} update={patch} />
           <FoodCard settings={draft} update={patch} />
           <OpalCardCard settings={draft} update={patch} />

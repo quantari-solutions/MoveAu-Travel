@@ -123,6 +123,8 @@ const ICONS: Record<string, ReactNode> = {
   ride_to_station: <path d="M5 17h2m10 0h2M4 13l2-5h12l2 5v5H4zM4 13h16M8 21v-3M16 21v-3M9 8V5h6v3" />,
   walk: <path d="M13 4a1.5 1.5 0 1 0 0-.01M10 21l2-6 3 3v3m-5-9 1-4 4 3 3 1M11 8l-3 2-1 4" />,
   cycle: <path d="M6 18a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zm12 0a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM6 14.5 9 8h5l4 6.5M9 8 12 14.5h-6M14 5h2" />,
+  // A lightning bolt: electric charging.
+  ev: <path d="M13 2 4 14h7l-1 8 9-12h-7z" />,
   fuel: <path d="M4 21V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16M3 21h12M4 10h10M14 8l3 3v6a1.5 1.5 0 0 0 3 0V8l-3-3" />,
   food: <path d="M7 3v8a2 2 0 0 0 4 0V3M9 11v10M17 21V3c-2 1-3 4-3 7s1 4 3 4" />,
   parking: <path d="M4 4h16v16H4zM9 17V7h4a3 3 0 0 1 0 6H9" />,

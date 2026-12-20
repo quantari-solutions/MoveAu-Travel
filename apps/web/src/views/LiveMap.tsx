@@ -3,7 +3,7 @@ import { Map as MapLibreMap, Marker, NavigationControl, setWorkerUrl, type GeoJS
 // MapLibre v6 finds its worker next to its own module; once bundled it must be told where Vite put it.
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import type { FeatureCollection } from 'geojson';
-import { api, type AccessibleSpot, type CongestionLevel, type FuelItem, type ParkingItem, type Place, type RankedStation, type TrafficIncident } from '../api';
+import { api, type AccessibleSpot, type CongestionLevel, type EvCharger, type FuelItem, type ParkingItem, type Place, type RankedStation, type TrafficIncident } from '../api';
 import { sendCommand } from '../commands';
 import { Icon } from '../components';
 import { addCheck, recordProblem } from '../diagnostics';
@@ -31,12 +31,14 @@ import { ShareSheet } from './ShareSheet';
 import { useLiveShare } from '../liveShare';
 import { LAYER_ICONS, LAYER_KEYS, LAYER_LABELS, setLayers as saveLayers, toggleLayer, useMapLayers, type LayerKey } from '../mapLayers';
 import { VoiceCommand } from '../VoiceCommand';
-import { AccessibleSheet, FacilitySheet, FuelSheet, IncidentSheet, Levels, MeSheet, SegmentSheet, VehicleSheet } from './Sheets';
+import { cheapestFirst, energyLabel, evPinPrice, FAST_KW, priceTiers, showsChargers, showsFuel, suitsCar } from '../ev';
+import { AccessibleSheet, EvSheet, FacilitySheet, FuelSheet, IncidentSheet, Levels, MeSheet, SegmentSheet, VehicleSheet } from './Sheets';
 
 type Selection =
   | { kind: 'parking'; id: string }
   | { kind: 'accessible'; spot: AccessibleSpot }
   | { kind: 'fuel'; item: FuelItem }
+  | { kind: 'ev'; item: EvCharger }
   | { kind: 'incident'; item: TrafficIncident }
   | { kind: 'vehicle'; key: string }
   | { kind: 'segment'; id: string }
@@ -156,7 +158,7 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
   const container = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const styles = useRef<StyleSwitcher | null>(null);
-  const markers = useRef<Record<'parking' | 'accessible' | 'fuel' | 'incidents', Marker[]>>({ parking: [], accessible: [], fuel: [], incidents: [] });
+  const markers = useRef<Record<'parking' | 'accessible' | 'fuel' | 'ev' | 'incidents', Marker[]>>({ parking: [], accessible: [], fuel: [], ev: [], incidents: [] });
   const [ready, setReady] = useState(0);
   const [area, setArea] = useState<Area | null>(null);
   // What the map shows besides the road is chosen on the Extras tab; the kind of bay follows Profile until chosen there.
@@ -195,12 +197,19 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
   // Accessible bays change slowly and have no live count, so they are asked for far less often.
   const accessible = useApi(() => (layers.parking && bays === 'accessible' && area ? api.accessibleParking(area.lng, area.lat, area.radius) : Promise.resolve(null)), [layers.parking, bays, area?.key], 600_000);
   // Every fuel each station sells, so the station card lists them all; the pins show the fuel chosen in Profile.
-  const fuelStations = useApi(() => (layers.fuel && area ? api.fuelStations(area.lng, area.lat, area.radius) : Promise.resolve(null)), [layers.fuel, area?.key], 300_000);
+  // The energy layer follows the car chosen in Profile: fuel for petrol and diesel, chargers for electric, both for a plug-in hybrid.
+  const wantFuel = layers.fuel && showsFuel(settings.vehicleKind);
+  const wantChargers = layers.fuel && showsChargers(settings.vehicleKind);
+  const fuelStations = useApi(() => (wantFuel && area ? api.fuelStations(area.lng, area.lat, area.radius) : Promise.resolve(null)), [wantFuel, area?.key], 300_000);
   const fuel = useApi(
-    () => (layers.fuel && area ? api.cheapest(area.lng, area.lat, settings.fuelType, settings.litres, settings.consumption, area.radius) : Promise.resolve(null)),
-    [layers.fuel, area?.key, settings.fuelType, settings.litres, settings.consumption],
+    () => (wantFuel && area ? api.cheapest(area.lng, area.lat, settings.fuelType, settings.litres, settings.consumption, area.radius) : Promise.resolve(null)),
+    [wantFuel, area?.key, settings.fuelType, settings.litres, settings.consumption],
     300_000,
   );
+  // Chargers barely change: asked for every 15 minutes. Which suit the car is worked out here on the phone.
+  const evChargers = useApi(() => (wantChargers && area ? api.evChargers(area.lng, area.lat, Math.max(area.radius, 5_000)) : Promise.resolve(null)), [wantChargers, area?.key], 900_000);
+  const suitedChargers = useMemo(() => cheapestFirst((evChargers.data?.data.chargers ?? []).filter((charger) => suitsCar(charger, settings.ev))), [evChargers.data, settings.ev]);
+  const chargerTiers = useMemo(() => priceTiers(suitedChargers), [suitedChargers]);
   const incidents = useApi(() => (layers.traffic && area ? api.incidents(area.bbox) : Promise.resolve(null)), [layers.traffic, area?.key], 60_000);
   const flow = useApi(() => (layers.traffic && area ? api.flow(area.bbox) : Promise.resolve(null)), [layers.traffic, area?.key], 60_000);
   // Replacement buses go with coaches in the filter.
@@ -802,7 +811,7 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
   const [fuelTip, setFuelTip] = useState<RankedStation | null>(null);
   const tipShown = useRef<string | null>(null);
   useEffect(() => {
-    if (!navigating || !layers.fuel) {
+    if (!navigating || !wantFuel) {
       setFuelTip(null);
       if (!navigating) tipShown.current = null;
       return;
@@ -811,7 +820,7 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
     if (!best || best.stationId === tipShown.current) return;
     tipShown.current = best.stationId;
     setFuelTip(best);
-  }, [navigating, layers.fuel, fuel.data]);
+  }, [navigating, wantFuel, fuel.data]);
   useEffect(() => {
     if (!fuelTip) return;
     const timer = setTimeout(() => setFuelTip(null), 15_000);
@@ -820,6 +829,9 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
   const addFuelStop = (station: { name: string; location: { lng: number; lat: number } }) => {
     sendCommand({ type: 'stop', place: { name: station.name, address: '', location: station.location, kind: 'fuel' } });
   };
+  const addChargerStop = (charger: EvCharger) => {
+    sendCommand({ type: 'stop', place: { name: charger.name, address: charger.address, location: charger.location, kind: 'ev' } });
+  };
   const cheapestIds = useMemo(() => new Set((fuel.data?.data.stations ?? []).slice(0, 3).map((station) => station.stationId)), [fuel.data]);
   useEffect(() => {
     const map = mapRef.current;
@@ -827,7 +839,7 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
     for (const marker of markers.current.fuel) marker.remove();
     markers.current.fuel = [];
     // Fuel stays on the map while driving, so the cheapest around can be seen by zooming out.
-    if (!layers.fuel) return;
+    if (!wantFuel) return;
     for (const item of fuelStations.data?.data ?? []) {
       const price = item.prices.find((entry) => entry.fuelType === settings.fuelType)?.current;
       if (!price) continue;
@@ -838,7 +850,30 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
       element.append(small, document.createTextNode(price.centsPerLitre.toFixed(1)));
       markers.current.fuel.push(new Marker({ element, anchor: 'bottom' }).setLngLat([item.station.location.lng, item.station.location.lat]).addTo(map));
     }
-  }, [fuelStations.data, layers.fuel, settings.fuelType, cheapestIds, ready]);
+  }, [fuelStations.data, wantFuel, settings.fuelType, cheapestIds, ready]);
+
+  // EV chargers that suit the car, coloured by price: green the cheapest, amber middling, red the dearest, grey not listed.
+  // Each pin shows the most power (a bolt from 50 kW, fast DC) and the price per kWh.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    for (const marker of markers.current.ev) marker.remove();
+    markers.current.ev = [];
+    if (!wantChargers) return;
+    // Cheapest last, so the cheapest are drawn on top.
+    for (const charger of [...suitedChargers].reverse()) {
+      const tier = chargerTiers.get(charger.id) ?? 'unknown';
+      const kw = charger.maxKw !== null ? `${Math.round(charger.maxKw)} kW` : 'kW ?';
+      const fast = charger.maxKw !== null && charger.maxKw >= FAST_KW;
+      const price = evPinPrice(charger.price);
+      const words = `${charger.name}: ${charger.maxKw !== null ? `up to ${Math.round(charger.maxKw)} kilowatts${fast ? ', fast charging' : ''}` : 'power not listed'}, ${price === '—' ? 'price not listed' : price}`;
+      const element = button(`ev-pin ${tier}`, words, () => setSelected({ kind: 'ev', item: charger }));
+      const small = document.createElement('small');
+      small.textContent = fast ? `⚡ ${kw}` : kw;
+      element.append(small, document.createTextNode(price));
+      markers.current.ev.push(new Marker({ element, anchor: 'bottom' }).setLngLat([charger.location.lng, charger.location.lat]).addTo(map));
+    }
+  }, [suitedChargers, chargerTiers, wantChargers, ready]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -866,12 +901,16 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
   useEffect(() => {
     if (!focus) return;
     const map = mapRef.current;
-    const layer: LayerKey = focus.kind === 'incident' ? 'traffic' : focus.kind;
+    const layer: LayerKey = focus.kind === 'incident' ? 'traffic' : focus.kind === 'ev' ? 'fuel' : focus.kind;
     if (!layers[layer]) setLayers((current) => ({ ...current, [layer]: true }));
     setFollow('off');
     map?.flyTo({ center: [focus.location.lng, focus.location.lat], zoom: Math.max(map.getZoom(), 14.5), essential: true });
     if (focus.kind === 'parking') {
       setSelected({ kind: 'parking', id: focus.id });
+    } else if (focus.kind === 'ev') {
+      if (!evChargers.data) return;
+      const item = evChargers.data.data.chargers.find((entry) => entry.id === focus.id);
+      if (item) setSelected({ kind: 'ev', item });
     } else if (focus.kind === 'fuel') {
       if (!fuelStations.data) return;
       const item = fuelStations.data.data.find((entry) => entry.station.id === focus.id);
@@ -882,7 +921,7 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
       if (item) setSelected({ kind: 'incident', item });
     }
     clearFocus();
-  }, [focus, ready, fuelStations.data, incidents.data, layers, clearFocus]);
+  }, [focus, ready, fuelStations.data, evChargers.data, incidents.data, layers, clearFocus]);
 
   // "Where to?" on another screen opens Directions here.
   const [directionsWanted, clearDirectionsWanted] = useDirectionsRequest();
@@ -922,7 +961,7 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
   }, []);
 
   // Data that has not arrived yet is said calmly; it is retried by itself and recorded for "Send report".
-  const waiting = [parking, accessible, fuelStations, incidents, vehicles].some((query) => query.error && !query.data);
+  const waiting = [parking, accessible, fuelStations, evChargers, incidents, vehicles].some((query) => query.error && !query.data);
   const accessibleNote = layers.parking && bays === 'accessible' && !navigating
     ? accessible.error && !accessible.data
       ? accessible.error
@@ -968,8 +1007,8 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
           <div className="map-chips" role="toolbar" aria-label="Show on the map">
             {LAYER_KEYS.map((key) => (
               <button key={key} type="button" className="chip glass" aria-pressed={layers[key]} onClick={() => { tap(); toggleLayer(key); }}>
-                <Icon name={LAYER_ICONS[key]} />
-                {LAYER_LABELS[key]}
+                <Icon name={key === 'fuel' && settings.vehicleKind === 'electric' ? 'ev' : LAYER_ICONS[key]} />
+                {key === 'fuel' ? energyLabel(settings.vehicleKind) : LAYER_LABELS[key]}
               </button>
             ))}
             {waiting ? <span className="chip glass calm" role="status">Updating live data…</span> : null}
@@ -1044,14 +1083,14 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
             type="button"
             className={`fab nav-fuel${layers.fuel ? ' on' : ''}`}
             aria-pressed={layers.fuel}
-            aria-label={layers.fuel ? 'Hide fuel prices on the map' : 'Show fuel prices on the map'}
+            aria-label={`${layers.fuel ? 'Hide' : 'Show'} ${settings.vehicleKind === 'electric' ? 'chargers' : settings.vehicleKind === 'hybrid' ? 'fuel and chargers' : 'fuel prices'} on the map`}
             onClick={() => {
               tap();
               setLayers((current) => ({ ...current, fuel: !current.fuel }));
               setFuelTip(null);
             }}
           >
-            <Icon name="fuel" />
+            <Icon name={settings.vehicleKind === 'electric' ? 'ev' : 'fuel'} />
           </button>
           {fuelTip ? (
             <div className="nav-fuel-tip glass" role="status" aria-live="polite">
@@ -1127,6 +1166,7 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
               <div className="legend-row"><span className="pin accessible solid"><Icon name="accessible" /> 6</span> accessible bays mapped (no live count)</div>
               <div className="legend-row"><span className="pin available solid bay">free</span> <span className="pin full solid bay">taken</span> one sensed street bay (Melbourne)</div>
               <div className="legend-row"><span className="fuel-pin legend-sample"><small>fuel</small>¢/L</span> price, cents a litre <span className="fuel-pin legend-sample cheap"><small>★</small>¢/L</span> cheapest after the detour</div>
+              <div className="legend-row"><span className="ev-pin legend-sample cheap"><small>⚡ 75 kW</small>39¢</span> cheapest charging <span className="ev-pin legend-sample mid"><small>kW</small>¢</span> <span className="ev-pin legend-sample dear"><small>kW</small>¢</span> dearer <span className="ev-pin legend-sample unknown"><small>kW</small>—</span> price not listed</div>
               <div className="legend-row"><span className="incident-pin small"><span>!</span></span> crash or hazard <span className="incident-pin small roadworks"><span>RW</span></span> roadworks</div>
               <div className="legend-row legend-modes">
                 {MAP_MODES.map((entry) => (
@@ -1148,7 +1188,7 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
         </aside>
       ) : null}
 
-      {selected && ((!navigating && !directionsOpen) || selected.kind === 'fuel') ? (
+      {selected && ((!navigating && !directionsOpen) || selected.kind === 'fuel' || selected.kind === 'ev') ? (
         // A fuel station's card also opens over a trip: planning one, or driving it (the trip panel counts as open then too).
         <div className={`sheet glass${navigating || directionsOpen ? ' over-trip' : ''}`} role="dialog" aria-label="Details">
           <span className="grabber" aria-hidden="true" />
@@ -1177,6 +1217,16 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
               {...(navigating || directionsOpen
                 ? { onDirections: () => { addFuelStop(selected.item.station); setSelected(null); }, directionsLabel: 'Add as a stop' }
                 : { onDirections: () => directionsTo({ name: selected.item.station.name, address: selected.item.station.address ?? '', location: selected.item.station.location, kind: 'fuel' }) })}
+            />
+          ) : selected.kind === 'ev' ? (
+            <EvSheet
+              item={selected.item}
+              needs={settings.ev}
+              tier={chargerTiers.get(selected.item.id) ?? 'unknown'}
+              onClose={() => setSelected(null)}
+              {...(navigating || directionsOpen
+                ? { onDirections: () => { addChargerStop(selected.item); setSelected(null); }, directionsLabel: 'Add as a stop' }
+                : { onDirections: () => directionsTo({ name: selected.item.name, address: selected.item.address, location: selected.item.location, kind: 'ev' }) })}
             />
           ) : selected.kind === 'incident' ? (
             <IncidentSheet incident={selected.item} onClose={() => setSelected(null)} />

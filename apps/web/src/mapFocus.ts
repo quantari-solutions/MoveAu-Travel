@@ -4,7 +4,7 @@ import type { Place, TripBriefing } from './api';
 
 /** A place the Live Map should show next: it flies there and opens the details. */
 export interface MapFocus {
-  kind: 'parking' | 'fuel' | 'incident';
+  kind: 'parking' | 'fuel' | 'ev' | 'incident';
   id: string;
   location: LngLat;
 }

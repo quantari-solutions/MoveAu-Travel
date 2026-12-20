@@ -886,6 +886,52 @@
         }
       }
     },
+    "/api/v1/ev/chargers": {
+      "get": {
+        "summary": "EV charging sites near a point: plugs, kW and the listed price, cheapest first",
+        "tags": [
+          "fuel"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "number",
+              "minimum": 112,
+              "maximum": 154.5
+            },
+            "in": "query",
+            "name": "lng",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "number",
+              "minimum": -44.5,
+              "maximum": -9
+            },
+            "in": "query",
+            "name": "lat",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 500,
+              "maximum": 50000,
+              "default": 10000
+            },
+            "in": "query",
+            "name": "radius",
+            "required": false
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
     "/api/v1/journeys/demo-commute": {
       "get": {
         "summary": "The four-way Rouse Hill to Martin Place comparison, built from demo data and the live Tallawong car park state",
