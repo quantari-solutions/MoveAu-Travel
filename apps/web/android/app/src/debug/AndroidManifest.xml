@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- Added to the test build only (MoveAU Test). The Play Store build does not ask for it. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Lets the test app hand a downloaded update to Android's installer (AppUpdatePlugin.java). Android still asks the person. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+</manifest>

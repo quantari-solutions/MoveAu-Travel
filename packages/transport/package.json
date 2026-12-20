@@ -1,0 +1,13 @@
+{
+  "name": "@moveau/transport",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@moveau/shared-types": "*",
+    "gtfs-realtime-bindings": "^2.2.0"
+  }
+}

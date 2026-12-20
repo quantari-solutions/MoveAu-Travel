@@ -1,0 +1,19 @@
+{
+  "name": "@moveau/provider-adapters",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@moveau/shared-types": "*",
+    "@moveau/configuration": "*",
+    "@moveau/transport": "*",
+    "@moveau/parking": "*",
+    "@moveau/fuel": "*",
+    "@moveau/traffic": "*",
+    "@moveau/cost-engine": "*",
+    "@moveau/journey-planner": "*"
+  }
+}
