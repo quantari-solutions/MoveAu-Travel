@@ -1,10 +1,12 @@
 import type { OverpassElement } from './food-places';
 import type { OfficialLights } from './traffic-lights';
+import type { OfflineSigns } from './offline-signs';
 
 /**
  * Road signs and road features: traffic lights, stop and give way signs, pedestrian crossings, railway level crossings,
  * roundabouts and speed humps. In NSW the traffic lights are Transport for NSW's official list (traffic-lights.ts);
- * everything else comes from the OpenStreetMap database through the Overpass API. Google offers no such data to apps.
+ * everything else comes from the OpenStreetMap database: a file built offline each week from Geofabrik's Australia
+ * extract (offline-signs.ts), or, until that has loaded, the public Overpass API. Google offers no such data to apps.
  * Nothing is read from satellite imagery, and a sign missing from the data is not shown.
  *
  * The world is cut into squares of 0.02° (about 2 km); each square is asked for once and kept a day, so every
@@ -87,6 +89,8 @@ export interface RoadSignsDeps {
   cacheMs?: number;
   /** Transport for NSW's traffic lights: in NSW they replace OpenStreetMap's. */
   official?: OfficialLights | null;
+  /** Signs built offline from an OpenStreetMap extract: when loaded, Overpass is not asked at all. */
+  offline?: OfflineSigns | null;
 }
 
 export interface RoadSigns {
@@ -147,7 +151,8 @@ export function createRoadSigns(deps: RoadSignsDeps): RoadSigns {
 
   return {
     async cell(x, y) {
-      const mapped = await osmCell(x, y);
+      // The offline file first; the live Overpass servers only until it has loaded (they are often busy).
+      const mapped = deps.offline?.cell(x, y) ?? (await osmCell(x, y));
       const official = deps.official?.cell(x, y) ?? null;
       if (!official) return mapped;
       // Official lights in place of mapped ones; with OpenStreetMap down the official lights still show.

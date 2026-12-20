@@ -353,6 +353,9 @@ Driving, walking and cycling routes and their turn-by-turn steps come from **Goo
   Google Maps is against Google's terms. In NSW the **traffic lights are Transport for NSW's official "Traffic Lights
   Location" list** (CC BY), which the server downloads itself through data.gov.au at start and weekly (search the log
   for `traffic-lights`). Stop and give way signs, crossings, level crossings, roundabouts and humps have no official
-  statewide list (councils own them), so they come from the OpenStreetMap database through the Overpass servers, in
-  2 km squares kept a day (log `road-signs`, counts only). A sign missing from the data is not shown; drivers must
+  statewide list (councils own them), so they come from the OpenStreetMap database. The public Overpass servers
+  proved too busy to ask live (20 Dec 2026, issue #2), so a GitHub job (`road-signs-data`, weekly and on change)
+  builds one file from Geofabrik's Australia extract with osmium, merging a junction's several mapped lights into
+  one, and publishes it on the `road-signs-data` release. The server downloads it at start and daily and answers
+  from memory (log `road-signs-data`: `cells`, `counts`); Overpass is asked only until the file has loaded. A sign missing from the data is not shown; drivers must
   always obey the signs on the road. Nothing is read from satellite imagery.

@@ -7,6 +7,7 @@ import { createFoodPlaces } from './food-places';
 import { createAccessibleParking } from './accessible-parking';
 import { createRoadSigns } from './road-signs';
 import { createOfficialLights } from './traffic-lights';
+import { createOfflineSigns } from './offline-signs';
 import { createOpalDistances, OPAL_DISTANCES_FILE } from './opal-distances';
 import { checkProviders, summariseVehicles } from './provider-check';
 import { USER_AGENT } from './routing';
@@ -38,7 +39,9 @@ const accessibleParking = config.ENABLE_ACCESSIBLE_PARKING && config.DATA_MODE !
 let logSigns: (event: Record<string, unknown>) => void = () => undefined;
 // In NSW, traffic lights from Transport for NSW's official list, downloaded by the server at start and weekly.
 const officialLights = config.ENABLE_ROAD_SIGNS && config.DATA_MODE !== 'demo' ? createOfficialLights({ fetch, userAgent: USER_AGENT, log: (event) => logSigns(event), tfnswKey: config.TFNSW_API_KEY ?? null }) : null;
-const roadSigns = config.ENABLE_ROAD_SIGNS && config.DATA_MODE !== 'demo' ? createRoadSigns({ fetch, url: config.OVERPASS_URL, now: Date.now, userAgent: USER_AGENT, log: (event) => logSigns(event), official: officialLights }) : null;
+// The other signs from a file built offline each week (GitHub Actions, Geofabrik's Australia extract); Overpass only until it loads.
+const offlineSigns = config.ENABLE_ROAD_SIGNS && config.DATA_MODE !== 'demo' ? createOfflineSigns({ fetch, userAgent: USER_AGENT, log: (event) => logSigns(event) }) : null;
+const roadSigns = config.ENABLE_ROAD_SIGNS && config.DATA_MODE !== 'demo' ? createRoadSigns({ fetch, url: config.OVERPASS_URL, now: Date.now, userAgent: USER_AGENT, log: (event) => logSigns(event), official: officialLights, offline: offlineSigns }) : null;
 // Refresh taps fetch the live feeds at once through the worker, once it has started.
 let worker: IngestionWorker | null = null;
 const refreshFeeds = async () => (worker ? worker.refreshNow() : null);
@@ -47,6 +50,7 @@ logFood = (event) => app.log.info(event);
 logAccessible = (event) => app.log.info(event);
 logSigns = (event) => app.log.info(event);
 void officialLights?.load();
+void offlineSigns?.load();
 if (config.ENABLE_ROUTING) app.log.info({ event: 'suburbs', loaded: suburbs?.size ?? 0 });
 logDistances = (event) => app.log.info(event);
 logCameras = (event) => app.log.info(event);
@@ -82,6 +86,14 @@ const firstFetch = worker && !pauses
 // Says whether the web app is being served, and from where, so a missing build shows in the log (folder names only).
 const webParent = fileURLToPath(new URL('..', `file://${webRoot}/`));
 app.log.info({ event: 'web-app', root: webRoot, served: existsSync(webRoot) && existsSync(`${webRoot}/index.html`), siblings: existsSync(webParent) ? readdirSync(webParent).slice(0, 20) : null });
+// Which keys are set, by name only (never a value), so the owner can see that a key added in Render has reached the server.
+app.log.info({
+  event: 'keys-present',
+  keys: Object.entries(config)
+    .filter(([name, value]) => /(_API_KEY|_KEY|_SECRET|_TOKEN)$/.test(name) && typeof value === 'string' && value.length > 0)
+    .map(([name]) => name)
+    .sort(),
+});
 app.log.info(`MoveAU API ${config.DATA_MODE} mode on http://${config.HOST}:${config.PORT}/api/v1 (store: ${store.kind})`);
 
 // Live and mixed modes: check once that the outside services answer and their answers parse. Counts only in the log.
