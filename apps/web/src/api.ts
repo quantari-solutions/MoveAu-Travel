@@ -300,6 +300,16 @@ export interface RouteCameraRoad {
   lengthMetres: number;
 }
 
+export interface RouteTrafficSection {
+  startIndex: number;
+  endIndex: number;
+  kind: 'jam' | 'roadworks' | 'closure' | 'other';
+  /** 1 minor, 2 moderate, 3 major; 0 unknown. */
+  magnitude: number;
+  speedKmh: number | null;
+  delaySeconds: number | null;
+}
+
 export interface Route {
   mode: TravelMode;
   distanceMetres: number;
@@ -309,6 +319,8 @@ export interface Route {
   steps: RouteStep[];
   /** How much live traffic adds to this route, seconds (Google with traffic only). Absent means unknown, never none. */
   trafficDelaySeconds?: number;
+  /** Slow stretches of the route from live traffic (TomTom), indexes into geometry. Absent means unknown, never clear roads. */
+  trafficSections?: RouteTrafficSection[];
   /** The way round a jam the server found by keeping off motorways. */
   backStreets?: boolean;
   /** Live incidents on or next to the route. */

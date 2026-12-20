@@ -108,7 +108,18 @@ export const envSchema = z.object({
   ENABLE_MELBOURNE_PARKING_SENSORS: bool(false),
 
   TOMTOM_API_KEY: optionalSecret,
-  ENABLE_TOMTOM_TRAFFIC: bool(false),
+  /**
+   * TomTom routing with live traffic, and traffic incidents, within TomTom's free allowance (the owner approved free use,
+   * issue #8). On whenever TOMTOM_API_KEY is set: it needs no paid budget, because TOMTOM_DAILY_REQUESTS stops the
+   * server inside TomTom's free monthly allowances, counted across restarts from the usage table.
+   */
+  ENABLE_TOMTOM_TRAFFIC: bool(true),
+  /** TomTom routing requests per calendar month (UTC), spread evenly over its days. Free allowance: 20,000 a month (checked 7 Dec 2026). */
+  TOMTOM_ROUTING_MONTHLY_REQUESTS: nonNegativeInt(18_000),
+  /** TomTom incident requests per calendar month (UTC), spread evenly over its days. Free allowance: 2,500 a month (checked 7 Dec 2026). */
+  TOMTOM_INCIDENTS_MONTHLY_REQUESTS: nonNegativeInt(2_200),
+  /** TomTom requests per UTC day, routing and incidents together, as a backstop; 0 stops them. */
+  TOMTOM_DAILY_REQUESTS: nonNegativeInt(2_000),
   HERE_API_KEY: optionalSecret,
   GOOGLE_MAPS_API_KEY: optionalSecret,
   MAPTILER_API_KEY: optionalSecret,

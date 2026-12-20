@@ -36,7 +36,7 @@ It is used only when `ENABLE_AI_ASSISTANT=true`, `ENABLE_PAID_APIS=true` and `MO
 
 | Variable(s) | Provider | Phase | Before you get it |
 | --- | --- | --- | --- |
-| `TOMTOM_API_KEY` | TomTom traffic, routing, tiles | 3 | Approve a monthly budget, then set `ENABLE_PAID_APIS=true`, `MONTHLY_API_BUDGET_AUD` and `ENABLE_TOMTOM_TRAFFIC=true` |
+| `TOMTOM_API_KEY` | TomTom live-traffic routing and incidents | 3 (built 20 Dec 2026) | Set on Render. Free use approved (issue #8): no budget needed; monthly caps keep it inside the free allowances. Tiles are not used. |
 | `MAPTILER_API_KEY` or a TomTom map style | Basemap tiles | 3 | Choose a provider; set `VITE_BASEMAP_STYLE_URL` to its style. A browser-visible key must be domain-restricted at the provider. |
 | `VIC_TRANSPORT_API_KEY`, `WA_TRANSPORT_API_KEY`, `SA_TRANSPORT_API_KEY`, `ACT_TRANSPORT_API_KEY` | State transport data | 4 | Adapters not built yet |
 | `VIC_FUEL_API_KEY`, `QLD_FUEL_API_KEY`, `SA_FUEL_API_KEY`, `NT_FUEL_API_KEY` | State fuel data | 4 | Adapters not built yet; confirm entitlement |

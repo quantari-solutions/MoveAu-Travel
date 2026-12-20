@@ -83,6 +83,11 @@ export interface Route {
    */
   trafficDelaySeconds?: number;
   /**
+   * The stretches of this route where live traffic is slower than usual, with how slow and how much time each costs
+   * (TomTom with live traffic only). Absent when not known, which never means the road is clear.
+   */
+  trafficSections?: RouteTrafficSection[];
+  /**
    * True for the route the app found by keeping off motorways when the main roads are jammed: what a local
    * does to keep moving. Only offered when it costs little or no time over the fastest.
    */
@@ -92,6 +97,20 @@ export interface Route {
    * each leg's length and time, and how far along the whole route it ends. Absent for a route with no stops.
    */
   legs?: RouteLeg[];
+}
+
+/** A slow stretch of a route, from the router's live traffic. Indexes are into the route geometry. */
+export interface RouteTrafficSection {
+  startIndex: number;
+  endIndex: number;
+  /** 'jam', 'roadworks', 'closure' or 'other', as the router gives it. */
+  kind: 'jam' | 'roadworks' | 'closure' | 'other';
+  /** 1 minor, 2 moderate, 3 major; 0 when the router did not say. */
+  magnitude: number;
+  /** The speed traffic is moving at here, when the router gives it. */
+  speedKmh: number | null;
+  /** The time this stretch adds over clear roads, when the router gives it. */
+  delaySeconds: number | null;
 }
 
 /** A stretch of a route with one legal speed limit, from OpenStreetMap's maxspeed through Valhalla. */

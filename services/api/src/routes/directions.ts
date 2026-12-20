@@ -1,6 +1,8 @@
 import type { FastifyInstance } from 'fastify';
 import { paidApiAllowed } from '@moveau/configuration';
 import { backStreetsWorth, GoogleRoutesError, jammed, type GoogleRoutes } from '../google-routes';
+import { TOMTOM_ATTRIBUTION, TomTomError, type TomTom } from '../tomtom';
+import { dedupeIncidents } from '@moveau/traffic';
 import { GOOGLE_PLACES_DESCRIPTOR } from '@moveau/provider-adapters';
 import { GooglePlacesError, type GooglePlaces } from '../google-places';
 import { ApiError, envelope, latSchema, lngSchema, type AppContext } from '../http';
@@ -14,6 +16,7 @@ const GOOGLE_REFUSED_MESSAGE = "Google Maps refused directions for MoveAU: the R
 /** A route within this many metres of a closure the app asked to avoid still goes through it. */
 const CLOSURE_METRES = 75;
 const TOLL_NOTICE = "Tolls: Google's estimate for a car with an Australian toll tag; the operator's charge can differ by time, vehicle and tag.";
+const TOMTOM_ROUTE_NOTICE = `Route, directions and live traffic: ${TOMTOM_ATTRIBUTION}. Times are for leaving now; incidents are live.`;
 const OSRM_NOTICE = 'Route and directions: © OpenStreetMap contributors, routed by OSRM (backup router). Travel times do not include live traffic; incidents are live.';
 const ROUTE_NOTICE = 'Route and directions: © OpenStreetMap contributors, routed by Valhalla. Travel times do not include live traffic; incidents are live.';
 const AVOID_LIMIT = 20;
@@ -68,6 +71,8 @@ export interface DirectionsDeps {
   suburbs?: SuburbIndex | null;
   /** Google's directions; null when no key is set. The gate on each request decides whether it is used. */
   googleRoutes?: GoogleRoutes | null;
+  /** TomTom live-traffic routing (drivers) and incidents; null when off. Free, within its own daily cap. */
+  tomtom?: TomTom | null;
 }
 
 /** Adds the postcode to a TfNSW place when the suburb table knows it: "Rouse Hill, NSW" becomes "Rouse Hill NSW 2155"; a suburb's "NSW" becomes "NSW 2762". */
@@ -207,7 +212,7 @@ async function getJson<T>(deps: DirectionsDeps, url: string, what: string, timeo
 export function directionsRoutes(app: FastifyInstance, context: AppContext, deps: DirectionsDeps): void {
   const routeCache = new TtlCache<Array<Omit<Route, 'incidents' | 'cameras' | 'cameraRoads'>>>(60_000, 200);
   /** Which router gave each cached route, so the credit shown is the right one. */
-  const routeSource = new TtlCache<'google' | 'osm' | 'osrm'>(60_000, 200);
+  const routeSource = new TtlCache<'google' | 'tomtom' | 'osm' | 'osrm'>(60_000, 200);
   /** The speed limits along a driving route; empty when Valhalla could not say. Never an error: the route stands without them. */
   const speedZones = async (geometry: Array<[number, number]>, routeMetres: number): Promise<SpeedZone[]> => {
     try {
@@ -324,7 +329,7 @@ export function directionsRoutes(app: FastifyInstance, context: AppContext, deps
       let routes = request.body.fresh ? undefined : routeCache.get(key, now);
       const cached = !!routes;
       let backStreets = false;
-      let source: 'google' | 'osm' | 'osrm' = routeSource.get(key, now) ?? 'osm';
+      let source: 'google' | 'tomtom' | 'osm' | 'osrm' = routeSource.get(key, now) ?? 'osm';
       if (!routes) {
         let trips: Array<Omit<Route, 'incidents' | 'cameras' | 'cameraRoads' | 'speedZones'>> | null = null;
         let googleRefused: string | null = null;
@@ -363,8 +368,23 @@ export function directionsRoutes(app: FastifyInstance, context: AppContext, deps
             request.log.warn({ event: 'directions-google-failed', code: error instanceof GoogleRoutesError ? error.code : 'Error', status: error instanceof GoogleRoutesError ? error.status : null });
           }
         }
+        // TomTom for drivers when Google is off or could not answer: live traffic in the times, and the slow stretches marked.
+        if (!trips && mode === 'drive' && deps.tomtom) {
+          try {
+            const found = await deps.tomtom.routes(from, to, alternates, { preference, avoid, via, tolls, ...(heading !== undefined ? { heading } : {}) });
+            // TomTom keeps out of the boxes around each closure; a route that still passes one is dropped all the same.
+            const clear = avoid.length ? found.filter((route) => !passesNear(route.geometry, avoid, CLOSURE_METRES)) : found;
+            if (clear.length) {
+              trips = clear;
+              source = 'tomtom';
+            }
+          } catch (error) {
+            // Why only, never where.
+            request.log.warn({ event: 'directions-tomtom-failed', code: error instanceof TomTomError ? error.code : 'Error', status: error instanceof TomTomError ? error.status : null });
+          }
+        }
         if (!trips) {
-          // The free OpenStreetMap router, when Google is off or could not answer.
+          // The free OpenStreetMap router, when Google and TomTom are off or could not answer.
           source = 'osm';
           const url = `${context.config.VALHALLA_URL.replace(/\/$/, '')}/route?json=${encodeURIComponent(JSON.stringify(valhallaRequest(from, to, mode, alternates, { preference, avoid, via, tolls })))}`;
           let failure: ApiError | null = null;
@@ -420,7 +440,9 @@ export function directionsRoutes(app: FastifyInstance, context: AppContext, deps
       // Incidents are read fresh for every request: they are the live part.
       const all = routes.flatMap((route) => route.geometry);
       const box = boundsOf(all, 0.01);
-      const incidents = await context.store.incidents({ bbox: box });
+      // TomTom's incidents too, for drivers in any state (cached per box, and only for boxes TomTom accepts); NSW's wording wins.
+      const [stored, extra] = await Promise.all([context.store.incidents({ bbox: box }), mode === 'drive' && deps.tomtom ? deps.tomtom.incidents([box.west, box.south, box.east, box.north]) : Promise.resolve([])]);
+      const incidents = extra.length ? dedupeIncidents([...stored, ...extra]) : stored;
       // Cameras matter to drivers only; the lists are NSW's, so other states' routes simply have none.
       const cameras = mode === 'drive' ? (deps.cameras?.cameras() ?? []) : [];
       const mobileRoads = mode === 'drive' ? (deps.cameras?.mobileRoads() ?? []) : [];
@@ -430,7 +452,7 @@ export function directionsRoutes(app: FastifyInstance, context: AppContext, deps
         cameras: camerasAlong(route.geometry, cameras),
         cameraRoads: mobileRoadsAlong(route.steps, cumulativeAlong(route.geometry), mobileRoads),
       }));
-      const routeNotice = source === 'google' ? (liveTraffic ? GOOGLE_TRAFFIC_NOTICE : GOOGLE_ROUTE_NOTICE) : source === 'osrm' ? OSRM_NOTICE : ROUTE_NOTICE;
+      const routeNotice = source === 'google' ? (liveTraffic ? GOOGLE_TRAFFIC_NOTICE : GOOGLE_ROUTE_NOTICE) : source === 'tomtom' ? TOMTOM_ROUTE_NOTICE : source === 'osrm' ? OSRM_NOTICE : ROUTE_NOTICE;
       const notices = [routeNotice, ...(source === 'google' && tollPrices ? [TOLL_NOTICE] : []), ...(mode === 'drive' && deps.cameras ? [CAMERA_NOTICE] : [])];
       return envelope(context, { routes: full }, notices);
     },

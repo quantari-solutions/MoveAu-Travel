@@ -110,7 +110,7 @@ Demo data covers Sydney only. "Built" means an adapter exists but is switched of
 | WA FuelWatch | Fuel prices | 4 | Tomorrow's prices from 06:00 AWST; logic built and tested. |
 | SA fuel pricing scheme | Fuel prices | 4 | |
 | MyFuel NT | Fuel prices | 4 | Confirm a licensed bulk feed. |
-| TomTom | Traffic flow, incidents, routing, tiles, geocoding | 3 | Paid beyond free tiers. Off until a budget is approved. TomTom's Parking API is for automotive customers only. |
+| TomTom | Routing on live traffic (drivers, after Google), slow stretches on routes, incidents for every state | 3 (built 20 Dec 2026) | Free use approved (issue #8). Capped per month inside the free allowances (routing 18,000 of 20,000; incidents 2,200 of 2,500), spread over the days. Tiles, geocoding and search are not used. TomTom's Parking API is for automotive customers only. |
 | Private car park operators (Wilson, Secure, Care Park, First, Parkopedia, EasyPark) | Facilities, prices, occupancy | 5 | No public APIs confirmed. Each needs a written agreement. |
 | Satellite imagery (Planet and others) | Imagery | 6 | Off by default; quoted per order. Cannot see underground car parks, so it is not a source of live availability. |
 
