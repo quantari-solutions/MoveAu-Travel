@@ -932,6 +932,41 @@
         }
       }
     },
+    "/api/v1/road-signs": {
+      "get": {
+        "summary": "Road signs mapped in OpenStreetMap in one square of 0.02° (x = floor(lng / 0.02), y = floor(lat / 0.02))",
+        "tags": [
+          "traffic"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 5000,
+              "maximum": 8500
+            },
+            "in": "query",
+            "name": "x",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": -2750,
+              "maximum": 0
+            },
+            "in": "query",
+            "name": "y",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
     "/api/v1/journeys/demo-commute": {
       "get": {
         "summary": "The four-way Rouse Hill to Martin Place comparison, built from demo data and the live Tallawong car park state",

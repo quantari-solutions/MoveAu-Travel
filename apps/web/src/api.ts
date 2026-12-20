@@ -17,6 +17,7 @@ import type {
 } from '@moveau/shared-types';
 import type { AssistantAnswer, AssistantOption } from '@moveau/assistant';
 import { apiUrl } from './apiBase';
+import type { RoadSign } from './roadSigns';
 import { recordRequest } from './diagnostics';
 import type { FoodPick, FuelPick, ParkingPick, TransitOption, TripBriefing, TripDisruption, TripMode, TripModeKind } from '@moveau/trips';
 
@@ -491,6 +492,7 @@ export const api = {
   cheapest: (lng: number, lat: number, fuelType: FuelType, litres: number, consumption: number, radius = 15000) =>
     request<{ stations: RankedStation[] }>(`/fuel/cheapest?lng=${lng}&lat=${lat}&radius=${radius}&fuelType=${fuelType}&litres=${litres}&consumption=${consumption}`),
   evChargers: (lng: number, lat: number, radius = 10_000) => request<{ chargers: EvCharger[] }>(`/ev/chargers?lng=${lng}&lat=${lat}&radius=${Math.max(500, Math.min(50_000, Math.round(radius)))}`),
+  roadSigns: (x: number, y: number) => request<{ signs: RoadSign[] }>(`/road-signs?x=${x}&y=${y}`),
   savings: (input: Record<string, number | null>) => request<SavingsResult>('/fuel/savings', { method: 'POST', body: JSON.stringify(input) }),
   incidents: (bbox?: string) => request<TrafficIncident[]>(`/traffic/incidents${bbox ? `?bbox=${bbox}` : ''}`),
   flow: (bbox?: string) =>

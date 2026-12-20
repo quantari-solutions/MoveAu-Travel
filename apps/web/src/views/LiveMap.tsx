@@ -20,6 +20,7 @@ import type { Settings } from '../settings';
 import { useApi } from '../settings';
 import { MAP_MODES, modeColour, modeName, vehicleKey } from '../transitLines';
 import { addVehicleIcons, vehicleImage } from '../vehicleIcons';
+import { addSignIcons, cellKey, cellsInView, signImageUrl, signsInCell, SIGNS_MIN_ZOOM } from '../roadSigns';
 import { BODY, bodyRing, stepDrawn, type LngLat as Point } from '../liveVehicles';
 import { headFor, LEVEL_LABEL_LAYER, LEVEL_LABEL_SOURCE, LEVEL_STACK_LAYER, LEVEL_STACK_SOURCE, levelLabelLayer, levelLabels, levelStack, levelStackLayer, styleFont } from '../parkingLevels';
 import { vehicleKeyOf, type OnBoard } from '../onboard';
@@ -630,6 +631,52 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
     }
   }, [ready, flow.data, vehicles.data, layers.traffic, layers.transport, fix, placeAccuracy, selectedVehicleKey, modesKey]);
 
+  // ── Road signs close up: traffic lights (official in NSW), stop and give way signs, crossings, roundabouts, humps ──
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || ready === 0) return;
+    let shownKey = '';
+    const draw = async () => {
+      if (map.getZoom() < SIGNS_MIN_ZOOM - 0.5) return;
+      const bounds = map.getBounds();
+      const cells = cellsInView(bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth());
+      if (!cells.length) return;
+      const answers = await Promise.all(cells.map((cell) => signsInCell(cell.x, cell.y)));
+      const key = cells.map((cell, index) => `${cellKey(cell.x, cell.y)}:${answers[index]?.length ?? '-'}`).join('|');
+      if (key === shownKey && map.getSource('road-signs')) return;
+      shownKey = key;
+      const data: FeatureCollection = {
+        type: 'FeatureCollection',
+        features: answers.flatMap((signs) => signs ?? []).map((sign) => ({ type: 'Feature', properties: { kind: sign.kind }, geometry: { type: 'Point', coordinates: [sign.lng, sign.lat] } })),
+      };
+      try {
+        addSignIcons(map);
+        const source = map.getSource('road-signs') as GeoJSONSource | undefined;
+        if (source) source.setData(data);
+        else map.addSource('road-signs', { type: 'geojson', data });
+        if (!map.getLayer('road-signs')) {
+          map.addLayer({
+            id: 'road-signs', type: 'symbol', source: 'road-signs', minzoom: SIGNS_MIN_ZOOM,
+            layout: {
+              'icon-image': ['concat', 'road-sign-', ['get', 'kind']],
+              'icon-size': ['interpolate', ['linear'], ['zoom'], SIGNS_MIN_ZOOM, 0.85, 17, 1.15, 19, 1.4],
+              'icon-allow-overlap': true,
+              'icon-ignore-placement': true,
+            },
+          });
+        }
+      } catch {
+        // The style is changing; this runs again when it has loaded.
+      }
+    };
+    const onMove = () => void draw();
+    map.on('moveend', onMove);
+    void draw();
+    return () => {
+      map.off('moveend', onMove);
+    };
+  }, [ready]);
+
   // ── Live motion: between reports each service is moved on at its reported speed and heading, about 12 times a second ──
   const drawnRef = useRef<Map<string, Point>>(new Map());
   const onBoardKey = onBoard?.vehicleKey ?? null;
@@ -1167,6 +1214,7 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
               <div className="legend-row"><span className="pin available solid bay">free</span> <span className="pin full solid bay">taken</span> one sensed street bay (Melbourne)</div>
               <div className="legend-row"><span className="fuel-pin legend-sample"><small>fuel</small>¢/L</span> price, cents a litre <span className="fuel-pin legend-sample cheap"><small>★</small>¢/L</span> cheapest after the detour</div>
               <div className="legend-row"><span className="ev-pin legend-sample cheap"><small>⚡ 75 kW</small>39¢</span> cheapest charging <span className="ev-pin legend-sample mid"><small>kW</small>¢</span> <span className="ev-pin legend-sample dear"><small>kW</small>¢</span> dearer <span className="ev-pin legend-sample unknown"><small>kW</small>—</span> price not listed</div>
+              <div className="legend-row legend-signs"><img src={signImageUrl('signals')} alt="" /> lights <img src={signImageUrl('stop')} alt="" /> stop <img src={signImageUrl('give_way')} alt="" /> give way <img src={signImageUrl('crossing')} alt="" /> crossing (zoom in; lights in NSW from Transport for NSW, other signs from OpenStreetMap)</div>
               <div className="legend-row"><span className="incident-pin small"><span>!</span></span> crash or hazard <span className="incident-pin small roadworks"><span>RW</span></span> roadworks</div>
               <div className="legend-row legend-modes">
                 {MAP_MODES.map((entry) => (

@@ -55,6 +55,7 @@ import { useSpeech } from '../voice';
 import { bestStopAlong, insertByRoute, MAX_STOPS, moveStop, pointAlong, spokenQuery, stopLetter, stopsReached } from '../stops';
 import { useCommands, type Command, type CommandResult } from '../commands';
 import { requestTrip } from '../mapFocus';
+import { cellKey, cellsAlong, nextSign, SIGN_NAMES, signImageUrl, signsInCell, signsOnRoute, signWarnDistance, type RoadSign, type SignOnRoute } from '../roadSigns';
 
 type Stage = 'search' | 'preview' | 'navigate';
 
@@ -1218,6 +1219,36 @@ export function Directions({
   }, []);
   const incidentsOnRoute = useMemo(() => (stage === 'navigate' ? incidentsNow : (route?.incidents ?? [])), [stage, incidentsNow, route]);
 
+  // Road signs on the route: the squares under the next 3 km are asked for as the car goes (every 500 m), and the
+  // signs that lie on the route are kept with how far along it each is. Each sign shows once, as the car nears it.
+  const [routeSigns, setRouteSigns] = useState<SignOnRoute[]>([]);
+  const signLoad = useRef<{ geometry: Array<[number, number]> | null; along: number[]; cells: Set<string>; signs: Map<string, RoadSign> }>({ geometry: null, along: [], cells: new Set(), signs: new Map() });
+  const signBucket = stage === 'navigate' && route?.mode === 'drive' && progress ? Math.floor(progress.snap.metresAlong / 500) : -1;
+  useEffect(() => {
+    if (signBucket < 0 || !route) return;
+    const state = signLoad.current;
+    const line = route.geometry;
+    if (state.geometry !== line) {
+      state.geometry = line;
+      state.along = cumulative(line);
+      setRouteSigns(signsOnRoute([...state.signs.values()], line, state.along));
+    }
+    const from = signBucket * 500;
+    for (const cell of cellsAlong(line, state.along, from, from + 3_000)) {
+      const key = cellKey(cell.x, cell.y);
+      if (state.cells.has(key)) continue;
+      state.cells.add(key);
+      void signsInCell(cell.x, cell.y).then((signs) => {
+        if (!signs) {
+          state.cells.delete(key);
+          return;
+        }
+        for (const sign of signs) state.signs.set(sign.id, sign);
+        if (state.geometry === line) setRouteSigns(signsOnRoute([...state.signs.values()], line, state.along));
+      });
+    }
+  }, [signBucket, route]);
+
   // ── Views ─────────────────────────────────────────────────────────────
   if (stage === 'navigate' && route) {
     const next = progress?.next ?? route.steps[1] ?? null;
@@ -1229,6 +1260,7 @@ export function Directions({
     const limitHere = driving && progress && !progress.offRoute ? speedLimitAt(route.speedZones, progress.snap.metresAlong) : null;
     const kmhNow = driving ? kmhOf(fix?.speed ?? null) : null;
     const speeding = overLimit(kmhNow, limitHere);
+    const signAhead = driving && progress && !progress.offRoute ? nextSign(routeSigns, progress.snap.metresAlong, signWarnDistance(fix?.speed ?? null)) : null;
     return (
       <>
         <div className="nav-banner" role="status" aria-live="polite">
@@ -1263,6 +1295,15 @@ export function Directions({
               <span>
                 <strong>{cameraName(cameraCard.item.camera)}</strong> · {shortDistance(Math.max(0, cameraCard.item.metresAlongRoute - progress.snap.metresAlong))} ahead
                 {cameraCard.item.camera.schoolZone ? ' · school zone' : ''}
+              </span>
+            </div>
+          ) : null}
+          {signAhead && progress && !cameraCard ? (
+            <div className={`nav-sign ${signAhead.sign.kind}`} role="status" aria-live="polite" key={signAhead.sign.id}>
+              <img src={signImageUrl(signAhead.sign.kind)} alt="" />
+              <span>
+                <strong>{SIGN_NAMES[signAhead.sign.kind]}</strong>
+                <span className="nav-sign-distance">{Math.max(0, signAhead.metresAlong - progress.snap.metresAlong) < 30 ? 'now' : `in ${shortDistance(Math.max(0, signAhead.metresAlong - progress.snap.metresAlong))}`}</span>
               </span>
             </div>
           ) : null}

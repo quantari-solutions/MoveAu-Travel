@@ -1,5 +1,7 @@
 import { EvChargers } from './ev-chargers';
 import { evRoutes } from './routes/ev';
+import { roadSignRoutes } from './routes/road-signs';
+import type { RoadSigns } from './road-signs';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import cors from '@fastify/cors';
@@ -78,6 +80,8 @@ export interface ServerOptions {
   googleRoutes?: GoogleRoutes | null;
   /** EV chargers (Open Charge Map); null switches them off, undefined builds one from the config. */
   evChargers?: EvChargers | null;
+  /** Road signs from OpenStreetMap; null or absent when switched off. */
+  roadSigns?: RoadSigns | null;
   /** Refresh: fetches the live feeds from their providers now. Absent when this server runs no worker. */
   refreshFeeds?: RefreshFeeds | null;
   /** Tells the worker which kinds of live data the app asked for, so it polls only while they are being used. */
@@ -199,6 +203,7 @@ export async function buildServer(options: ServerOptions): Promise<FastifyInstan
               ? new EvChargers({ apiKey: options.config.OPEN_CHARGE_MAP_API_KEY, fetch: upstreamFetch, log: (event) => app.log.info(event) })
               : null,
       });
+      roadSignRoutes(api, context, { signs: options.roadSigns ?? null });
       journeyRoutes(api, context);
       // One Google directions client for both directions and trip estimates, so the monthly cap is counted once.
       const googleRoutes = options.googleRoutes === undefined ? createGoogleRoutes(options.config, upstreamFetch, (event) => app.log.info(event)) : options.googleRoutes;

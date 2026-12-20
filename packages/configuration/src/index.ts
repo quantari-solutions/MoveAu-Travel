@@ -213,6 +213,8 @@ export const envSchema = z.object({
    * one is free, and the app says so. Not called in demo mode.
    */
   ENABLE_ACCESSIBLE_PARKING: bool(true),
+  /** Road signs (lights, stop, give way, crossings) from OpenStreetMap through the same Overpass servers. Free. */
+  ENABLE_ROAD_SIGNS: bool(true),
   /**
    * Restaurant search by name over Google Places (Text Search), which knows
    * practically every restaurant in Australia where OpenStreetMap knows only

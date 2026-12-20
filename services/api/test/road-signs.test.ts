@@ -1,0 +1,95 @@
+import { describe, expect, it } from 'vitest';
+import { loadConfig } from '@moveau/configuration';
+import { MemoryStore } from '@moveau/database';
+import { buildServer } from '../src/index';
+import { cellOf, createRoadSigns, signKind, signOf, signsQuery } from '../src/road-signs';
+import { createOfficialLights, csvFields, lightsFromCsv } from '../src/traffic-lights';
+
+const elements = [
+  { type: 'node', id: 1, lat: -33.87, lon: 151.21, tags: { highway: 'traffic_signals' } },
+  { type: 'node', id: 2, lat: -33.871, lon: 151.211, tags: { highway: 'stop' } },
+  { type: 'node', id: 3, lat: -33.872, lon: 151.212, tags: { highway: 'crossing', crossing: 'traffic_signals' } },
+  { type: 'node', id: 4, lat: -33.873, lon: 151.213, tags: { highway: 'crossing', crossing: 'uncontrolled', crossing_ref: 'zebra' } },
+  { type: 'way', id: 5, center: { lat: -33.874, lon: 151.214 }, tags: { highway: 'primary', junction: 'roundabout' } },
+  { type: 'node', id: 6, lat: -33.875, lon: 151.215, tags: { railway: 'level_crossing' } },
+];
+
+describe('road signs from OpenStreetMap', () => {
+  it('knows what each mapped thing is and leaves out what no driver needs', () => {
+    expect(signKind({ highway: 'give_way' })).toBe('give_way');
+    expect(signKind({ highway: 'crossing', crossing: 'unmarked' })).toBeNull();
+    expect(signKind({ highway: 'crossing', crossing: 'traffic_signals' })).toBeNull();
+    expect(signKind({ highway: 'crossing', crossing: 'zebra' })).toBe('crossing');
+    expect(signKind({ traffic_calming: 'hump' })).toBe('bump');
+    expect(signKind({ traffic_calming: 'chicane' })).toBeNull();
+    expect(signKind({ highway: 'mini_roundabout' })).toBe('roundabout');
+    expect(signOf(elements[4] as never)).toEqual({ id: 'w5', kind: 'roundabout', lng: 151.214, lat: -33.874, source: 'osm' });
+  });
+
+  it('cuts the map into 0.02° squares', () => {
+    expect(cellOf(151.21, -33.87)).toEqual({ x: 7560, y: -1694 });
+    expect(signsQuery(7560, -1694)).toContain('(-33.8800,151.2000,-33.8600,151.2200)');
+  });
+
+  it('asks Overpass once per square, falls back to the next server, and serves the endpoint', async () => {
+    const calls: string[] = [];
+    const fetcher = (async (url: string) => {
+      calls.push(url);
+      if (url.includes('busy')) return new Response('busy', { status: 429 });
+      return new Response(JSON.stringify({ elements }), { status: 200 });
+    }) as unknown as typeof fetch;
+    const logs: Array<Record<string, unknown>> = [];
+    const signs = createRoadSigns({ fetch: fetcher, url: 'https://busy.example/api, https://ok.example/api', now: () => 1_000, userAgent: 'test', log: (event) => logs.push(event) });
+    const app = await buildServer({ config: loadConfig({ APP_ENV: 'development', DATA_MODE: 'live' }), store: new MemoryStore(), now: () => 1_000, assistantUnderstander: null, roadSigns: signs });
+    const response = await app.inject({ method: 'GET', url: '/api/v1/road-signs?x=7560&y=-1694' });
+    expect(response.statusCode).toBe(200);
+    expect(response.headers['cache-control']).toContain('max-age=3600');
+    const body = response.json() as { data: { signs: Array<{ kind: string }> }; meta: { notices: string[] } };
+    expect(body.data.signs.map((sign) => sign.kind)).toEqual(['signals', 'stop', 'crossing', 'roundabout', 'rail']);
+    expect(body.meta.notices.join(' ')).toContain('OpenStreetMap');
+    await app.inject({ method: 'GET', url: '/api/v1/road-signs?x=7560&y=-1694' });
+    expect(calls).toEqual(['https://busy.example/api', 'https://ok.example/api']);
+    // Counts only: no square or position in the log.
+    expect(JSON.stringify(logs)).not.toMatch(/7560|151\.2|-33\.8/);
+    const outside = await app.inject({ method: 'GET', url: '/api/v1/road-signs?x=100&y=-1694' });
+    expect(outside.statusCode).toBe(400);
+    await app.close();
+
+    const off = await buildServer({ config: loadConfig({ APP_ENV: 'development', DATA_MODE: 'live' }), store: new MemoryStore(), now: () => 1_000, assistantUnderstander: null, roadSigns: null });
+    expect((await off.inject({ method: 'GET', url: '/api/v1/road-signs?x=7560&y=-1694' })).statusCode).toBe(503);
+    await off.close();
+  });
+});
+
+describe('official NSW traffic lights', () => {
+  it('reads positions by column name and drops anything outside NSW', () => {
+    const csv = '\uFEFFTSC,"Location, suburb",Latitude,Longitude\n101,"George St, Sydney",-33.8700,151.2070\n102,Bad,0,0\n103,Pitt St,-33.871,151.208\n';
+    expect(csvFields('a,"b, c","d ""e"""')).toEqual(['a', 'b, c', 'd "e"']);
+    expect(lightsFromCsv(csv)?.lights).toEqual([[151.207, -33.87], [151.208, -33.871]]);
+    expect(lightsFromCsv('id,easting,northing\n1,334000,6250000\n')?.lights).toEqual([]);
+  });
+
+  it('puts the official lights in place of the mapped ones in NSW, and keeps them when OpenStreetMap is down', async () => {
+    const catalogue = { result: { resources: [{ format: 'PDF', url: 'https://x.example/info.pdf' }, { format: 'CSV', url: 'https://files.example/lights.csv' }] } };
+    let overpassUp = true;
+    const fetcher = (async (url: string) => {
+      if (url.includes('package_show')) return new Response(JSON.stringify(catalogue), { status: 200 });
+      if (url.includes('lights.csv')) return new Response('id,lat,lon\n1,-33.865,151.205\n', { status: 200 });
+      return overpassUp ? new Response(JSON.stringify({ elements }), { status: 200 }) : new Response('down', { status: 504 });
+    }) as unknown as typeof fetch;
+    const logs: Array<Record<string, unknown>> = [];
+    const official = createOfficialLights({ fetch: fetcher, userAgent: 'test', log: (event) => logs.push(event) });
+    expect(official.cell(7560, -1694)).toBeNull();
+    expect(await official.load()).toBe(1);
+    expect(logs.at(-1)).toMatchObject({ event: 'traffic-lights', ok: true, lights: 1 });
+    // Outside NSW (Melbourne) there is no official list: OpenStreetMap's lights stay.
+    expect(official.cell(7248, -1891)).toBeNull();
+    const signs = createRoadSigns({ fetch: fetcher, url: 'https://ok.example/api', now: () => 1_000, userAgent: 'test', log: () => undefined, official });
+    const sydney = await signs.cell(7560, -1694);
+    expect(sydney?.filter((sign) => sign.kind === 'signals')).toEqual([{ id: 'tfnsw0', kind: 'signals', lng: 151.205, lat: -33.865, source: 'tfnsw' }]);
+    expect(sydney?.some((sign) => sign.kind === 'stop' && sign.source === 'osm')).toBe(true);
+    overpassUp = false;
+    const fresh = createRoadSigns({ fetch: fetcher, url: 'https://ok.example/api', now: () => 1_000, userAgent: 'test', log: () => undefined, official });
+    expect((await fresh.cell(7560, -1694))?.map((sign) => sign.source)).toEqual(['tfnsw']);
+  });
+});

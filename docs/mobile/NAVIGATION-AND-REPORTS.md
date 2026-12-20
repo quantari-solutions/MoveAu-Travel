@@ -340,3 +340,19 @@ Driving, walking and cycling routes and their turn-by-turn steps come from **Goo
 - **Where it comes from:** Open Charge Map (free, needs `OPEN_CHARGE_MAP_API_KEY` on the server). No Australian network
   publishes an open price feed, so prices are what operators list there, read as a number only when certain; anything
   else is "Price not listed", never a guess. There is no live availability.
+
+## Road signs on the map and ahead while driving (20 Dec 2026)
+
+- **On the map:** zoomed in close (street level, zoom 15 and in), small sign icons show traffic lights, stop signs,
+  give way signs, pedestrian crossings, railway level crossings, roundabouts and speed humps.
+- **While driving a route:** a white card under the turn banner names the next sign on the route, about 12 seconds
+  ahead (120–400 m by speed), with the sign itself and the distance ("Traffic lights · in 100 m", then "now"). Only
+  signs that lie on the route count; one on a side street does not. A camera warning takes the place first. Nothing
+  is spoken, so turn instructions stay clear.
+- **Where it comes from:** Google Maps does not offer traffic light or sign data to other apps, and copying it from
+  Google Maps is against Google's terms. In NSW the **traffic lights are Transport for NSW's official "Traffic Lights
+  Location" list** (CC BY), which the server downloads itself through data.gov.au at start and weekly (search the log
+  for `traffic-lights`). Stop and give way signs, crossings, level crossings, roundabouts and humps have no official
+  statewide list (councils own them), so they come from the OpenStreetMap database through the Overpass servers, in
+  2 km squares kept a day (log `road-signs`, counts only). A sign missing from the data is not shown; drivers must
+  always obey the signs on the road. Nothing is read from satellite imagery.

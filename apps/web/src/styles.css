@@ -5002,3 +5002,25 @@ button.row:active {
 .ev-price.mid { border-left-color: #d99a12; background: color-mix(in srgb, #d99a12 12%, transparent); }
 .ev-price.dear { border-left-color: #d0453f; background: color-mix(in srgb, #d0453f 10%, transparent); }
 .ev-fast { color: #12a160; font-weight: 700; }
+
+/* Road signs while driving: a clear white card with the sign itself, like a ride-hailing driver app. */
+.nav-sign {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 14px 8px 10px;
+  border-radius: 16px;
+  background: #fff;
+  color: #111;
+  box-shadow: var(--shadow);
+  border-left: 5px solid #1f5fd6;
+  animation: nav-card-in 0.3s ease-out;
+}
+.nav-sign.signals { border-left-color: #29d07a; }
+.nav-sign.stop, .nav-sign.give_way, .nav-sign.rail { border-left-color: #d62828; }
+.nav-sign.bump { border-left-color: #f2c230; }
+.nav-sign img { width: 40px; height: 40px; flex: none; }
+.nav-sign > span { display: flex; flex-direction: column; line-height: 1.2; }
+.nav-sign strong { font-size: 17px; font-weight: 800; }
+.nav-sign-distance { font-size: 15px; font-weight: 700; color: #374151; font-variant-numeric: tabular-nums; }
+.legend-signs img { width: 18px; height: 18px; vertical-align: middle; }

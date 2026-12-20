@@ -5,6 +5,8 @@ import { IngestionWorker, openStore } from '@moveau/ingestion-worker';
 import { CAMERA_FILES, CAMERA_URLS, createCameras } from './cameras';
 import { createFoodPlaces } from './food-places';
 import { createAccessibleParking } from './accessible-parking';
+import { createRoadSigns } from './road-signs';
+import { createOfficialLights } from './traffic-lights';
 import { createOpalDistances, OPAL_DISTANCES_FILE } from './opal-distances';
 import { checkProviders, summariseVehicles } from './provider-check';
 import { USER_AGENT } from './routing';
@@ -32,12 +34,19 @@ const foodPlaces = config.ENABLE_FOOD_PLACES ? createFoodPlaces({ fetch, url: co
 // Accessible (disabled) bays from OpenStreetMap, the same servers, cached for six hours: no live feed counts them.
 let logAccessible: (event: Record<string, unknown>) => void = () => undefined;
 const accessibleParking = config.ENABLE_ACCESSIBLE_PARKING && config.DATA_MODE !== 'demo' ? createAccessibleParking({ fetch, url: config.OVERPASS_URL, now: Date.now, userAgent: USER_AGENT, log: (event) => logAccessible(event) }) : null;
+// Road signs from OpenStreetMap, the same servers, a 2 km square at a time, kept a day.
+let logSigns: (event: Record<string, unknown>) => void = () => undefined;
+// In NSW, traffic lights from Transport for NSW's official list, downloaded by the server at start and weekly.
+const officialLights = config.ENABLE_ROAD_SIGNS && config.DATA_MODE !== 'demo' ? createOfficialLights({ fetch, userAgent: USER_AGENT, log: (event) => logSigns(event) }) : null;
+const roadSigns = config.ENABLE_ROAD_SIGNS && config.DATA_MODE !== 'demo' ? createRoadSigns({ fetch, url: config.OVERPASS_URL, now: Date.now, userAgent: USER_AGENT, log: (event) => logSigns(event), official: officialLights }) : null;
 // Refresh taps fetch the live feeds at once through the worker, once it has started.
 let worker: IngestionWorker | null = null;
 const refreshFeeds = async () => (worker ? worker.refreshNow() : null);
-const app = await buildServer({ config, store, storeNotices: notices, logger: true, webRoot, opalDistances, cameras, suburbs, foodPlaces, accessibleParking, refreshFeeds, noteDemand: (kinds) => worker?.noteDemand(kinds) });
+const app = await buildServer({ config, store, storeNotices: notices, logger: true, webRoot, opalDistances, cameras, suburbs, foodPlaces, accessibleParking, roadSigns, refreshFeeds, noteDemand: (kinds) => worker?.noteDemand(kinds) });
 logFood = (event) => app.log.info(event);
 logAccessible = (event) => app.log.info(event);
+logSigns = (event) => app.log.info(event);
+void officialLights?.load();
 if (config.ENABLE_ROUTING) app.log.info({ event: 'suburbs', loaded: suburbs?.size ?? 0 });
 logDistances = (event) => app.log.info(event);
 logCameras = (event) => app.log.info(event);
