@@ -11,7 +11,8 @@ import { createOfflineSigns } from './offline-signs';
 import { createOpalDistances, OPAL_DISTANCES_FILE } from './opal-distances';
 import { checkProviders, summariseVehicles } from './provider-check';
 import { USER_AGENT } from './routing';
-import { buildServer } from './server';
+import { buildServer, createTomTom } from './server';
+import { TOMTOM_PROVIDER_ID } from './tomtom';
 import { loadSuburbs } from './suburbs';
 import { createTfnswClient } from './tfnsw';
 
@@ -113,6 +114,18 @@ if (config.PROVIDER_CHECK_AT_START && config.DATA_MODE !== 'demo') {
     now: Date.now,
     log: (event) => app.log.info(event),
   });
+  // TomTom: one route (Central to Town Hall) when it has not answered in the last day, so its status is known without
+  // waiting for a driver. At most one request a day from this check; the log has the answer's counts only.
+  const tomtom = createTomTom(config, fetch, (event) => app.log.info(event), store);
+  if (tomtom) {
+    void (async () => {
+      const last = (await store.health()).find((item) => item.providerId === TOMTOM_PROVIDER_ID)?.lastSuccessAt;
+      if (last && Date.now() - Date.parse(last) < 24 * 60 * 60_000) return;
+      const routes = await tomtom.routes({ lng: 151.2063, lat: -33.8832 }, { lng: 151.2068, lat: -33.8731 }, 0);
+      const route = routes[0];
+      app.log.info({ event: 'provider-check', check: 'tomtom-route', ok: !!route, routes: routes.length, steps: route?.steps.length ?? 0, points: route?.geometry.length ?? 0, trafficSections: route?.trafficSections?.length ?? 0, trafficDelaySeconds: route?.trafficDelaySeconds ?? null });
+    })().catch((error: unknown) => app.log.warn({ event: 'provider-check', check: 'tomtom-route', ok: false, error: error instanceof Error ? (error as { code?: string }).code ?? error.name : 'Error' }));
+  }
   // The vehicle feeds the worker just read: which route codes arrive, so the app's line names can be checked.
   if (worker && !pauses) {
     void firstFetch
