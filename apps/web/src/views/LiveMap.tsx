@@ -1148,8 +1148,9 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
         </aside>
       ) : null}
 
-      {selected && (!navigating || selected.kind === 'fuel') && !directionsOpen ? (
-        <div className="sheet glass" role="dialog" aria-label="Details">
+      {selected && ((!navigating && !directionsOpen) || selected.kind === 'fuel') ? (
+        // A fuel station's card also opens over a trip: planning one, or driving it (the trip panel counts as open then too).
+        <div className={`sheet glass${navigating || directionsOpen ? ' over-trip' : ''}`} role="dialog" aria-label="Details">
           <span className="grabber" aria-hidden="true" />
           {selected.kind === 'parking' ? (
             <FacilitySheet
@@ -1173,7 +1174,7 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
               onClose={() => setSelected(null)}
               saved={isSaved(selected.item.station.id)}
               onToggleSave={() => savedToggle({ id: selected.item.station.id, kind: 'fuel_station', name: selected.item.station.name, location: selected.item.station.location })}
-              {...(navigating
+              {...(navigating || directionsOpen
                 ? { onDirections: () => { addFuelStop(selected.item.station); setSelected(null); }, directionsLabel: 'Add as a stop' }
                 : { onDirections: () => directionsTo({ name: selected.item.station.name, address: selected.item.station.address ?? '', location: selected.item.station.location, kind: 'fuel' }) })}
             />

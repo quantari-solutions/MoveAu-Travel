@@ -4957,3 +4957,5 @@ button.row:active {
 .nav-fuel-tip svg { width: 16px; height: 16px; }
 .nav-fuel-tip-main .nav-fuel-tip-price { color: var(--accent-text); font-weight: 700; font-size: 14px; }
 .nav-fuel-tip-main strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* A fuel station's card over a trip sits above the trip's bottom bar and panel. */
+.sheet.over-trip { z-index: 12; }
