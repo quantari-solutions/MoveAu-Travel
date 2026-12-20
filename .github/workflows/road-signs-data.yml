@@ -1,0 +1,75 @@
+name: Road signs data
+
+# Builds the road-signs file the server answers from (traffic lights, stop and give way signs, crossings, level
+# crossings, roundabouts, speed humps) out of Geofabrik's OpenStreetMap extract of Australia, and publishes it on the
+# "road-signs-data" release. The server downloads it at start and daily, so it never asks the busy public Overpass
+# servers while people drive. See services/api/scripts/build-road-signs.ts and docs/mobile/NAVIGATION-AND-REPORTS.md.
+
+on:
+  schedule:
+    - cron: '17 16 * * 0' # Mondays 03:17 Sydney time (summer), after Geofabrik's daily extract
+  push:
+    branches: [main, claude/zen-hopper-ijicfx]
+    paths:
+      - '.github/workflows/road-signs-data.yml'
+      - 'services/api/scripts/build-road-signs.ts'
+      - 'services/api/src/road-signs.ts'
+      - 'services/api/src/offline-signs.ts'
+  workflow_dispatch:
+
+permissions:
+  contents: write # to publish the file on the "road-signs-data" release
+
+concurrency:
+  group: road-signs-data
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      RELEASE_TAG: road-signs-data
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Install osmium
+        run: sudo apt-get update -q && sudo apt-get install -y -q osmium-tool
+
+      - name: Download the Australia extract
+        run: |
+          curl -fsSL --retry 3 -o australia.osm.pbf https://download.geofabrik.de/australia-oceania/australia-latest.osm.pbf
+          ls -lh australia.osm.pbf
+
+      - name: Keep the signs only
+        run: |
+          osmium tags-filter australia.osm.pbf \
+            n/highway=traffic_signals,stop,give_way,crossing,mini_roundabout \
+            n/railway=level_crossing \
+            n/traffic_calming=bump,hump,table,cushion \
+            w/junction=roundabout \
+            -o signs.osm.pbf
+          osmium export signs.osm.pbf -f geojsonseq -o signs.geojsonseq
+          ls -lh signs.osm.pbf signs.geojsonseq
+
+      - name: Build the file
+        run: npx tsx services/api/scripts/build-road-signs.ts signs.geojsonseq road-signs-au.json.gz
+
+      - name: Publish on the road-signs-data release
+        run: |
+          printf 'Road signs for MoveAU, built from the OpenStreetMap extract of Australia (Geofabrik).\n\n© OpenStreetMap contributors, ODbL. Built %s from %s.\n' "$(date -u +%Y-%m-%dT%H:%MZ)" "$GITHUB_SHA" > notes.md
+          if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release create "$RELEASE_TAG" --prerelease --target "$GITHUB_SHA" --title "Road signs data" --notes-file notes.md
+          else
+            gh release edit "$RELEASE_TAG" --notes-file notes.md
+          fi
+          gh release upload "$RELEASE_TAG" road-signs-au.json.gz --clobber

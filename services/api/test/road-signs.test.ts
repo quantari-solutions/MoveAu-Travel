@@ -1,7 +1,13 @@
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { gzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { loadConfig } from '@moveau/configuration';
 import { MemoryStore } from '@moveau/database';
 import { buildServer } from '../src/index';
+import { createOfflineSigns, OFFLINE_KINDS, readDataFile, unpackCell } from '../src/offline-signs';
+import { build, clusterLights } from '../scripts/build-road-signs';
 import { cellOf, createRoadSigns, signKind, signOf, signsQuery } from '../src/road-signs';
 import { createOfficialLights, csvFields, isTfnswHost, lightsFromCsv } from '../src/traffic-lights';
 
@@ -109,5 +115,49 @@ describe('official lights download', () => {
     const official = createOfficialLights({ fetch: fetcher, userAgent: 'test', log: () => undefined, tfnswKey: 'k' });
     expect(await official.load()).toBe(1);
     expect(seen.map((item) => item.auth)).toEqual([null, null, 'apikey k']);
+  });
+});
+
+describe('road signs built offline', () => {
+  it('answers from the prepared file without asking Overpass, also when Overpass is down', async () => {
+    const file = gzipSync(JSON.stringify({ version: 1, generatedAt: '2026-12-20T00:00:00Z', cellDegrees: 0.02, kinds: OFFLINE_KINDS, counts: { signals: 1, stop: 1 }, cells: { '7560,-1694': [0, 7000, 10000, 1, 10000, 5000] } }));
+    let overpassCalls = 0;
+    const fetcher = (async (url: string) => {
+      if (url.includes('road-signs-au.json.gz')) return new Response(file, { status: 200 });
+      overpassCalls += 1;
+      return new Response('<html>rate limited</html>', { status: 200 });
+    }) as unknown as typeof fetch;
+    const logs: Array<Record<string, unknown>> = [];
+    const offline = createOfflineSigns({ fetch: fetcher, userAgent: 'test', log: (event) => logs.push(event) });
+    expect(offline.cell(7560, -1694)).toBeNull();
+    expect(await offline.load()).toBe(true);
+    expect(logs.at(-1)).toMatchObject({ event: 'road-signs-data', ok: true, cells: 1 });
+    const signs = createRoadSigns({ fetch: fetcher, url: 'https://busy.example/api', now: () => 1_000, userAgent: 'test', log: () => undefined, offline });
+    expect(await signs.cell(7560, -1694)).toEqual([
+      { id: 'o7560_-1694_0', kind: 'signals', lng: 151.207, lat: -33.87, source: 'osm' },
+      { id: 'o7560_-1694_1', kind: 'stop', lng: 151.21, lat: -33.875, source: 'osm' },
+    ]);
+    // A square with nothing mapped is an empty answer, not an error.
+    expect(await signs.cell(7300, -1900)).toEqual([]);
+    expect(overpassCalls).toBe(0);
+    expect(readDataFile(Buffer.from('not gzip'))).toBeNull();
+  });
+
+  it('builds the file from an osmium export: one site per junction, ring centres, nothing unneeded', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'signs-'));
+    const input = join(dir, 'signs.geojsonseq');
+    const feature = (geometry: unknown, properties: Record<string, string>) => `\u001e${JSON.stringify({ type: 'Feature', geometry, properties })}\n`;
+    writeFileSync(
+      input,
+      feature({ type: 'Point', coordinates: [151.207, -33.87] }, { highway: 'traffic_signals' }) +
+        feature({ type: 'Point', coordinates: [151.2071, -33.8701] }, { highway: 'traffic_signals' }) +
+        feature({ type: 'Point', coordinates: [151.211, -33.876] }, { highway: 'crossing', crossing: 'unmarked' }) +
+        feature({ type: 'LineString', coordinates: [[151.22, -33.89], [151.2204, -33.89], [151.2204, -33.8904], [151.22, -33.8904], [151.22, -33.89]] }, { junction: 'roundabout', highway: 'primary' }),
+    );
+    const { file, counts } = await build(input);
+    expect(counts).toEqual({ signals: 1, roundabout: 1 });
+    const data = readDataFile(file)!;
+    expect(unpackCell(7561, -1695, data.cells['7561,-1695']!, data.kinds)[0]).toMatchObject({ kind: 'roundabout', lng: 151.2202, lat: -33.8902 });
+    expect(clusterLights([[151.2, -33.87], [151.2003, -33.87], [151.21, -33.87]])).toHaveLength(2);
   });
 });
