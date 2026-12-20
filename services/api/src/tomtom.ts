@@ -492,15 +492,20 @@ export class TomTom {
     if (!response.ok) {
       // TomTom's own reason, safe to log: never the key (it is in the address, which is not logged), never the places.
       let detail: string | undefined;
+      let reason: string | undefined;
       try {
         const text = await response.text();
-        const parsed = JSON.parse(text) as { detailedError?: { code?: string; message?: string }; error?: { description?: string } | string; errorText?: string };
+        const parsed = JSON.parse(text) as { detailedError?: { code?: string; message?: string; details?: Array<{ code?: string; message?: string; target?: string }> }; error?: { description?: string } | string; errorText?: string };
         detail = parsed.detailedError?.code ?? (typeof parsed.error === 'string' ? parsed.error : parsed.error?.description) ?? parsed.errorText;
+        // Which parameter TomTom objects to, by name: numbers are removed, so no place or key can reach the log.
+        const first = parsed.detailedError?.details?.[0];
+        const words = [first?.target, first?.code, first?.message ?? parsed.detailedError?.message].filter((part): part is string => typeof part === 'string' && part.length > 0).join(' | ');
+        reason = words ? words.replace(/-?[0-9][0-9.,:\-]*/g, '#').slice(0, 200) : undefined;
       } catch {
         // No readable reason.
       }
       const code = detail ? detail.slice(0, 80) : `HTTP ${response.status}`;
-      this.options.log?.({ event: 'tomtom', api: label, ok: false, status: response.status, code, ms: this.now() - started, today: this.requestsToday });
+      this.options.log?.({ event: 'tomtom', api: label, ok: false, status: response.status, code, ...(reason ? { reason } : {}), ms: this.now() - started, today: this.requestsToday });
       await this.record(sku, false, code);
       throw new TomTomError(response.status, response.status === 400 ? 'BadRequest' : response.status === 403 || response.status === 401 ? 'Refused' : response.status === 429 ? 'OverLimit' : 'HttpError', `TomTom answered HTTP ${response.status}.`);
     }
@@ -523,11 +528,10 @@ export class TomTom {
     if (!this.allowed(TOMTOM_ROUTING_SKU)) throw new TomTomError(503, 'CapReached', 'Today’s share of the TomTom allowance is used up.');
     const points = [from, ...(options.via ?? []).slice(0, 20), to];
     const url = tomtomRouteUrl(this.options.apiKey, points, alternates, options, this.now());
-    const body = await this.request<TomTomRoutesResponse>(TOMTOM_ROUTING_SKU, 'routing', url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(tomtomRouteBody(options.avoid)),
-    });
+    // A plain GET, unless there are closures to keep away from: only then a POST with the boxes (TomTom refused an empty body).
+    const avoidBody = tomtomRouteBody(options.avoid);
+    const init: RequestInit = Object.keys(avoidBody).length ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(avoidBody) } : { method: 'GET' };
+    const body = await this.request<TomTomRoutesResponse>(TOMTOM_ROUTING_SKU, 'routing', url, init);
     return routesFromTomTom(body, options.preference);
   }
 

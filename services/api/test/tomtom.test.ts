@@ -168,6 +168,29 @@ describe('the TomTom client', () => {
     expect(calls).toHaveLength(1);
   });
 
+  it('asks with a plain GET, and POSTs only with closures to keep away from; logs which parameter TomTom refuses, without numbers', async () => {
+    const methods: string[] = [];
+    const logs: Array<Record<string, unknown>> = [];
+    let refuse = false;
+    const tomtom = new TomTom({
+      apiKey: 'k',
+      dailyRequests: 100,
+      fetch: (async (_input: string | URL | Request, init?: RequestInit) => {
+        methods.push(init?.method ?? 'GET');
+        return refuse ? Response.json({ detailedError: { code: 'BAD_INPUT', message: 'Invalid request', details: [{ code: 'INVALID_PARAMETER', target: 'vehicleHeading', message: 'Value 400 is out of range -33.8' }] } }, { status: 400 }) : Response.json({ routes: [ROUTE] });
+      }) as typeof fetch,
+      now: () => NOW,
+      log: (event) => void logs.push(event),
+    });
+    await tomtom.routes({ lng: 151, lat: -33.8 }, { lng: 151.1, lat: -33.9 }, 0);
+    await tomtom.routes({ lng: 151, lat: -33.8 }, { lng: 151.1, lat: -33.9 }, 0, { avoid: [{ lng: 151.05, lat: -33.85 }] });
+    expect(methods).toEqual(['GET', 'POST']);
+    refuse = true;
+    await expect(tomtom.routes({ lng: 151, lat: -33.8 }, { lng: 151.1, lat: -33.9 }, 0)).rejects.toMatchObject({ code: 'BadRequest' });
+    const failed = logs.find((event) => event.ok === false)!;
+    expect(failed).toMatchObject({ code: 'BAD_INPUT', reason: 'vehicleHeading | INVALID_PARAMETER | Value # is out of range #' });
+  });
+
   it('records usage and CONNECTED with lastSuccessAt, then ERROR keeping the last success', async () => {
     const usage: Array<[string, boolean]> = [];
     const health: TomTomHealth[] = [];
