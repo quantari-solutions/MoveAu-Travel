@@ -16,7 +16,7 @@ const GOOGLE_REFUSED_MESSAGE = "Google Maps refused directions for MoveAU: the R
 /** A route within this many metres of a closure the app asked to avoid still goes through it. */
 const CLOSURE_METRES = 75;
 const TOLL_NOTICE = "Tolls: Google's estimate for a car with an Australian toll tag; the operator's charge can differ by time, vehicle and tag.";
-const TOMTOM_ROUTE_NOTICE = `Route, directions and live traffic: ${TOMTOM_ATTRIBUTION}. Times are for leaving now; incidents are live.`;
+const TOMTOM_ROUTE_NOTICE = `Route and directions with live traffic: ${TOMTOM_ATTRIBUTION}. Times are for leaving now; incidents are live.`;
 const OSRM_NOTICE = 'Route and directions: © OpenStreetMap contributors, routed by OSRM (backup router). Travel times do not include live traffic; incidents are live.';
 const ROUTE_NOTICE = 'Route and directions: © OpenStreetMap contributors, routed by Valhalla. Travel times do not include live traffic; incidents are live.';
 const AVOID_LIMIT = 20;
