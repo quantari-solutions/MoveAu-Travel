@@ -40,6 +40,7 @@ import type { SuburbIndex } from './suburbs';
 import type { FoodPlaces } from './food-places';
 import type { AccessibleParking } from './accessible-parking';
 import { createTfnswClient } from './tfnsw';
+import { TomTom, TOMTOM_PROVIDER_ID } from './tomtom';
 
 export const API_VERSION = '0.2.0';
 
@@ -78,6 +79,8 @@ export interface ServerOptions {
   googlePlaces?: GooglePlaces | null;
   /** Google directions; undefined builds one from the configuration, null leaves it out (tests). */
   googleRoutes?: GoogleRoutes | null;
+  /** TomTom live-traffic routing and incidents; undefined builds one from the configuration, null leaves it out (tests). */
+  tomtom?: TomTom | null;
   /** EV chargers (Open Charge Map); null switches them off, undefined builds one from the config. */
   evChargers?: EvChargers | null;
   /** Road signs from OpenStreetMap; null or absent when switched off. */
@@ -193,7 +196,9 @@ export async function buildServer(options: ServerOptions): Promise<FastifyInstan
       transportRoutes(api, context);
       shareRoutes(api, context);
       parkingRoutes(api, context, { tfnsw: tfnsw.configured ? tfnsw : null, accessible: options.accessibleParking ?? null });
-      trafficRoutes(api, context);
+      // One TomTom client for directions and incidents, so the daily cap is counted once.
+      const tomtom = options.tomtom === undefined ? createTomTom(options.config, upstreamFetch, (event) => app.log.info(event), context.store, context.now) : options.tomtom;
+      trafficRoutes(api, context, { tomtom });
       fuelRoutes(api, context);
       evRoutes(api, context, {
         chargers:
@@ -225,6 +230,7 @@ export async function buildServer(options: ServerOptions): Promise<FastifyInstan
         suburbs: options.suburbs ?? null,
         googlePlaces: options.googlePlaces === undefined ? createGooglePlaces(options.config, upstreamFetch, (event) => app.log.info(event)) : options.googlePlaces,
         googleRoutes,
+        tomtom,
       });
       reportRoutes(api, context, { fetch: upstreamFetch });
       appUpdateRoutes(api, context, { fetch: upstreamFetch });
@@ -270,6 +276,26 @@ export function createGooglePlaces(config: AppConfig, fetchImpl: typeof fetch, l
 export function createGoogleRoutes(config: AppConfig, fetchImpl: typeof fetch, log: (event: Record<string, unknown>) => void): GoogleRoutes | null {
   if (!config.GOOGLE_MAPS_API_KEY) return null;
   return new GoogleRoutes({ apiKey: config.GOOGLE_MAPS_API_KEY, monthlyRequests: config.GOOGLE_ROUTES_MONTHLY_REQUESTS, fetch: fetchImpl, log });
+}
+
+/**
+ * TomTom from the configuration: null until its key is set and it is switched on. It needs no paid budget: its monthly
+ * caps keep it inside TomTom's free allowances, and the counts survive restarts through the usage table.
+ */
+export function createTomTom(config: AppConfig, fetchImpl: typeof fetch, log: (event: Record<string, unknown>) => void, store: DataStore, now: () => number = Date.now): TomTom | null {
+  if (!config.ENABLE_TOMTOM_TRAFFIC || !config.TOMTOM_API_KEY || config.TOMTOM_DAILY_REQUESTS === 0) return null;
+  return new TomTom({
+    apiKey: config.TOMTOM_API_KEY,
+    dailyRequests: config.TOMTOM_DAILY_REQUESTS,
+    monthlyRouting: config.TOMTOM_ROUTING_MONTHLY_REQUESTS,
+    monthlyIncidents: config.TOMTOM_INCIDENTS_MONTHLY_REQUESTS,
+    fetch: fetchImpl,
+    now,
+    log,
+    recordUsage: (sku, date, ok) => store.recordUsage(TOMTOM_PROVIDER_ID, sku, date, ok),
+    usedSince: async (date) => (await store.usageSince(date)).filter((row) => row.providerId === TOMTOM_PROVIDER_ID),
+    saveHealth: (health) => store.saveHealth({ providerId: TOMTOM_PROVIDER_ID, ...health }),
+  });
 }
 
 /** The natural voice from the configuration: null until its key is set. The gate on each request decides whether it is used. */

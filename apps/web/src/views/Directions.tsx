@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import { OpeningNotice } from './OpeningNotice';
 import { LngLatBounds, Marker, type ExpressionSpecification, type GeoJSONSource, type Map as MapLibreMap, type MapLayerMouseEvent } from 'maplibre-gl';
 import type { FeatureCollection } from 'geojson';
+import { trafficFeatures } from '../routeTraffic';
 import { api, ApiRequestError, type FoodPick, type FoodSuggestions, type Place, type Route, type RouteCamera, type RouteIncident, type RoutePreference, type RouteToll, type TollChoice, type TravelMode, type TripBriefing } from '../api';
 import { Icon, PlaceIcon } from '../components';
 import { recordProblem } from '../diagnostics';
@@ -74,7 +75,8 @@ const TRIPS_TAB = 'Public transport, Park&Ride, walking and cycling are on the P
 const FOOD_CARD_MS = 12_000;
 const FOOD_AHEAD_M = 3_000;
 const SOURCE = 'moveau-route';
-const LAYERS = ['route-alt', 'route-casing', 'route-main'];
+const TRAFFIC_SOURCE = 'moveau-route-traffic';
+const LAYERS = ['route-alt', 'route-casing', 'route-main', 'route-traffic'];
 /** How close an incident must be to the line to count as on the route. */
 const NEAR_ROUTE = { drive: 150, walk: 60, cycle: 60 } as const;
 
@@ -155,6 +157,7 @@ function via(route: Route): string | null {
 
 /** Draws the routes. Throws while a new map style is still loading; they are drawn again when it has. */
 function drawRoutes(map: MapLibreMap, routes: Route[], selected: number): void {
+  const traffic: FeatureCollection = { type: 'FeatureCollection', features: trafficFeatures(routes[selected]) };
   const data: FeatureCollection = {
     type: 'FeatureCollection',
     // The chosen route last, so it is drawn on top.
@@ -165,20 +168,25 @@ function drawRoutes(map: MapLibreMap, routes: Route[], selected: number): void {
   const source = map.getSource(SOURCE) as GeoJSONSource | undefined;
   if (source) {
     source.setData(data);
+    (map.getSource(TRAFFIC_SOURCE) as GeoJSONSource | undefined)?.setData(traffic);
     return;
   }
   map.addSource(SOURCE, { type: 'geojson', data });
+  map.addSource(TRAFFIC_SOURCE, { type: 'geojson', data: traffic });
   const beforeLabels = map.getStyle().layers.find((layer) => layer.type === 'symbol')?.id;
   const width = (base: number): ExpressionSpecification => ['interpolate', ['linear'], ['zoom'], 8, base * 0.5, 14, base, 18, base * 1.5];
   map.addLayer({ id: 'route-alt', type: 'line', source: SOURCE, filter: ['!', ['get', 'selected']], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#7f95b5', 'line-width': width(6), 'line-opacity': 0.85 } }, beforeLabels);
   map.addLayer({ id: 'route-casing', type: 'line', source: SOURCE, filter: ['get', 'selected'], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#0b3d91', 'line-width': width(10) } }, beforeLabels);
   map.addLayer({ id: 'route-main', type: 'line', source: SOURCE, filter: ['get', 'selected'], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#2f7cf6', 'line-width': width(6.5) } }, beforeLabels);
+  // Slow stretches of the chosen route, on top of it: amber when slow, orange when slower, red when barely moving.
+  map.addLayer({ id: 'route-traffic', type: 'line', source: TRAFFIC_SOURCE, layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'colour'], 'line-width': width(6.5) } }, beforeLabels);
 }
 
 function clearRoutes(map: MapLibreMap): void {
   try {
     for (const id of LAYERS) if (map.getLayer(id)) map.removeLayer(id);
     if (map.getSource(SOURCE)) map.removeSource(SOURCE);
+    if (map.getSource(TRAFFIC_SOURCE)) map.removeSource(TRAFFIC_SOURCE);
   } catch {
     // The style is being replaced, which removes them anyway.
   }

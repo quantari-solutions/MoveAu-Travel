@@ -38,7 +38,6 @@ export const PLANNED_PROVIDERS: ProviderDescriptor[] = [
   planned('wa-fuelwatch', 'WA FuelWatch', 'government', ['WA'], ['fuel.prices'], 'https://www.fuelwatch.wa.gov.au/about/works', 'Phase 4. Effective-window logic (06:00 AWST) is built and tested.'),
   planned('sa-fuel', 'SA fuel pricing information scheme', 'government', ['SA'], ['fuel.prices'], 'https://www.sa.gov.au/topics/driving-and-transport/fuel-pricing/fuel-price-reporting', 'Phase 4.', { credentialEnvVars: ['SA_FUEL_API_KEY'] }),
   planned('myfuel-nt', 'MyFuel NT', 'government', ['NT'], ['fuel.prices'], 'https://consumeraffairs.nt.gov.au/myfuel-nt', 'Phase 4. Confirm a licensed bulk feed.', { credentialEnvVars: ['NT_FUEL_API_KEY'] }),
-  planned('tomtom-traffic', 'TomTom traffic flow, incidents and routing', 'commercial', [...JURISDICTIONS], ['traffic.flow', 'traffic.incidents', 'traffic.routing', 'maps.tiles', 'maps.geocoding'], 'https://docs.tomtom.com/', 'Phase 3. Paid beyond free tiers; off until a budget is approved.', { credentialEnvVars: ['TOMTOM_API_KEY'], enableFlag: 'ENABLE_TOMTOM_TRAFFIC', paid: true, pricingUrl: 'https://docs.tomtom.com/pricing' }),
   planned('private-parking-operators', 'Private parking operators (Wilson, Secure, Care Park, First, Parkopedia, EasyPark)', 'operator', [...JURISDICTIONS], ['parking.facilities', 'parking.occupancy'], 'Commercial agreement required', 'Phase 5. No public APIs confirmed. Needs written feed and display terms.', { credentialEnvVars: ['PARKOPEDIA_API_KEY', 'WILSON_PARKING_API_KEY', 'SECURE_PARKING_API_KEY', 'CARE_PARK_API_KEY'], enableFlag: 'ENABLE_PRIVATE_PARKING', paid: true }),
   planned('satellite-imagery', 'Satellite imagery (Planet, Vantor, Airbus, SkyFi)', 'commercial', [...JURISDICTIONS], ['imagery.basemap', 'imagery.tasking'], 'https://www.planet.com/pricing/satellite-tasking/', 'Phase 6. Disabled by default; no order without approval. Cannot see underground parking.', { credentialEnvVars: ['PLANET_API_KEY', 'SATELLITE_PROVIDER_API_KEY'], enableFlag: 'ENABLE_SATELLITE_TASKING', paid: true }),
 ];
@@ -95,6 +94,26 @@ export function googlePlacesStatus(config: AppConfig): { status: ProviderStatus;
   return { status: 'CONNECTED', reason: 'Google Places is configured. Connection is confirmed on the first successful search.' };
 }
 
+/**
+ * TomTom routing on live traffic (drivers, when Google's directions are off or refused) and traffic incidents for every
+ * state. Free use approved by the owner (issue #8): monthly caps keep it inside TomTom's free allowances, so it needs no
+ * paid budget. CONNECTED is confirmed on the first answer, which sets lastSuccessAt.
+ */
+export const TOMTOM_DESCRIPTOR: ProviderDescriptor = {
+  id: 'tomtom-traffic', name: 'TomTom routing on live traffic, and traffic incidents', kind: 'commercial', jurisdictions: [...JURISDICTIONS], capabilities: ['traffic.routing', 'traffic.flow', 'traffic.incidents'],
+  credentialEnvVars: ['TOMTOM_API_KEY'], enableFlag: 'ENABLE_TOMTOM_TRAFFIC', paid: false,
+  docsUrl: 'https://docs.tomtom.com/', pricingUrl: 'https://docs.tomtom.com/pricing',
+  licence: 'TomTom developer terms', attribution: '© TomTom', refreshSeconds: 300, quota: null, verification: 'UNVERIFIED',
+  notes: 'Driving routes with live traffic and the slow stretches marked, and incidents for every state (merged with Transport for NSW, whose wording wins). Capped per month inside the free allowances (routing 18,000 of 20,000; incidents 2,200 of 2,500), spread evenly over the days, with a daily backstop. Only trip points or a map box are sent.',
+};
+
+export function tomtomStatus(config: AppConfig): { status: ProviderStatus; reason: string } {
+  if (!config.ENABLE_TOMTOM_TRAFFIC) return { status: 'DISABLED', reason: 'ENABLE_TOMTOM_TRAFFIC is false.' };
+  if (!config.TOMTOM_API_KEY) return { status: 'MISSING_CREDENTIALS', reason: 'TOMTOM_API_KEY is missing.' };
+  if (config.TOMTOM_DAILY_REQUESTS === 0) return { status: 'DISABLED', reason: 'TOMTOM_DAILY_REQUESTS is 0.' };
+  return { status: 'CONNECTED', reason: `TomTom is configured within its free allowances: ${config.TOMTOM_ROUTING_MONTHLY_REQUESTS} routes and ${config.TOMTOM_INCIDENTS_MONTHLY_REQUESTS} incident lookups a month at most, spread over the days. Connection is confirmed on the first answer.` };
+}
+
 export function spokenVoiceStatus(config: AppConfig): { status: ProviderStatus; reason: string } {
   if (!config.ENABLE_SPOKEN_VOICE) return { status: 'DISABLED', reason: 'ENABLE_SPOKEN_VOICE is false. The phone\'s own voice reads answers.' };
   const key = config.SPOKEN_VOICE_PROVIDER === 'google' ? config.GOOGLE_TTS_API_KEY : config.ELEVENLABS_API_KEY;
@@ -137,6 +156,7 @@ export function registryEntries(adapters: ProviderAdapter[], config: AppConfig):
     { descriptor: AI_ASSISTANT_DESCRIPTOR, ...aiAssistantStatus(config), implemented: true },
     { descriptor: SPOKEN_VOICE_DESCRIPTOR, ...spokenVoiceStatus(config), implemented: true },
     { descriptor: GOOGLE_PLACES_DESCRIPTOR, ...googlePlacesStatus(config), implemented: true },
+    { descriptor: TOMTOM_DESCRIPTOR, ...tomtomStatus(config), implemented: true },
     ...PLANNED_PROVIDERS.map((descriptor) => ({ descriptor, status: 'NOT_IMPLEMENTED' as const, reason: descriptor.notes, implemented: false })),
   ];
 }

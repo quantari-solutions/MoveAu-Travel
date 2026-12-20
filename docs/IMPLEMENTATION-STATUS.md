@@ -98,7 +98,8 @@ Tested with fixtures and checked live on Render on 8 Dec 2026: all 5 Central to 
 - **No notifications.** Tables exist; nothing sends notifications.
 - **The phone apps have not been run on a phone yet.** iOS compiles on a GitHub-hosted Mac and is published for SideStore (see [SideStore](mobile/SIDESTORE.md)); Android builds on GitHub as a test APK that installs next to the 0.1.0 app (see [Android test build](mobile/ANDROID-TEST.md)); a signed release still needs the original key. The two community speech plugins are built for Capacitor 8 and need testing on real phones. See the [release guide](mobile/APP-STORE-RELEASE.md).
 - **The Capacitor command-line tool needs Node.js 24**; the rest of the repository runs on 22.12 or later.
-- **Private parking operators, TomTom and satellite imagery** are registered as planned only. They need commercial agreements or budgets first.
+- **TomTom** (20 Dec 2026, issue #8): routing on live traffic for drivers when Google's directions are off or refused, slow stretches drawn on the route, and incidents for every state, within the free monthly allowances.
+- **Private parking operators and satellite imagery** are registered as planned only. They need commercial agreements or budgets first.
 - **Dependency advisory.**
   - `npm audit` reports 3 moderate advisories, one root cause: `glob` (GHSA-c6wh-w8c3-cv3g).
   - The chain is `gtfs-realtime-bindings` → `protobufjs-cli` → `glob`.
