@@ -1686,8 +1686,8 @@ export function Directions({
             </div>
           ) : null}
           <p className="faint dir-note">
-            {routeCredit?.includes('Google') && !routeCredit.includes('not include live traffic') ? 'Times include live traffic for leaving now; arrival times move on with the clock.' : 'Times are the route’s estimates without live traffic.'} {from ? '' : 'Tap a route, or its Start button, to go. '}Incidents are live from the traffic authority. While you drive, MoveAU checks for a better route every two minutes and warns before each camera on TfNSW’s list. Police
-            sightings aren’t available: Waze and Google don’t share theirs. {routeCredit?.includes('Google') ? 'Route: Powered by Google.' : 'Route: © OpenStreetMap contributors.'}
+            {(routeCredit?.includes('Google') && !routeCredit.includes('not include live traffic')) || routeCredit?.includes('TomTom') ? 'Times include live traffic for leaving now; arrival times move on with the clock.' : 'Times are the route’s estimates without live traffic.'} {from ? '' : 'Tap a route, or its Start button, to go. '}Incidents are live from the traffic authority. While you drive, MoveAU checks for a better route every two minutes and warns before each camera on TfNSW’s list. Police
+            sightings aren’t available: Waze and Google don’t share theirs. {routeCredit?.includes('Google') ? 'Route: Powered by Google.' : routeCredit?.includes('TomTom') ? 'Route and live traffic: © TomTom. Slow stretches show amber to red on the route.' : 'Route: © OpenStreetMap contributors.'}
           </p>
           {from ? (
             <button type="button" className="btn-outline dir-start" onClick={() => setFrom(null)}>
