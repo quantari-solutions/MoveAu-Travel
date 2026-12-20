@@ -12,7 +12,7 @@ import { createOpalDistances, OPAL_DISTANCES_FILE } from './opal-distances';
 import { checkProviders, summariseVehicles } from './provider-check';
 import { USER_AGENT } from './routing';
 import { buildServer, createTomTom } from './server';
-import { TOMTOM_PROVIDER_ID } from './tomtom';
+import { TOMTOM_PROVIDER_ID, TOMTOM_ROUTING_SKU } from './tomtom';
 import { loadSuburbs } from './suburbs';
 import { createTfnswClient } from './tfnsw';
 
@@ -119,8 +119,12 @@ if (config.PROVIDER_CHECK_AT_START && config.DATA_MODE !== 'demo') {
   const tomtom = createTomTom(config, fetch, (event) => app.log.info(event), store);
   if (tomtom) {
     void (async () => {
-      const last = (await store.health()).find((item) => item.providerId === TOMTOM_PROVIDER_ID)?.lastSuccessAt;
-      if (last && Date.now() - Date.parse(last) < 24 * 60 * 60_000) return;
+      // Routing answered today already: nothing to check. (Incident answers do not count: routing is checked on its own.)
+      const today = new Date().toISOString().slice(0, 10);
+      const routed = (await store.usageSince(today)).some((row) => row.providerId === TOMTOM_PROVIDER_ID && row.sku === TOMTOM_ROUTING_SKU && row.date === today && row.requests > row.failed);
+      const tried = (await store.usageSince(today)).filter((row) => row.providerId === TOMTOM_PROVIDER_ID && row.sku === TOMTOM_ROUTING_SKU && row.date === today).reduce((sum, row) => sum + row.failed, 0);
+      // At most a few tries a day from this check, so a refusal cannot use up the allowance across restarts.
+      if (routed || tried >= 3) return;
       const routes = await tomtom.routes({ lng: 151.2063, lat: -33.8832 }, { lng: 151.2068, lat: -33.8731 }, 0);
       const route = routes[0];
       app.log.info({ event: 'provider-check', check: 'tomtom-route', ok: !!route, routes: routes.length, steps: route?.steps.length ?? 0, points: route?.geometry.length ?? 0, trafficSections: route?.trafficSections?.length ?? 0, trafficDelaySeconds: route?.trafficDelaySeconds ?? null });
