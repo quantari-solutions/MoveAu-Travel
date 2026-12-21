@@ -14,7 +14,8 @@ import { clock } from '../format';
 import { rememberTrip } from '../recentTrips';
 import { alongRoute, driveCostText, thinPath } from '../ways';
 import { retryLocation, startLocation, useLocation } from '../location';
-import { playSimulator, simulatorRoute, testClosure, useSimulator } from '../simulator';
+import { getSimulator, playSimulator, simulatorRoute, testClosure, useSimulator } from '../simulator';
+import { addFix, finishRecording, logTrip, startRecording, type TripRecorder } from '../tripLog';
 import {
   advance,
   announcement,
@@ -259,6 +260,18 @@ export function Directions({
   const [progress, setProgress] = useState<Progress | null>(null);
   const [liveIncidents, setLiveIncidents] = useState<RouteIncident[]>([]);
   const [arrived, setArrived] = useState(false);
+  /** The trip being made under guidance, for the trip log on this phone (no places, no positions kept). */
+  const tripRecorder = useRef<TripRecorder | null>(null);
+  /** The fuel price shown for this trip, cents a litre, read when guidance starts. */
+  const fuelPriceRef = useRef<number | null>(null);
+  /** Ends the recording: logged when long enough, dropped otherwise. */
+  const finishTrip = useCallback((reached: boolean) => {
+    const recorder = tripRecorder.current;
+    tripRecorder.current = null;
+    if (!recorder || getSimulator().on) return;
+    const trip = finishRecording(recorder, reached);
+    if (trip) logTrip(trip);
+  }, []);
   const [voiceOn, setVoiceOn] = useState(settings.navVoice);
   const [paused, setPaused] = useState(false);
   const [rerouting, setRerouting] = useState(false);
@@ -657,6 +670,17 @@ export function Directions({
     setOffer(null);
     setArrived(false);
     setPaused(false);
+    // A practice drive on the simulator is not a trip.
+    tripRecorder.current = getSimulator().on
+      ? null
+      : startRecording({
+          mode: route.mode,
+          plannedSeconds: route.durationSeconds,
+          trafficDelaySeconds: route.trafficDelaySeconds ?? null,
+          centsPerLitre: settings.vehicleKind === 'electric' ? null : fuelPriceRef.current,
+          litresPer100km: settings.vehicleKind === 'electric' ? null : settings.consumption,
+        });
+    if (fixRef.current && tripRecorder.current) addFix(tripRecorder.current, fixRef.current);
     setRoutes([route]);
     setSelected(0);
     setStage('navigate');
@@ -666,6 +690,7 @@ export function Directions({
   };
 
   const endNavigation = useCallback(() => {
+    finishTrip(false);
     speech.cancel();
     nav.current = null;
     setProgress(null);
@@ -674,10 +699,12 @@ export function Directions({
     setStage('preview');
     onNavigating(false);
     if (map) map.easeTo({ padding: { top: 0, bottom: 0, left: 0, right: 0 }, pitch: 0, bearing: 0, duration: 500 });
-  }, [map, onNavigating, speech.cancel]);
+  }, [map, onNavigating, speech.cancel, finishTrip]);
 
   // Leaving the map while navigating ends the guidance cleanly.
   useEffect(() => () => onNavigating(false), [onNavigating]);
+  // Leaving mid-trip still logs what was travelled.
+  useEffect(() => () => finishTrip(false), [finishTrip]);
 
   const reroute = useCallback(
     async (here: { lng: number; lat: number }, words = 'Rerouting.') => {
@@ -727,6 +754,7 @@ export function Directions({
 
   // ── Voice commands ────────────────────────────────────────────────────
   const fuelPrice = briefing?.fuel?.centsPerLitre ?? quickFuel ?? null;
+  fuelPriceRef.current = fuelPrice;
   const onTheWay = food?.onTheWay ?? briefing?.food?.onTheWay ?? [];
   /** Guidance starts by itself once routes have loaded, after "take me to…" or "switch to walking" while on the way. */
   const autoStart = useRef(false);
@@ -933,9 +961,14 @@ export function Directions({
   useEffect(() => {
     if (stage !== 'navigate' || !fix || !nav.current || !route || arrived) return;
     const state = nav.current;
+    if (tripRecorder.current) {
+      if (getSimulator().on) tripRecorder.current = null;
+      else addFix(tripRecorder.current, fix);
+    }
     const now = advance(state.tracker, [fix.lng, fix.lat], fix.accuracy);
     setProgress(now);
     if (now.arrived) {
+      finishTrip(true);
       setArrived(true);
       say(`You have arrived at ${to?.name ?? 'your destination'}.`);
       return;

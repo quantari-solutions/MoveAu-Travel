@@ -5024,3 +5024,50 @@ button.row:active {
 .nav-sign strong { font-size: 17px; font-weight: 800; }
 .nav-sign-distance { font-size: 15px; font-weight: 700; color: #374151; font-variant-numeric: tabular-nums; }
 .legend-signs img { width: 18px; height: 18px; vertical-align: middle; }
+
+/* Analytics: this week's tiles and the time by way of travel. */
+.analytics-since { margin: -4px 0 10px; }
+.stat-tiles {
+  list-style: none;
+  margin: 0 0 14px;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 10px;
+}
+.stat-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px;
+  border: 1px solid var(--border-accent);
+  border-radius: 12px;
+  background: var(--bg-alt);
+  min-width: 0;
+}
+.stat-label { font-size: 12px; color: var(--text-faint); }
+.stat-value { font-size: 24px; font-weight: 700; line-height: 1.2; color: var(--text); font-variant-numeric: tabular-nums; }
+.stat-change { font-size: 12px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.stat-change.good { color: var(--success); }
+.stat-change.bad { color: var(--error); }
+.stat-sub { font-size: 11px; color: var(--text-faint); line-height: 1.35; }
+.mode-split { margin: 0 0 12px; }
+.mode-bar {
+  display: flex;
+  height: 10px;
+  border-radius: 5px;
+  overflow: hidden;
+  gap: 2px;
+  margin-bottom: 8px;
+}
+.mode-bar-part { flex-basis: 0; min-width: 4px; }
+.mode-bar-part.drive, .mode-swatch.drive { background: var(--primary); }
+.mode-bar-part.transit, .mode-swatch.transit { background: var(--success); }
+.mode-bar-part.walk, .mode-swatch.walk { background: var(--text-muted); }
+.mode-bar-part.cycle, .mode-swatch.cycle { background: #5b8def; }
+.mode-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.mode-list li { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.mode-swatch { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+.mode-name { color: var(--text); }
+.mode-figures { margin-left: auto; color: var(--text-faint); font-variant-numeric: tabular-nums; text-align: right; }
+.analytics-clear { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; }

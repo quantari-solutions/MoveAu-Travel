@@ -14,6 +14,7 @@ import { tap } from '../native';
 import { buildingSource } from '../parking3d';
 import { buildRide, liveRide, minutesTo, RIDE_COLOURS, rideAt, rideLine, rideZoom, turn, type LiveRide, type Ride, type RideSegment } from '../ride';
 import { RIDE_LABELS } from '../ways';
+import { addFix, finishRecording, logTrip, startRecording, type TripRecorder } from '../tripLog';
 
 setWorkerUrl(workerUrl);
 
@@ -171,6 +172,25 @@ export function JourneyRide({ request, theme, onClose }: { request: RideRequest;
     // The map is built once for a ride; the theme is fixed while it is open.
   }, []);
 
+  // ── The trip log (on this phone only): a ride followed in Live is a trip ──
+  const recorder = useRef<TripRecorder | null>(null);
+  /** Set on arrival: one ride is one trip, however long the phone stays open after. */
+  const rideDone = useRef(false);
+  const plannedSeconds = useRef(request.departAt !== null && request.arriveAt !== null && request.arriveAt > request.departAt ? (request.arriveAt - request.departAt) / 1000 : null);
+  const finishTrip = (reached: boolean) => {
+    const current = recorder.current;
+    recorder.current = null;
+    const trip = current ? finishRecording(current, reached) : null;
+    if (trip) logTrip(trip);
+  };
+  const finishRef = useRef(finishTrip);
+  finishRef.current = finishTrip;
+  useEffect(() => () => finishRef.current(false), []);
+  useEffect(() => {
+    if (mode === 'live' || !recorder.current) return;
+    finishRef.current(false);
+  }, [mode]);
+
   // ── Live: the phone's position, snapped onto the journey ─────────────────
   useEffect(() => {
     if (mode !== 'live') return;
@@ -181,8 +201,14 @@ export function JourneyRide({ request, theme, onClose }: { request: RideRequest;
     const map = mapRef.current;
     const fix = location.fix;
     if (!map || !fix) return;
+    if (!recorder.current && !rideDone.current) recorder.current = startRecording({ mode: 'transit', plannedSeconds: plannedSeconds.current });
+    if (recorder.current) addFix(recorder.current, fix);
     const next = liveRide(ride, lineRef.current, fix, alongRef.current);
     if (!next) return;
+    if (next.arrived && recorder.current) {
+      rideDone.current = true;
+      finishRef.current(true);
+    }
     if (!next.offRoute) alongRef.current = next.metresAlong;
     setLive(next);
     setSegment((previous) => (previous === next.segment ? previous : next.segment));
