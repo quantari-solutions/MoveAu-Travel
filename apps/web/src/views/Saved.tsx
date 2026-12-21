@@ -7,7 +7,7 @@ import { requestDirections, showOnMap } from '../mapFocus';
 import { tap } from '../native';
 import { ratingLine, ratingWord } from '../places';
 import type { SavedItem, Settings } from '../settings';
-import { WeekAnalytics } from './Analytics';
+import { WeekDashboard } from './Dashboard';
 import { MapExtras } from './Extras';
 import { useApi } from '../settings';
 
@@ -183,8 +183,8 @@ export function Saved({ saved, toggle, isSaved, go, settings }: { saved: SavedIt
   const restaurants = saved.filter((item) => item.kind === 'restaurant');
   return (
     <div className="page">
-      <ScreenTitle title="Analytics" sub="Your week of travel, what is near you now, and your saved places (all kept on this device only)." />
-      <WeekAnalytics />
+      <ScreenTitle title="Dashboard" sub="Your week of travel, what is near you now, and your saved places (all kept on this device only)." />
+      <WeekDashboard />
       <MapExtras settings={settings} go={go} />
       <Card title="Favourite restaurants">
         {restaurants.length ? (

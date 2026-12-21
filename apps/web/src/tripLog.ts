@@ -4,7 +4,7 @@
  * ride), kept on this phone only and never sent anywhere. It holds no place
  * names and no positions: only when, how, how far, how long, the traffic
  * delay the route had when the trip began, and what the fuel cost at the
- * price shown then. The Analytics tab sums it into the week's tiles.
+ * price shown then. The Dashboard tab draws it as this week's charts.
  *
  * Unknown stays unknown: a trip whose traffic delay or fuel price was not
  * known keeps null, and the tiles count only the trips that know it.
@@ -76,7 +76,7 @@ export function readTripLog(storage: Pick<Storage, 'getItem'> | null = local()):
 }
 
 const listeners = new Set<() => void>();
-/** Called whenever the log changes, so an open Analytics tab updates. */
+/** Called whenever the log changes, so an open Dashboard tab updates. */
 export function onTripLogChange(listener: () => void): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
@@ -283,4 +283,28 @@ export function changeWords(now: number, before: number, format: (value: number)
   if (format(Math.abs(difference)) === format(0)) return { text: 'Same as last week', tone: 'neutral' };
   const tone = goodWhenLower ? (difference < 0 ? 'good' : 'bad') : 'neutral';
   return { text: `${difference > 0 ? '▲' : '▼'} ${format(Math.abs(difference))} vs last week`, tone };
+}
+
+export interface DaySummary {
+  /** Midnight at the start of the day (the phone's time). */
+  start: number;
+  trips: number;
+  seconds: number;
+  metres: number;
+  byMode: Record<TripMode, { trips: number; seconds: number; metres: number }>;
+}
+
+/** The seven days from Monday `from`, each with its trips by way of travel. */
+export function daysOfWeek(log: LoggedTrip[], from: number): DaySummary[] {
+  const days: DaySummary[] = [];
+  for (let index = 0; index < 7; index += 1) {
+    const date = new Date(from);
+    date.setDate(date.getDate() + index);
+    const start = date.getTime();
+    const next = new Date(from);
+    next.setDate(next.getDate() + index + 1);
+    const week = summariseWeek(log, start, next.getTime());
+    days.push({ start, trips: week.trips, seconds: week.seconds, metres: week.metres, byMode: week.byMode });
+  }
+  return days;
 }

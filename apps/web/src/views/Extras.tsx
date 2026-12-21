@@ -11,7 +11,7 @@ import { useApi } from '../settings';
 const km = (metres: number | null) => (metres === null ? null : metres < 1000 ? `${Math.round(metres / 10) * 10} m` : `${(metres / 1000).toFixed(1)} km`);
 
 /**
- * Extras: what is near you now for the layers switched on on the Drive map
+ * Near you now, on the Dashboard tab: what is near you for the layers switched on on the Drive map
  * (car parks, fuel, traffic). A tap opens it on the Drive map.
  */
 export function MapExtras({ settings, go }: { settings: Settings; go: (tab: string) => void }) {

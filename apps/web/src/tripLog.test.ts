@@ -3,6 +3,7 @@ import {
   addFix,
   changeWords,
   clearTripLog,
+  daysOfWeek,
   distanceWords,
   durationWords,
   finishRecording,
@@ -150,6 +151,19 @@ describe('the week', () => {
     const { thisWeek, lastWeek } = thisAndLastWeek(log, now);
     expect(thisWeek.trips).toBe(1);
     expect(lastWeek.trips).toBe(2);
+  });
+});
+
+describe('the days of the week', () => {
+  it('puts each trip on its day, Monday first', () => {
+    const from = new Date(2026, 11, 14).getTime();
+    const log = [trip(), trip({ mode: 'walk', startedAt: new Date(2026, 11, 20, 22).getTime(), endedAt: new Date(2026, 11, 20, 22, 10).getTime(), metres: 900 })];
+    const days = daysOfWeek(log, from);
+    expect(days).toHaveLength(7);
+    expect(days.map((day) => day.trips)).toEqual([0, 1, 0, 0, 0, 0, 1]);
+    expect(new Date(days[6]!.start)).toEqual(new Date(2026, 11, 20));
+    expect(days[6]!.byMode.walk).toEqual({ trips: 1, seconds: 600, metres: 900 });
+    expect(days[1]!.byMode.drive.seconds).toBe(1800);
   });
 });
 

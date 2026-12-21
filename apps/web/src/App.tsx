@@ -27,7 +27,7 @@ const TABS = [
   { id: 'go', label: 'Where to', icon: 'search' },
   { id: 'map', label: 'Drive', icon: 'map' },
   { id: 'trips', label: 'Plan trip', icon: 'trips' },
-  { id: 'extras', label: 'Analytics', icon: 'chart' },
+  { id: 'extras', label: 'Dashboard', icon: 'chart' },
   { id: 'profile', label: 'Profile', icon: 'profile' },
 ] as const;
 type Tab = (typeof TABS)[number]['id'];
@@ -36,7 +36,7 @@ type Tab = (typeof TABS)[number]['id'];
 const fromHash = (): Tab => {
   const id = location.hash.replace(/^#\/?/, '');
   if (id === 'home' || id === 'nearby' || id === 'history') return 'go';
-  if (id === 'saved' || id === 'analytics') return 'extras';
+  if (id === 'saved' || id === 'analytics' || id === 'dashboard') return 'extras';
   return (TABS.find((tab) => tab.id === id)?.id ?? 'go') as Tab;
 };
 
