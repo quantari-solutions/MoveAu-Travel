@@ -14,7 +14,7 @@ import { tap } from '../native';
 import { buildingSource } from '../parking3d';
 import { buildRide, liveRide, minutesTo, RIDE_COLOURS, rideAt, rideLine, rideZoom, turn, type LiveRide, type Ride, type RideSegment } from '../ride';
 import { RIDE_LABELS } from '../ways';
-import { addFix, finishRecording, logTrip, startRecording, type TripRecorder } from '../tripLog';
+import { addFix, finishRecording, logTrip, rideMode, startRecording, type TripRecorder } from '../tripLog';
 
 setWorkerUrl(workerUrl);
 
@@ -25,6 +25,8 @@ export interface RideRequest {
   legs: JourneyLeg[];
   departAt: number | null;
   arriveAt: number | null;
+  /** The Opal fare for the journey in cents, for the trip log; null or absent when not known. */
+  fareCents?: number | null;
 }
 
 const SPEEDS = [1, 2, 4] as const;
@@ -201,7 +203,7 @@ export function JourneyRide({ request, theme, onClose }: { request: RideRequest;
     const map = mapRef.current;
     const fix = location.fix;
     if (!map || !fix) return;
-    if (!recorder.current && !rideDone.current) recorder.current = startRecording({ mode: 'transit', plannedSeconds: plannedSeconds.current });
+    if (!recorder.current && !rideDone.current) recorder.current = startRecording({ mode: rideMode(request.legs.map((leg) => leg.mode)), plannedSeconds: plannedSeconds.current, fareCents: request.fareCents ?? null });
     if (recorder.current) addFix(recorder.current, fix);
     const next = liveRide(ride, lineRef.current, fix, alongRef.current);
     if (!next) return;

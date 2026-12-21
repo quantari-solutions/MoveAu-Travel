@@ -7,7 +7,8 @@ import { requestDirections, showOnMap } from '../mapFocus';
 import { tap } from '../native';
 import { ratingLine, ratingWord } from '../places';
 import type { SavedItem, Settings } from '../settings';
-import { WeekDashboard } from './Dashboard';
+import { SafetyCard, WeekDashboard } from './Dashboard';
+import { readTripLog, thisAndLastWeek } from '../tripLog';
 import { MapExtras } from './Extras';
 import { useApi } from '../settings';
 
@@ -184,7 +185,8 @@ export function Saved({ saved, toggle, isSaved, go, settings }: { saved: SavedIt
   return (
     <div className="page">
       <ScreenTitle title="Dashboard" sub="Your week of travel, what is near you now, and your saved places (all kept on this device only)." />
-      <WeekDashboard />
+      <WeekDashboard electric={settings.vehicleKind === 'electric'} />
+      <SafetyCard week={thisAndLastWeek(readTripLog()).thisWeek} />
       <MapExtras settings={settings} go={go} />
       <Card title="Favourite restaurants">
         {restaurants.length ? (

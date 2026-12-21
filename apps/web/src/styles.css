@@ -5095,3 +5095,51 @@ button.row:active {
 .dash-empty { text-align: center; padding: 8px 4px; }
 .dash-empty-icons { display: inline-flex; gap: 8px; margin-bottom: 10px; }
 .dash-empty p { margin: 4px 0; }
+
+/* Spend: petrol and tolls in the driving colour (tolls striped), fares in the public transport colour; each named beside it. */
+.spend { border: 1px solid var(--border-accent); border-radius: 14px; background: var(--bg-alt); padding: 12px; margin: 0 0 12px; }
+.spend-head { display: flex; flex-direction: column; gap: 2px; margin-bottom: 10px; }
+.spend-total { font-size: 30px; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; line-height: 1.15; }
+.spend-change { font-size: 12px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.spend-change.good { color: var(--success); }
+.spend-change.bad { color: var(--error); }
+.spend-bar { display: flex; gap: 2px; height: 14px; border-radius: 7px; overflow: hidden; margin-bottom: 12px; }
+.spend-part { flex-basis: 0; min-width: 6px; }
+.spend-part.fuel, .spend-swatch.fuel { background: var(--mode-drive); }
+.spend-part.toll, .spend-swatch.toll { background: repeating-linear-gradient(135deg, var(--mode-drive) 0 4px, color-mix(in srgb, var(--mode-drive) 45%, var(--bg-alt)) 4px 8px); }
+.spend-part.fare, .spend-swatch.fare { background: var(--mode-transit); }
+.spend-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.spend-list li { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.spend-swatch { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; flex: none; color: #0b0b0b; }
+.spend-swatch svg { width: 18px; height: 18px; }
+.spend-main { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.spend-name { font-size: 13px; font-weight: 600; color: var(--text); }
+.spend-note { font-size: 11px; color: var(--text-faint); line-height: 1.35; }
+.spend-figures { display: flex; flex-direction: column; align-items: flex-end; font-size: 11px; color: var(--text-faint); font-variant-numeric: tabular-nums; flex: none; }
+.spend-figures strong { font-size: 15px; color: var(--text); }
+.spend-unpriced { margin: 10px 0 0; font-size: 12px; }
+
+/* Safety */
+.safety-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px; }
+.sos-btn, .safety-share { display: flex; align-items: center; gap: 10px; padding: 12px; border-radius: 14px; text-decoration: none; text-align: left; font: inherit; cursor: pointer; min-height: 64px; }
+.sos-btn { background: var(--error); color: #fff; border: none; }
+.safety-share { background: var(--bg-alt); color: var(--text); border: 1px solid var(--border-accent); }
+.safety-share.on { border-color: var(--success); }
+.sos-btn strong, .safety-share strong { display: block; font-size: 15px; }
+.sos-btn small, .safety-share small { display: block; font-size: 11px; opacity: 0.85; }
+.sos-icon { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; flex: none; background: rgba(255, 255, 255, 0.18); }
+.safety-share .sos-icon { background: var(--secondary-tint); color: var(--accent-text); }
+.sos-icon svg { width: 20px; height: 20px; }
+.safety-where { display: flex; gap: 6px; align-items: flex-start; font-size: 13px; color: var(--text-muted); margin: 0 0 12px; }
+.safety-where svg { width: 16px; height: 16px; flex: none; margin-top: 2px; }
+.safety-where strong { color: var(--text); font-variant-numeric: tabular-nums; }
+.safety-stats { list-style: none; margin: 0 0 10px; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.safety-stats li { display: flex; flex-direction: column; gap: 2px; padding: 10px; border-radius: 12px; background: var(--bg-alt); border: 1px solid var(--border-accent); min-width: 0; }
+.safety-stats li.good { border-color: color-mix(in srgb, var(--success) 45%, var(--border-accent)); }
+.safety-stats li.warn { border-color: color-mix(in srgb, var(--error) 55%, var(--border-accent)); }
+.safety-stat-value { font-size: 20px; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; }
+.safety-stats li.good .safety-stat-value { color: var(--success); }
+.safety-stats li.warn .safety-stat-value { color: var(--error); }
+.safety-stat-label { font-size: 11px; color: var(--text-faint); line-height: 1.3; }
+.safety-card .share-sheet { margin-bottom: 12px; }
+.nav-break { background: var(--error); color: #fff; }

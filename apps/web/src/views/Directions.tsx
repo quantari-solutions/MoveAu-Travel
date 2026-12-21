@@ -15,7 +15,8 @@ import { rememberTrip } from '../recentTrips';
 import { alongRoute, driveCostText, thinPath } from '../ways';
 import { retryLocation, startLocation, useLocation } from '../location';
 import { getSimulator, playSimulator, simulatorRoute, testClosure, useSimulator } from '../simulator';
-import { addFix, finishRecording, logTrip, startRecording, type TripRecorder } from '../tripLog';
+import { addFix, finishRecording, logTrip, startRecording, tollCentsOf, type TripRecorder } from '../tripLog';
+import { driverStint, stepStint, stintLength } from '../fatigue';
 import {
   advance,
   announcement,
@@ -262,6 +263,8 @@ export function Directions({
   const [arrived, setArrived] = useState(false);
   /** The trip being made under guidance, for the trip log on this phone (no places, no positions kept). */
   const tripRecorder = useRef<TripRecorder | null>(null);
+  /** "Time for a break", shown for a while when 2 hours at the wheel are up. */
+  const [breakCard, setBreakCard] = useState<{ words: string; at: number } | null>(null);
   /** The fuel price shown for this trip, cents a litre, read when guidance starts. */
   const fuelPriceRef = useRef<number | null>(null);
   /** Ends the recording: logged when long enough, dropped otherwise. */
@@ -679,6 +682,7 @@ export function Directions({
           trafficDelaySeconds: route.trafficDelaySeconds ?? null,
           centsPerLitre: settings.vehicleKind === 'electric' ? null : fuelPriceRef.current,
           litresPer100km: settings.vehicleKind === 'electric' ? null : settings.consumption,
+          tollCents: route.mode === 'drive' ? tollCentsOf(route.toll) : null,
         });
     if (fixRef.current && tripRecorder.current) addFix(tripRecorder.current, fixRef.current);
     setRoutes([route]);
@@ -965,6 +969,18 @@ export function Directions({
       if (getSimulator().on) tripRecorder.current = null;
       else addFix(tripRecorder.current, fix);
     }
+    // Driver fatigue: a break of 15 minutes every 2 hours at the wheel (not on a simulator drive).
+    if (route.mode === 'drive' && !getSimulator().on) {
+      const at = Date.now();
+      const due = stepStint(driverStint, at, kmhOf(fix.speed));
+      const recorder = tripRecorder.current;
+      if (recorder) recorder.longestStintSeconds = Math.max(recorder.longestStintSeconds, stintLength(driverStint, at) / 1000);
+      if (due) {
+        if (recorder) recorder.breakReminders += 1;
+        setBreakCard({ words: due, at });
+        say(due);
+      }
+    }
     const now = advance(state.tracker, [fix.lng, fix.lat], fix.accuracy);
     setProgress(now);
     if (now.arrived) {
@@ -996,6 +1012,7 @@ export function Directions({
         if (overLimit(kmh, limit) && kmh !== null && limit !== null) {
           if (!state.over && Date.now() - state.overSaidAt > 60_000) {
             state.overSaidAt = Date.now();
+            if (tripRecorder.current) tripRecorder.current.speedWarnings += 1;
             say(overLimitWords(kmh, limit));
           }
           state.over = true;
@@ -1327,6 +1344,14 @@ export function Directions({
               <Icon name="alert" />
               <span>
                 <strong>{kmhNow - limitHere} km/h over the limit</strong> · slow down to {limitHere}
+              </span>
+            </div>
+          ) : null}
+          {!arrived && breakCard && Date.now() - breakCard.at < 60_000 ? (
+            <div className="nav-camera nav-break" role="alert">
+              <Icon name="alert" />
+              <span>
+                <strong>Time for a break</strong> · 2 hours at the wheel. Pull over somewhere safe and rest for 15 minutes.
               </span>
             </div>
           ) : null}

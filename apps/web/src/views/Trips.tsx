@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { api, ApiRequestError, type Journey, type Place as FoundPlace, type SavingsResult, type TransitOption, type TripBriefing, type TripMode } from '../api';
 import { JourneyRide, type RideRequest } from './JourneyRide';
+import { fareCentsOf } from '../tripLog';
 import { farWords, instantPlaces, matchScore, placeKind, placesCredit, rankPlaces, SEARCH_DEBOUNCE_MS, searchPlaces } from '../places';
 import { Card, DemoTag, ErrorNote, Icon, Loading, Notices, PlaceIcon, ScreenTitle } from '../components';
 import { clock, duration, journeyLabel, money, priceText } from '../format';
@@ -411,7 +412,7 @@ function journeyTitle(option: TransitOption): string {
  */
 async function rideMode(briefing: TripBriefing, mode: TripMode): Promise<RideRequest> {
   const journey = mode.journey!;
-  const base: RideRequest = { title: `${mode.title} · ${duration(journey.totalMinutes)}`, from: briefing.from, to: briefing.to, legs: journey.legs, departAt: journey.departAt, arriveAt: journey.arriveAt };
+  const base: RideRequest = { title: `${mode.title} · ${duration(journey.totalMinutes)}`, from: briefing.from, to: briefing.to, legs: journey.legs, departAt: journey.departAt, arriveAt: journey.arriveAt, fareCents: fareCentsOf(journey.cost.items) };
   if (mode.kind !== 'walk' && mode.kind !== 'cycle') return base;
   try {
     const found = await api.directions({ from: briefing.from.location, to: briefing.to.location, mode: mode.kind, alternatives: false });
@@ -657,7 +658,7 @@ function PlanTrip({ settings, theme }: { settings: Settings; theme: 'dark' | 'li
           briefing={briefing}
           settings={settings}
           loading={loading}
-          onRide={(option: TransitOption) => setRide({ title: journeyTitle(option), from: briefing.from, to: briefing.to, legs: option.legs, departAt: option.departAt, arriveAt: option.arriveAt })}
+          onRide={(option: TransitOption) => setRide({ title: journeyTitle(option), from: briefing.from, to: briefing.to, legs: option.legs, departAt: option.departAt, arriveAt: option.arriveAt, fareCents: fareCentsOf([option.fare]) })}
           onRideMode={(mode: TripMode) => void rideMode(briefing, mode).then(setRide)}
         />
       ) : null}
