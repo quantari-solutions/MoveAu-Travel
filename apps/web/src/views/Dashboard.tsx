@@ -1,5 +1,8 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Card, Icon } from '../components';
+import { useLocation } from '../location';
+import { useLiveShare } from '../liveShare';
+import { ShareSheet } from './ShareSheet';
 import { tap } from '../native';
 import {
   clearTripLog,
@@ -216,18 +219,6 @@ function Tiles({ thisWeek, lastWeek }: { thisWeek: WeekSummary; lastWeek: WeekSu
           )}
         </Tile>
       ) : null}
-      {thisWeek.drives ? (
-        <Tile icon="fuel" label="Fuel" value={thisWeek.fuelCents === null ? 'Not known' : dollarsWords(thisWeek.fuelCents)}>
-          {thisWeek.fuelCents === null ? (
-            <span className="dash-tile-sub">No fuel price was showing when these drives began.</span>
-          ) : (
-            <>
-              <span className="dash-tile-sub">Estimated for {drivesWords(thisWeek.fuelKnown, thisWeek.drives).toLowerCase()}</span>
-              <Versus now={thisWeek.fuelCents} before={lastWeek.fuelCents} format={dollarsWords} lowerIsBetter />
-            </>
-          )}
-        </Tile>
-      ) : null}
       {thisWeek.overPlanSeconds !== null ? (
         <Tile icon="history" label="Against the plan" value={Math.abs(thisWeek.overPlanSeconds) < 60 ? 'On time' : `${thisWeek.overPlanSeconds > 0 ? '+' : '−'}${durationWords(thisWeek.overPlanSeconds)}`}>
           <span className={`plan-chip ${Math.abs(thisWeek.overPlanSeconds) < 60 ? 'good' : thisWeek.overPlanSeconds > 0 ? 'late' : 'good'}`}>
@@ -240,11 +231,152 @@ function Tiles({ thisWeek, lastWeek }: { thisWeek: WeekSummary; lastWeek: WeekSu
   );
 }
 
+// ── Spend: fuel, fares and tolls ─────────────────────────────────────────
+
+interface SpendPart {
+  key: 'fuel' | 'fare' | 'toll';
+  label: string;
+  icon: string;
+  now: number | null;
+  before: number | null;
+  /** What it counts, or why it is not known. */
+  note: string;
+}
+
+export function spendParts(thisWeek: WeekSummary, lastWeek: WeekSummary, electric: boolean): SpendPart[] {
+  const parts: SpendPart[] = [];
+  if (thisWeek.drives) {
+    parts.push({
+      key: 'fuel',
+      label: 'Petrol',
+      icon: 'fuel',
+      now: thisWeek.fuelCents,
+      before: lastWeek.fuelCents,
+      note: electric ? 'Charging costs are not counted yet' : thisWeek.fuelCents === null ? 'No fuel price was showing when these drives began' : `${drivesWords(thisWeek.fuelKnown, thisWeek.drives)}, at your car's use and the price then`,
+    });
+    parts.push({
+      key: 'toll',
+      label: 'Tolls',
+      icon: 'drive',
+      now: thisWeek.tollCents,
+      before: lastWeek.tollCents,
+      note: thisWeek.tollCents === null ? 'The routes did not say what their tolls cost' : `${drivesWords(thisWeek.tollKnown, thisWeek.drives)}, as the route was when you set off`,
+    });
+  }
+  if (thisWeek.rides) {
+    parts.push({
+      key: 'fare',
+      label: 'Public transport',
+      icon: 'public_transport',
+      now: thisWeek.fareCents,
+      before: lastWeek.fareCents,
+      note: thisWeek.fareCents === null ? 'The fares were not known' : `${thisWeek.fareKnown === thisWeek.rides ? (thisWeek.rides === 1 ? 'Your ride' : `All ${thisWeek.rides} rides`) : `${thisWeek.fareKnown} of ${thisWeek.rides} rides`}, Opal fare as planned (before any daily or weekly cap)`,
+    });
+  }
+  return parts;
+}
+
+function Spend({ thisWeek, lastWeek, electric }: { thisWeek: WeekSummary; lastWeek: WeekSummary; electric: boolean }) {
+  const parts = spendParts(thisWeek, lastWeek, electric);
+  if (!parts.length) return null;
+  const known = parts.filter((part) => part.now !== null && part.now > 0);
+  const total = thisWeek.spendCents;
+  return (
+    <section className="spend" aria-label="What you spent this week">
+      <div className="spend-head">
+        <span className="dash-tile-head"><span className="dash-tile-icon" aria-hidden="true"><Icon name="fuel" /></span>Spent this week</span>
+        <span className="spend-total">{total === null ? 'Not known' : dollarsWords(total)}</span>
+        {total !== null && lastWeek.spendCents !== null ? (
+          <span className={`spend-change ${total < lastWeek.spendCents ? 'good' : total > lastWeek.spendCents ? 'bad' : ''}`}>
+            {total === lastWeek.spendCents ? 'Same as last week' : `${total > lastWeek.spendCents ? '▲' : '▼'} ${dollarsWords(Math.abs(total - lastWeek.spendCents))} vs last week (${dollarsWords(lastWeek.spendCents)})`}
+          </span>
+        ) : null}
+      </div>
+      {known.length && total ? (
+        <div className="spend-bar" aria-hidden="true">
+          {known.map((part) => (
+            <span key={part.key} className={`spend-part ${part.key}`} style={{ flexGrow: part.now ?? 0 }} />
+          ))}
+        </div>
+      ) : null}
+      <ul className="spend-list">
+        {parts.map((part) => (
+          <li key={part.key}>
+            <span className={`spend-swatch ${part.key}`} aria-hidden="true"><Icon name={part.icon} /></span>
+            <span className="spend-main">
+              <span className="spend-name">{part.label}</span>
+              <span className="spend-note">{part.note}</span>
+            </span>
+            <span className="spend-figures">
+              <strong>{part.now === null ? 'Not known' : dollarsWords(part.now)}</strong>
+              {part.before !== null ? <span>last week {dollarsWords(part.before)}</span> : null}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {thisWeek.unpriced ? <p className="faint spend-unpriced">{thisWeek.unpriced === 1 ? '1 trip has' : `${thisWeek.unpriced} trips have`} a cost that was not known, so the total may be low.</p> : null}
+    </section>
+  );
+}
+
+// ── Safety ───────────────────────────────────────────────────────────────
+
+/** Help in an emergency, and how safely this week's driving went. */
+export function SafetyCard({ week }: { week: WeekSummary | null }) {
+  const { fix } = useLocation();
+  const share = useLiveShare(fix);
+  const [sharing, setSharing] = useState(false);
+  const where = fix ? `${Math.abs(fix.lat).toFixed(5)}° ${fix.lat < 0 ? 'S' : 'N'}, ${Math.abs(fix.lng).toFixed(5)}° ${fix.lng < 0 ? 'W' : 'E'}` : null;
+  return (
+    <Card title="Safety" className="safety-card">
+      <div className="safety-actions">
+        <a className="sos-btn" href="tel:000" onClick={() => tap()}>
+          <span className="sos-icon" aria-hidden="true"><Icon name="alert" /></span>
+          <span><strong>Call 000</strong><small>Police, fire, ambulance</small></span>
+        </a>
+        <button type="button" className={`safety-share${share ? ' on' : ''}`} onClick={() => { tap(); setSharing((open) => !open); }}>
+          <span className="sos-icon" aria-hidden="true"><Icon name="share" /></span>
+          <span><strong>{share ? 'Sharing your location' : 'Share my location'}</strong><small>{share ? 'Tap to send or stop' : 'Send a live map link'}</small></span>
+        </button>
+      </div>
+      {where ? (
+        <p className="safety-where">
+          <Icon name="pin" />
+          <span>
+            You are at <strong>{where}</strong>
+            {fix && fix.accuracy > 50 ? ` (within about ${Math.round(fix.accuracy)} m)` : ''}. Read this out if asked where you are.
+          </span>
+        </p>
+      ) : (
+        <p className="faint">Your position shows here once the phone has a fix, ready to read out in an emergency.</p>
+      )}
+      {sharing ? <ShareSheet share={share} fix={fix} onClose={() => setSharing(false)} /> : null}
+      {week && week.drives ? (
+        <ul className="safety-stats">
+          <li className={week.speedWarnings ? 'warn' : 'good'}>
+            <span className="safety-stat-value">{week.speedWarnings ? String(week.speedWarnings) : '✓'}</span>
+            <span className="safety-stat-label">{week.speedWarnings ? (week.speedWarnings === 1 ? 'speed warning this week' : 'speed warnings this week') : 'No speed warnings this week'}</span>
+          </li>
+          <li className={week.longestStintSeconds >= 2 * 3600 ? 'warn' : 'good'}>
+            <span className="safety-stat-value">{week.longestStintSeconds >= 60 ? durationWords(week.longestStintSeconds) : '—'}</span>
+            <span className="safety-stat-label">longest at the wheel without a break{week.longestStintSeconds >= 2 * 3600 ? ' (over 2 hours)' : ''}</span>
+          </li>
+          <li className={week.breakReminders ? 'warn' : 'good'}>
+            <span className="safety-stat-value">{week.breakReminders ? String(week.breakReminders) : '✓'}</span>
+            <span className="safety-stat-label">{week.breakReminders ? (week.breakReminders === 1 ? 'break reminder' : 'break reminders') : 'No break reminders needed'}</span>
+          </li>
+        </ul>
+      ) : null}
+      <p className="faint">While driving, MoveAU says when you are 10 km/h or more over the limit, and reminds you to take a 15-minute break every 2 hours. Your position is only sent if you choose to share it.</p>
+    </Card>
+  );
+}
+
 /**
  * The top of the Dashboard tab: this week's travel as pictures, worked out on
  * this phone from the trip log. Nothing here is sent anywhere.
  */
-export function WeekDashboard() {
+export function WeekDashboard({ electric = false }: { electric?: boolean }) {
   const log = useTripLog();
   const [confirming, setConfirming] = useState(false);
   const now = Date.now();
@@ -275,6 +407,7 @@ export function WeekDashboard() {
       {thisWeek.trips ? (
         <>
           <ModeRing week={thisWeek} />
+          <Spend thisWeek={thisWeek} lastWeek={lastWeek} electric={electric} />
           <Tiles thisWeek={thisWeek} lastWeek={lastWeek} />
         </>
       ) : (

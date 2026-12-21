@@ -27,6 +27,16 @@ export interface LoggedTrip {
   fuelCents: number | null;
   /** True when guidance said "You have arrived"; false when it was ended early. */
   arrived: boolean;
+  /** The Opal fare for a public transport ride, in cents; null when not known. Absent on older entries. */
+  fareCents?: number | null;
+  /** Tolls on the drive as the route was when it began, in cents; 0 for a toll-free route, null when not known. */
+  tollCents?: number | null;
+  /** How many times the driver was warned of being 10 km/h or more over the limit. */
+  speedWarnings?: number;
+  /** The longest time at the wheel without a 15-minute break during this drive. */
+  longestStintSeconds?: number;
+  /** How many times a break was suggested during this drive. */
+  breakReminders?: number;
 }
 
 export const TRIP_LOG_KEY = 'moveau.tripLog.v1';
@@ -60,7 +70,12 @@ function isTrip(item: unknown): item is LoggedTrip {
     isNumberOrNull(trip.plannedSeconds) &&
     isNumberOrNull(trip.trafficDelaySeconds) &&
     isNumberOrNull(trip.fuelCents) &&
-    typeof trip.arrived === 'boolean'
+    typeof trip.arrived === 'boolean' &&
+    (trip.fareCents === undefined || isNumberOrNull(trip.fareCents)) &&
+    (trip.tollCents === undefined || isNumberOrNull(trip.tollCents)) &&
+    (trip.speedWarnings === undefined || typeof trip.speedWarnings === 'number') &&
+    (trip.longestStintSeconds === undefined || typeof trip.longestStintSeconds === 'number') &&
+    (trip.breakReminders === undefined || typeof trip.breakReminders === 'number')
   );
 }
 
@@ -114,12 +129,17 @@ export interface TripRecorder {
   centsPerLitre: number | null;
   /** The car's use, litres per 100 km. */
   litresPer100km: number | null;
+  fareCents: number | null;
+  tollCents: number | null;
+  speedWarnings: number;
+  longestStintSeconds: number;
+  breakReminders: number;
   metres: number;
   last: { lng: number; lat: number } | null;
 }
 
 export function startRecording(
-  start: { mode: TripMode; plannedSeconds?: number | null; trafficDelaySeconds?: number | null; centsPerLitre?: number | null; litresPer100km?: number | null },
+  start: { mode: TripMode; plannedSeconds?: number | null; trafficDelaySeconds?: number | null; centsPerLitre?: number | null; litresPer100km?: number | null; fareCents?: number | null; tollCents?: number | null },
   now = Date.now(),
 ): TripRecorder {
   const known = (value: number | null | undefined) => (typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null);
@@ -130,6 +150,11 @@ export function startRecording(
     trafficDelaySeconds: start.mode === 'drive' ? known(start.trafficDelaySeconds) : null,
     centsPerLitre: start.mode === 'drive' ? known(start.centsPerLitre) : null,
     litresPer100km: start.mode === 'drive' ? known(start.litresPer100km) : null,
+    fareCents: start.mode === 'transit' ? known(start.fareCents) : null,
+    tollCents: start.mode === 'drive' ? known(start.tollCents) : null,
+    speedWarnings: 0,
+    longestStintSeconds: 0,
+    breakReminders: 0,
     metres: 0,
     last: null,
   };
@@ -174,6 +199,10 @@ export function finishRecording(recorder: TripRecorder, arrived: boolean, now = 
     trafficDelaySeconds: recorder.trafficDelaySeconds,
     fuelCents,
     arrived,
+    ...(recorder.mode === 'transit' ? { fareCents: recorder.fareCents } : {}),
+    ...(recorder.mode === 'drive'
+      ? { tollCents: recorder.tollCents, speedWarnings: recorder.speedWarnings, longestStintSeconds: Math.round(recorder.longestStintSeconds), breakReminders: recorder.breakReminders }
+      : {}),
   };
 }
 
@@ -211,11 +240,30 @@ export interface WeekSummary {
   /** Average of (taken − planned) over trips that arrived and had a plan; null when none. */
   overPlanSeconds: number | null;
   planKnown: number;
+  /** Public transport rides, and the Opal fares summed over those with a known fare (null when none). */
+  rides: number;
+  fareCents: number | null;
+  fareKnown: number;
+  /** Tolls summed over the drives that knew them (null when none). */
+  tollCents: number | null;
+  tollKnown: number;
+  /** Fuel, fares and tolls together, over what is known; null when nothing is. */
+  spendCents: number | null;
+  /** Trips with a cost that is not known (a drive without a fuel price or toll figure, a ride without a fare). */
+  unpriced: number;
+  speedWarnings: number;
+  /** The longest time at the wheel without a break, over this week's drives. */
+  longestStintSeconds: number;
+  breakReminders: number;
 }
 
 export function summariseWeek(log: LoggedTrip[], from: number, to: number): WeekSummary {
   const byMode = Object.fromEntries(MODES.map((mode) => [mode, { trips: 0, seconds: 0, metres: 0 }])) as WeekSummary['byMode'];
-  const summary: WeekSummary = { trips: 0, metres: 0, seconds: 0, byMode, drives: 0, trafficDelaySeconds: null, trafficKnown: 0, fuelCents: null, fuelKnown: 0, overPlanSeconds: null, planKnown: 0 };
+  const summary: WeekSummary = {
+    trips: 0, metres: 0, seconds: 0, byMode, drives: 0, trafficDelaySeconds: null, trafficKnown: 0, fuelCents: null, fuelKnown: 0, overPlanSeconds: null, planKnown: 0,
+    rides: 0, fareCents: null, fareKnown: 0, tollCents: null, tollKnown: 0, spendCents: null, unpriced: 0, speedWarnings: 0, longestStintSeconds: 0, breakReminders: 0,
+  };
+  const add = (total: number | null, cents: number) => (total ?? 0) + cents;
   let overPlan = 0;
   for (const trip of log) {
     if (trip.startedAt < from || trip.startedAt >= to) continue;
@@ -235,12 +283,30 @@ export function summariseWeek(log: LoggedTrip[], from: number, to: number): Week
       summary.fuelCents = (summary.fuelCents ?? 0) + trip.fuelCents;
       summary.fuelKnown += 1;
     }
+    if (trip.mode === 'transit') {
+      summary.rides += 1;
+      if (typeof trip.fareCents === 'number') {
+        summary.fareCents = add(summary.fareCents, trip.fareCents);
+        summary.fareKnown += 1;
+      } else summary.unpriced += 1;
+    }
+    if (trip.mode === 'drive') {
+      if (typeof trip.tollCents === 'number') {
+        summary.tollCents = add(summary.tollCents, trip.tollCents);
+        summary.tollKnown += 1;
+      }
+      if (trip.fuelCents === null || typeof trip.tollCents !== 'number') summary.unpriced += 1;
+      summary.speedWarnings += trip.speedWarnings ?? 0;
+      summary.longestStintSeconds = Math.max(summary.longestStintSeconds, trip.longestStintSeconds ?? 0);
+      summary.breakReminders += trip.breakReminders ?? 0;
+    }
     if (trip.arrived && trip.plannedSeconds !== null) {
       overPlan += seconds - trip.plannedSeconds;
       summary.planKnown += 1;
     }
   }
   if (summary.planKnown) summary.overPlanSeconds = Math.round(overPlan / summary.planKnown);
+  if (summary.fuelCents !== null || summary.fareCents !== null || summary.tollCents !== null) summary.spendCents = (summary.fuelCents ?? 0) + (summary.fareCents ?? 0) + (summary.tollCents ?? 0);
   return summary;
 }
 
@@ -307,4 +373,26 @@ export function daysOfWeek(log: LoggedTrip[], from: number): DaySummary[] {
     days.push({ start, trips: week.trips, seconds: week.seconds, metres: week.metres, byMode: week.byMode });
   }
   return days;
+}
+
+/** A route's tolls in cents: 0 when it has none, the estimate when there is one, null when it is tolled at an unknown price or not known. */
+export function tollCentsOf(toll: { kind: 'none' } | { kind: 'estimated'; aud: number } | { kind: 'tolled' } | undefined): number | null {
+  if (!toll) return null;
+  if (toll.kind === 'none') return 0;
+  if (toll.kind === 'estimated' && Number.isFinite(toll.aud) && toll.aud >= 0) return Math.round(toll.aud * 100);
+  return null;
+}
+
+/** A journey's fare from its cost items: null when any fare item is unknown (an unknown fare is never free). */
+export function fareCentsOf(items: Array<{ kind: string; amountCents: number | null }>): number | null {
+  const fares = items.filter((item) => item.kind === 'fare');
+  if (!fares.length || fares.some((item) => item.amountCents === null)) return null;
+  return fares.reduce((total, item) => total + (item.amountCents ?? 0), 0);
+}
+
+/** A ride's way of travel: all walking is a walk, all cycling a ride by bike; anything else is public transport. */
+export function rideMode(legModes: string[]): TripMode {
+  if (legModes.length && legModes.every((mode) => mode === 'walk')) return 'walk';
+  if (legModes.length && legModes.every((mode) => mode === 'cycle')) return 'cycle';
+  return 'transit';
 }

@@ -4,6 +4,9 @@ import {
   changeWords,
   clearTripLog,
   daysOfWeek,
+  fareCentsOf,
+  rideMode,
+  tollCentsOf,
   distanceWords,
   durationWords,
   finishRecording,
@@ -164,6 +167,60 @@ describe('the days of the week', () => {
     expect(new Date(days[6]!.start)).toEqual(new Date(2026, 11, 20));
     expect(days[6]!.byMode.walk).toEqual({ trips: 1, seconds: 600, metres: 900 });
     expect(days[1]!.byMode.drive.seconds).toBe(1800);
+  });
+});
+
+describe('spend and safety', () => {
+  it('reads tolls, fares and the way of travel', () => {
+    expect(tollCentsOf({ kind: 'none' })).toBe(0);
+    expect(tollCentsOf({ kind: 'estimated', aud: 8.47 })).toBe(847);
+    expect(tollCentsOf({ kind: 'tolled' })).toBeNull();
+    expect(tollCentsOf(undefined)).toBeNull();
+    expect(fareCentsOf([{ kind: 'fare', amountCents: 450 }, { kind: 'fare', amountCents: 120 }, { kind: 'fuel', amountCents: 999 }])).toBe(570);
+    expect(fareCentsOf([{ kind: 'fare', amountCents: 450 }, { kind: 'fare', amountCents: null }])).toBeNull();
+    expect(fareCentsOf([])).toBeNull();
+    expect(rideMode(['walk'])).toBe('walk');
+    expect(rideMode(['cycle'])).toBe('cycle');
+    expect(rideMode(['walk', 'train', 'walk'])).toBe('transit');
+  });
+
+  it('keeps a fare only on a ride and a toll only on a drive', () => {
+    const ride = startRecording({ mode: 'transit', fareCents: 450, tollCents: 300 }, 0);
+    ride.metres = 5000;
+    const rode = finishRecording(ride, true, 1)!;
+    expect(rode).toMatchObject({ fareCents: 450 });
+    expect(rode).not.toHaveProperty('tollCents');
+    const drive = startRecording({ mode: 'drive', fareCents: 450, tollCents: 300 }, 0);
+    drive.metres = 5000;
+    drive.speedWarnings = 2;
+    drive.longestStintSeconds = 7300.4;
+    drive.breakReminders = 1;
+    const drove = finishRecording(drive, true, 1)!;
+    expect(drove).toMatchObject({ tollCents: 300, speedWarnings: 2, longestStintSeconds: 7300, breakReminders: 1 });
+    expect(drove).not.toHaveProperty('fareCents');
+  });
+
+  it('adds up spend over what is known and counts the unpriced', () => {
+    const from = new Date(2026, 11, 14).getTime();
+    const to = new Date(2026, 11, 21).getTime();
+    const log = [
+      trip({ fuelCents: 300, tollCents: 850, speedWarnings: 1, longestStintSeconds: 3000 }),
+      trip({ fuelCents: 200, tollCents: null, speedWarnings: 2, longestStintSeconds: 8000, breakReminders: 1 }),
+      trip({ mode: 'transit', fuelCents: null, trafficDelaySeconds: null, fareCents: 450 }),
+      trip({ mode: 'transit', fuelCents: null, trafficDelaySeconds: null, fareCents: null }),
+      trip({ mode: 'walk', fuelCents: null, trafficDelaySeconds: null }),
+    ];
+    const week = summariseWeek(log, from, to);
+    expect(week).toMatchObject({ fuelCents: 500, tollCents: 850, tollKnown: 1, rides: 2, fareCents: 450, fareKnown: 1, spendCents: 1800, unpriced: 2, speedWarnings: 3, longestStintSeconds: 8000, breakReminders: 1 });
+    expect(summariseWeek([trip({ mode: 'walk', fuelCents: null })], from, to).spendCents).toBeNull();
+  });
+
+  it('reads older entries without the new fields', () => {
+    const store = memory();
+    store.setItem(TRIP_LOG_KEY, JSON.stringify([trip()]));
+    expect(readTripLog(store)).toHaveLength(1);
+    store.setItem(TRIP_LOG_KEY, JSON.stringify([trip({ fareCents: 'x' as never })]));
+    expect(readTripLog(store)).toHaveLength(0);
   });
 });
 
