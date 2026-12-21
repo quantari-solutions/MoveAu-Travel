@@ -96,6 +96,7 @@ const ICONS: Record<string, ReactNode> = {
   trips: <path d="M5 17h2m10 0h2M4 13l2-6h12l2 6v5H4zM4 13h16M8 21v-3M16 21v-3" />,
   edit: <path d="M4 20h4L19 9l-4-4L4 16zM14 6l4 4" />,
   extras: <path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z" />,
+  chart: <path d="M4 20h16M7 16v-5M12 16V6M17 16v-8" />,
   saved: <path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z" />,
   profile: <path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm-8 9a8 8 0 0 1 16 0" />,
   accessible: <path d="M12 5.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM10.5 8v6h6l3 5M10.5 10.5h5M9 11.5a5 5 0 1 0 6.5 6.5" />,

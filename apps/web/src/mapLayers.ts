@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react';
 
 /**
  * What the Drive map shows besides the road: car parks, fuel, traffic and live
- * public transport. The Extras tab switches them; the Drive map draws them.
+ * public transport. The Dashboard tab switches them; the Drive map draws them.
  * Kept on this phone only.
  */
 
@@ -56,7 +56,7 @@ export function setLayers(change: Partial<MapLayers> | ((layers: MapLayers) => P
 
 export const toggleLayer = (key: LayerKey) => setLayers((layers) => ({ [key]: !layers[key] }));
 
-/** The layers as they are now, updating when the Extras tab or the map changes them. */
+/** The layers as they are now, updating when the Dashboard tab or the map changes them. */
 export function useMapLayers(): MapLayers {
   return useSyncExternalStore(
     (listener) => {

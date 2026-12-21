@@ -162,7 +162,7 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
   const markers = useRef<Record<'parking' | 'accessible' | 'fuel' | 'ev' | 'incidents', Marker[]>>({ parking: [], accessible: [], fuel: [], ev: [], incidents: [] });
   const [ready, setReady] = useState(0);
   const [area, setArea] = useState<Area | null>(null);
-  // What the map shows besides the road is chosen on the Extras tab; the kind of bay follows Profile until chosen there.
+  // What the map shows besides the road is chosen on the Dashboard tab; the kind of bay follows Profile until chosen there.
   const layers = useMapLayers();
   const setLayers = (change: (current: Record<LayerKey, boolean>) => Record<LayerKey, boolean>) => saveLayers((current) => change(current));
   const bays = layers.bays ?? (settings.accessibleParking ? 'accessible' : 'standard');
@@ -939,7 +939,7 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
     }
   }, [incidents.data, layers.traffic, ready]);
 
-  // Switching the kind of bay on the Extras tab closes the details of the other kind.
+  // Switching the kind of bay on the Dashboard tab closes the details of the other kind.
   useEffect(() => {
     setSelected((current) => ((bays === 'standard' && current?.kind === 'accessible') || (bays === 'accessible' && current?.kind === 'parking') ? null : current));
   }, [bays]);
