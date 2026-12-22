@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { createCinema } from './introCinema';
 import { playIntroSound } from './introSound';
-import { CONVERGE_AT, frameAt, INTRO_MS, LOGO_AT, SHORT_MS, shortFrameAt, STILL_MS, stillReason, type IntroMode, type StillReason } from './introTimeline';
+import { CITY_AT, CONVERGE_AT, frameAt, INTRO_MS, LOGO_AT, SHORT_MS, shortFrameAt, STILL_MS, stillReason, type IntroMode, type StillReason } from './introTimeline';
 import { tap } from './native';
 
 const SEEN_KEY = 'moveau.intro.seen';
@@ -90,7 +90,13 @@ export function Intro({ mode, sound = false, replay = false, onDone }: { mode: I
     const length = film ? INTRO_MS : mode === 'short' ? SHORT_MS : STILL_MS;
     el.dataset.kind = film ? 'film' : 'card';
     skip.style.display = film ? '' : 'none';
-    const audio = film && sound ? playIntroSound() : null;
+    // Build everything before the clock starts: a phone that takes seconds over its first frame must not skip the film.
+    try {
+      cinema?.warm(frameAt(CITY_AT + 1_200), frameAt(0));
+    } catch {
+      // The first real frame will build it instead.
+    }
+    let audio: ReturnType<typeof playIntroSound> = null;
 
     const size = () => {
       const scale = Math.min(2, window.devicePixelRatio || 1);
@@ -129,7 +135,8 @@ export function Intro({ mode, sound = false, replay = false, onDone }: { mode: I
       node.style.transform = `translateY(${((1 - p) * by).toFixed(1)}px)`;
     };
     let raf = 0;
-    let started = 0;
+    let clock = 0;
+    let began = false;
     let last = 0;
     let slow = 0;
     let frames = 0;
@@ -165,8 +172,14 @@ export function Intro({ mode, sound = false, replay = false, onDone }: { mode: I
       el.style.opacity = f.out.toFixed(3);
     };
     const loop = (now: number) => {
-      if (!started) started = last = now;
-      const t = now - started;
+      // The film's clock moves by at most a tenth of a second a frame, so a stall slows the film instead of skipping it.
+      if (!began) {
+        began = true;
+        last = now;
+        if (film && sound) audio = playIntroSound();
+      }
+      clock += Math.min(100, Math.max(0, now - last));
+      const t = clock;
       if (!cinema) {
         card(t);
       } else {
@@ -174,7 +187,6 @@ export function Intro({ mode, sound = false, replay = false, onDone }: { mode: I
         // A phone that cannot keep up gives up sharpness, then glow, before it gives up smoothness.
         frames += 1;
         if (now - last > 34) slow += 1;
-        last = now;
         if (frames >= 24) {
           if (slow >= 12) cinema.lower();
           frames = slow = 0;
@@ -237,6 +249,7 @@ export function Intro({ mode, sound = false, replay = false, onDone }: { mode: I
         if (buzzed === 0 && t >= CONVERGE_AT) { buzzed = 1; tap(); }
         if (buzzed === 1 && t >= LOGO_AT + 250) { buzzed = 2; tap(); }
       }
+      last = now;
       if (t >= length) finish();
       else raf = requestAnimationFrame(loop);
     };
