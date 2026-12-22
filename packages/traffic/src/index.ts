@@ -36,14 +36,19 @@ export function distanceMetres(a: LngLat, b: LngLat): number {
   return 2 * EARTH_RADIUS_METRES * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
-/** Drop ended incidents and incidents whose provider end time has passed. */
+/**
+ * Drop ended incidents, incidents whose provider end time has passed, and
+ * incidents the provider has not listed for `maxSilenceHours`. The provider's
+ * open list is trusted: week-long roadworks nobody has edited are still
+ * current while each fetch still lists them.
+ */
 export function activeIncidents(incidents: TrafficIncident[], now: number, maxSilenceHours = 24): TrafficIncident[] {
   return incidents.filter((incident) => {
     if (incident.ended) return false;
-    const updated = incident.lastUpdatedAt ? Date.parse(incident.lastUpdatedAt) : null;
-    // An incident nobody has touched for a day is treated as expired, not current.
-    if (updated !== null && now - updated > maxSilenceHours * 3600_000) return false;
-    return true;
+    if (incident.expectedClearanceAt && Date.parse(incident.expectedClearanceAt) < now) return false;
+    // Silence is judged by when MoveAU last received the incident, not by when the provider last edited it.
+    const received = incident.sources.map((source) => Date.parse(source.ingestedAt)).filter(Number.isFinite);
+    return received.length === 0 || now - Math.max(...received) <= maxSilenceHours * 3600_000;
   });
 }
 

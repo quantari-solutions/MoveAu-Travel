@@ -5,12 +5,12 @@ import { spokenTrip } from '../go';
 import { startLocation, useLocation } from '../location';
 import { requestDirections, requestJourney, requestTrip } from '../mapFocus';
 import { tap } from '../native';
-import { searchPlaces } from '../places';
+import { bestPlace, searchPlaces } from '../places';
 import { useVoiceInput } from '../voice';
 import { readHistory, type RecentTrip } from '../recentTrips';
 import { isTripSaved, readSavedTrips, renameTrip, SAVED_TRIPS_MAX, saveTrip, tripTitle, unsaveTrip, type SavedTrip } from '../savedTrips';
 import { OpeningNotice } from './OpeningNotice';
-import { PlaceField, type Spot } from './Trips';
+import { PlaceField, type Spot } from './PlaceField';
 
 /**
  * The front screen: one question, "Where to?". Type or say the place, then
@@ -76,7 +76,8 @@ export function Go() {
     setNote(`Looking for ${query}…`);
     searchPlaces(query, fix)
       .then((places) => {
-        const found = places[0];
+        // The best match, not the nearest: "Parramatta" is not the pizza shop on Parramatta Road. In the order the To field lists places, unless driving was said.
+        const found = bestPlace(places, query, fix, travel === 'drive' ? 'drive' : 'transit');
         if (!found) {
           setNote(`I couldn't find ${query}. Try a suburb, station, street or place name, or type it.`);
           return;

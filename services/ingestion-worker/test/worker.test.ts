@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { loadConfig } from '@moveau/configuration';
 import { MemoryStore, syncAllProviders } from '@moveau/database';
-import { createAdapters, createTfnswCarparkAdapter } from '@moveau/provider-adapters';
+import { createAdapters, createTfnswCarparkAdapter, createTfnswHazardsAdapter } from '@moveau/provider-adapters';
 import { IngestionWorker, planJobs } from '../src/worker';
 
 const NOW = Date.parse('2026-12-07T22:00:00.000Z'); // Tuesday 9 am in Sydney
@@ -102,6 +102,34 @@ describe('ingestion runs', () => {
     const [outcome] = await worker.runAllOnce();
     expect(outcome).toMatchObject({ ok: true, records: 1, rejected: 1 });
     expect((await store.qualityIssues(5))[0]).toMatchObject({ providerId: 'tfnsw-carpark', rule: 'REJECTED_RECORDS', quarantined: true });
+  });
+
+  it('ends only incidents of the hazard types that answered, and none when every type fails', async () => {
+    const hazard = (id: number) => ({ type: 'Feature', id, geometry: { type: 'Point', coordinates: [151.2, -33.87] }, properties: { ended: false, headline: `Hazard ${id}`, lastUpdated: NOW - 5000 } });
+    const store = new MemoryStore({ now: () => NOW });
+    await syncAllProviders(store);
+    let answers: Record<string, number[] | 'timeout'> = { incident: [1, 2], roadwork: [3] };
+    const fetcher = (async (input: string | URL | Request) => {
+      const answer = answers[String(input).split('/').at(-2)!]!;
+      if (answer === 'timeout') throw new Error('The operation was aborted due to timeout');
+      return Response.json({ type: 'FeatureCollection', features: answer.map(hazard) });
+    }) as typeof fetch;
+    const worker = new IngestionWorker({ store, config: liveTfnsw, adapters: [createTfnswHazardsAdapter({ types: ['incident', 'roadwork'] })], now: () => NOW, fetch: fetcher });
+    const open = async () => (await store.incidents({ bbox: null })).map((incident) => incident.id).sort();
+    await worker.runAllOnce();
+    expect(await open()).toEqual(['tfnsw:incident:1', 'tfnsw:incident:2', 'tfnsw:roadwork:3']);
+
+    answers = { incident: [2], roadwork: 'timeout' };
+    expect((await worker.runAllOnce())[0]).toMatchObject({ ok: true, records: 1 });
+    expect(await open()).toEqual(['tfnsw:incident:2', 'tfnsw:roadwork:3']);
+
+    answers = { incident: 'timeout', roadwork: 'timeout' };
+    expect((await worker.runAllOnce())[0]).toMatchObject({ ok: false, error: expect.stringMatching(/timeout/) });
+    expect(await open()).toEqual(['tfnsw:incident:2', 'tfnsw:roadwork:3']);
+
+    answers = { incident: [2], roadwork: [] };
+    await worker.runAllOnce();
+    expect(await open()).toEqual(['tfnsw:incident:2']);
   });
 
   it('schedules and stops cleanly', async () => {

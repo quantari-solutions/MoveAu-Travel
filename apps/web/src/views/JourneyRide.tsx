@@ -31,6 +31,17 @@ export interface RideRequest {
 
 const SPEEDS = [1, 2, 4] as const;
 const PITCH = 62;
+/** Fixes vaguer than this say nothing about being on board (the trip log leaves them out too). */
+const CLEAR_FIX_METRES = 75;
+/** How far along the journey's services the phone must have moved, on the route, before the ride counts as taken. */
+const RIDDEN_METRES = 300;
+
+/** Metres between two points of the ride that are on a service, not on foot, by bike or by car. */
+function metresOnServices(ride: Ride, from: number, to: number): number {
+  return ride.segments
+    .filter((item) => !['walk', 'cycle', 'drive', 'wait', 'park'].includes(item.mode))
+    .reduce((total, item) => total + Math.max(0, Math.min(to, item.endMetres) - Math.max(from, item.startMetres)), 0);
+}
 
 type RideMode = 'live' | 'preview';
 
@@ -179,9 +190,19 @@ export function JourneyRide({ request, theme, onClose }: { request: RideRequest;
   /** Set on arrival: one ride is one trip, however long the phone stays open after. */
   const rideDone = useRef(false);
   const plannedSeconds = useRef(request.departAt !== null && request.arriveAt !== null && request.arriveAt > request.departAt ? (request.arriveAt - request.departAt) / 1000 : null);
+  /** Where the present unbroken stretch on the route began, and the furthest ridden on services in one stretch. */
+  const onRouteFrom = useRef<number | null>(null);
+  const ridden = useRef(0);
   const finishTrip = (reached: boolean) => {
     const current = recorder.current;
     recorder.current = null;
+    // Nothing shows a service was ridden (only the walk to the stop, say): its fare and kind are not known.
+    if (current && ridden.current < RIDDEN_METRES) {
+      current.fareCents = null;
+      current.vehicle = null;
+    }
+    onRouteFrom.current = null;
+    ridden.current = 0;
     const trip = current ? finishRecording(current, reached) : null;
     if (trip) logTrip(trip);
   };
@@ -203,10 +224,18 @@ export function JourneyRide({ request, theme, onClose }: { request: RideRequest;
     const map = mapRef.current;
     const fix = location.fix;
     if (!map || !fix) return;
-    if (!recorder.current && !rideDone.current) recorder.current = startRecording({ mode: rideMode(request.legs.map((leg) => leg.mode)), plannedSeconds: plannedSeconds.current, fareCents: request.fareCents ?? null, vehicle: mainVehicle(request.legs) });
-    if (recorder.current) addFix(recorder.current, fix);
     const next = liveRide(ride, lineRef.current, fix, alongRef.current);
     if (!next) return;
+    // Recorded only while on the journey's route: the ride view open during another trip is not this journey.
+    if (next.offRoute) {
+      onRouteFrom.current = null;
+      if (recorder.current) recorder.current.last = null;
+    } else if (fix.accuracy <= CLEAR_FIX_METRES && !rideDone.current) {
+      recorder.current ??= startRecording({ mode: rideMode(request.legs.map((leg) => leg.mode)), plannedSeconds: plannedSeconds.current, fareCents: request.fareCents ?? null, vehicle: mainVehicle(request.legs) });
+      addFix(recorder.current, fix);
+      onRouteFrom.current = Math.min(onRouteFrom.current ?? next.metresAlong, next.metresAlong);
+      ridden.current = Math.max(ridden.current, metresOnServices(ride, onRouteFrom.current, next.metresAlong));
+    }
     if (next.arrived && recorder.current) {
       rideDone.current = true;
       finishRef.current(true);

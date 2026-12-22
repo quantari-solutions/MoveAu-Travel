@@ -6,7 +6,7 @@ import { MemoryStore } from '@moveau/database';
 import { buildServer } from '../src/index';
 import type { Cameras } from '../src/cameras';
 import { SuburbIndex } from '../src/suburbs';
-import { bestMatchFirst, googleFirst, matchScore, mergePlaces, nearFirst, withPostcode } from '../src/routes/directions';
+import { bestMatchFirst, googleFirst, matchScore, mergePlaces, nearFirst, PLACES_PARTIAL_NOTICE, stopWords, topPlaces, withPostcode } from '../src/routes/directions';
 import { GooglePlaces } from '../src/google-places';
 import { GoogleRoutes } from '../src/google-routes';
 import { decodePolyline, eateriesFromPhoton, incidentsAlong, metresBetween, nearestOnLine, placesFromPhoton, routeFromTrip, speedZonesFromTrace, traceRequest, valhallaRequest, type PhotonResponse } from '../src/routing';
@@ -402,6 +402,47 @@ describe('directions and place search endpoints', () => {
     expect(sent.searchParams.get('bbox')).toBe('112,-44.5,154.5,-9');
   });
 
+  it('keeps room for the station named, and puts a place named for the words before one that has them in its address', () => {
+    const at = (name: string, kind: string, extra: Partial<{ address: string; stopId: string; lng: number }> = {}) => ({ name, address: extra.address ?? 'NSW', location: { lng: extra.lng ?? 151, lat: -33.87 }, kind, ...(extra.stopId ? { stopId: extra.stopId } : {}) });
+    const cafes = Array.from({ length: 14 }, (_, i) => at(`Cafe ${i}`, 'cafe', { address: '5 Town Hall Rd, Sydney NSW' }));
+    const station = at('Town Hall Station', 'station', { stopId: '200070', lng: 151.4 });
+    const ranked = bestMatchFirst([...cafes, station], 'town hall', { lng: 151, lat: -33.87 });
+    expect(ranked[0]!.name).toBe('Town Hall Station');
+    // Below the cut for any reason, a station named for the words still gets a place.
+    const shown = topPlaces([...cafes, station], 'town hall', 12);
+    expect(shown).toHaveLength(12);
+    expect(shown.map((place) => place.name)).toContain('Town Hall Station');
+  });
+
+  it('asks the stations finder for the name without the word station', () => {
+    expect(stopWords('Schofield station')).toBe('Schofield');
+    expect(stopWords('schofields train station')).toBe('schofields');
+    expect(stopWords('Central Stn')).toBe('Central');
+    expect(stopWords('Station St Parramatta')).toBe('Station St Parramatta');
+    expect(stopWords('station')).toBe('station');
+    expect(stopWords('Wynyard')).toBe('Wynyard');
+  });
+
+  it('does not keep an answer with a source missing as the full answer', async () => {
+    let clock = NOW;
+    const server = await buildServer({ config: loadConfig({ DATA_MODE: 'live' }), store, now: () => clock, assistantUnderstander: null, fetch: fakeFetch, cameras: null, suburbs: new SuburbIndex([{ name: 'Schofields', state: 'NSW', postcode: '2762', location: { lng: 150.8801, lat: -33.7006 } }]) });
+    const search = async () => (await server.inject({ method: 'GET', url: '/api/v1/places/search?q=schofields' })).json() as { data: Array<{ name: string }>; meta: { notices: string[] } };
+    // The outside source fails: the suburb still comes back, marked as not everything.
+    answer = () => new Response('busy', { status: 503 });
+    const first = await search();
+    expect(first.meta.notices).toContain(PLACES_PARTIAL_NOTICE);
+    expect(first.data.map((place) => place.name)).toEqual(['Schofields']);
+    // It recovers. For a short while the same answer is reused, and still says it is not everything.
+    answer = () => Response.json({ features: [{ geometry: { type: 'Point', coordinates: [150.87, -33.7] }, properties: { name: 'Schofields Station', city: 'Schofields', state: 'New South Wales', countrycode: 'AU', osm_value: 'station' } }] });
+    expect((await search()).meta.notices).toContain(PLACES_PARTIAL_NOTICE);
+    // A minute on it is asked afresh, and the station is there: the failure was never kept as the answer.
+    clock += 60_000;
+    const later = await search();
+    expect(later.data.map((place) => place.name)).toContain('Schofields Station');
+    expect(later.meta.notices).not.toContain(PLACES_PARTIAL_NOTICE);
+    await server.close();
+  });
+
   it('answers suburbs from its own table at once, nearest first, with the postcode', async () => {
     calls.length = 0;
     // The outside services never answer: the suburbs still come back within the budget.
@@ -410,6 +451,8 @@ describe('directions and place search endpoints', () => {
     const response = await app.inject({ method: 'GET', url: '/api/v1/places/search?q=sch&lng=151.0&lat=-33.8' });
     expect(Date.now() - started).toBeLessThan(4_000);
     expect(response.statusCode).toBe(200);
+    // The app is told that more may come, so it asks once more instead of keeping the suburbs alone.
+    expect(response.json().meta.notices).toContain(PLACES_PARTIAL_NOTICE);
     expect(response.json().data).toEqual([
       { name: 'Schofields', address: 'NSW 2762', location: { lng: 150.8801, lat: -33.7006 }, kind: 'suburb' },
       { name: 'Scholz', address: 'SA 5000', location: { lng: 138.6, lat: -34.9 }, kind: 'suburb' },

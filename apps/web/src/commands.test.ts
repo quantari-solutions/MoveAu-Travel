@@ -41,6 +41,20 @@ describe('quick voice commands', () => {
   });
 });
 
+describe('questions that only sound like commands', () => {
+  it('never end the trip', () => {
+    for (const said of ["what's the next stop on this route", 'is there a bus stop near the route', 'when does the trip end', 'cancel the stop on the route', 'where does this route end']) expect(localCommand(said), said).toBeNull();
+    for (const said of ['stop', 'End it now', 'please stop navigation', 'stop giving me directions', 'cancel the route', 'end my trip now', 'can you end navigation please', 'cancel directions to Parramatta', 'Finish the trip', 'exit navigation']) expect(localCommand(said), said).toEqual({ type: 'end' });
+  });
+
+  it('go to Ask MoveAU when they name a place', () => {
+    for (const said of ['how far is Katoomba', 'how long to Parramatta by train', "what's the ETA to the airport", 'how long until we get to Burwood']) expect(localCommand(said), said).toBeNull();
+    for (const said of ['how far to go', "what's my ETA", 'how much longer', 'how long left', 'when will we arrive', 'how far is it', 'how long will it take to get there', 'how far to the destination']) expect(localCommand(said), said).toEqual({ type: 'status' });
+    for (const said of ['when do I need to leave to get to the airport by 9', 'when should I leave for Katoomba', 'what time should I wake up for my flight']) expect(localCommand(said), said).toBeNull();
+    for (const said of ['when do I need to leave', 'when should I leave home tomorrow', 'when do I need to leave to get to work by 9 am', 'what time do I have to get up on Monday']) expect(localCommand(said), said).toEqual({ type: 'routine' });
+  });
+});
+
 describe('requests with more than one place', () => {
   it('go to Ask MoveAU, never to a quick command', async () => {
     const { isItinerary, localCommand } = await import('./commands');

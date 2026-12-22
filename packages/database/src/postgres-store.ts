@@ -57,6 +57,18 @@ function lineWkt(points: { lng: number; lat: number }[]): string {
   return `LINESTRING(${points.map((p) => `${Number(p.lng)} ${Number(p.lat)}`).join(', ')})`;
 }
 
+/** Give up on a database that does not accept a connection in this long. */
+export const CONNECTION_TIMEOUT_MS = 5_000;
+/** Give up on a query that has not answered in this long. Migrations use their own client, so this never cuts one short. */
+export const QUERY_TIMEOUT_MS = 15_000;
+/** Clearing demonstration records scans whole tables, the history among them, once at start-up. */
+const CLEAR_TIMEOUT_MS = 5 * 60_000;
+
+/** A lost connection is logged by its code only: the message can name the database host. */
+function logLostConnection(error: Error): void {
+  console.warn(JSON.stringify({ event: 'store', message: 'A database connection was lost; the next query opens a new one.', code: (error as { code?: string }).code ?? error.name }));
+}
+
 export interface PostgresStoreOptions {
   connectionString: string;
   now?: () => number;
@@ -79,22 +91,33 @@ export class PostgresStore implements DataStore {
   private readonly now: () => number;
 
   constructor(options: PostgresStoreOptions) {
-    this.pool = new pg.Pool({ ...connectionConfig(options.connectionString, options.schema), max: options.maxConnections ?? 5 });
+    // The query limit is kept by the client, not sent as a start-up setting, which connection poolers can refuse.
+    this.pool = new pg.Pool({
+      ...connectionConfig(options.connectionString, options.schema), max: options.maxConnections ?? 5,
+      connectionTimeoutMillis: CONNECTION_TIMEOUT_MS, query_timeout: QUERY_TIMEOUT_MS,
+    });
+    // Without a listener, the database closing an idle connection would end the whole process.
+    this.pool.on('error', logLostConnection);
     this.now = options.now ?? Date.now;
   }
 
   private async tx<T>(work: (client: pg.PoolClient) => Promise<T>): Promise<T> {
     const client = await this.pool.connect();
+    // The pool's own listener does not cover a connection while it is in use here.
+    client.on('error', logLostConnection);
+    let broken: Error | undefined;
     try {
       await client.query('begin');
       const result = await work(client);
       await client.query('commit');
       return result;
     } catch (error) {
-      await client.query('rollback');
+      // A connection that cannot roll back (lost, or still busy with a query that timed out) is closed, not reused.
+      await client.query({ text: 'rollback', query_timeout: CONNECTION_TIMEOUT_MS } as pg.QueryConfig).catch((failure: Error) => { broken = failure; });
       throw error;
     } finally {
-      client.release();
+      client.off('error', logLostConnection);
+      client.release(broken);
     }
   }
 
@@ -328,8 +351,9 @@ export class PostgresStore implements DataStore {
          ST_Distance(s.location, ${POINT('$1', '$2')}) as distance_metres
        from fuel_stations s join providers p on p.id = s.provider_id
        where ST_DWithin(s.location, ${POINT('$1', '$2')}, $3)
+         and ($5::text is null or exists (select 1 from fuel_prices sold where sold.station_id = s.id and sold.fuel_type = $5))
        order by distance_metres, s.id limit $4`,
-      [query.center.lng, query.center.lat, query.radiusMetres, query.limit ?? 200],
+      [query.center.lng, query.center.lat, query.radiusMetres, query.limit ?? 200, query.fuelType ?? null],
     );
     if (rows.length === 0) return [];
     const ids = rows.map((row) => String(row.id));
@@ -580,7 +604,7 @@ export class PostgresStore implements DataStore {
     const tables = ['parking_occupancy_history', 'parking_occupancy', 'fuel_prices', 'vehicle_positions', 'service_alerts', 'traffic_segments', 'traffic_incidents', 'parking_facilities', 'fuel_stations'];
     return this.tx(async (client) => {
       let removed = 0;
-      for (const table of tables) removed += (await client.query(`delete from ${table} where synthetic`)).rowCount ?? 0;
+      for (const table of tables) removed += (await client.query({ text: `delete from ${table} where synthetic`, query_timeout: CLEAR_TIMEOUT_MS } as pg.QueryConfig)).rowCount ?? 0;
       return removed;
     });
   }

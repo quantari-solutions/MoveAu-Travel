@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { OPAL_CARD_LABELS } from '@moveau/shared-types';
 import type { TransitOption, TripBriefing, TripMode } from '../api';
 import type { JourneyLeg } from '@moveau/shared-types';
-import { boardAlerts, boardEnds, boardOptions, boardStatus, changesOf, countdown, dayClock, isRide, journeyLine, lateNotice, journeySegments, journeySteps, leaveBy, legStatus, otherWays, ridePosition, smartLabels, stopPatterns, stopText, versusNext, walkMinutes, type Step } from '../board';
+import { boardAlerts, boardEnds, boardOptions, boardStatus, changesOf, dayClock, hasLeft, isRide, journeyCountdown, journeyLine, lateNotice, journeySegments, journeySteps, leaveBy, leavesNow, legStatus, otherWays, ridePosition, smartLabels, stillToLeave, stopPatterns, stopText, versusNext, walkMinutes, type Step } from '../board';
 import { requestDirections } from '../mapFocus';
 import { Icon } from '../components';
 import { clock, duration } from '../format';
@@ -148,14 +148,16 @@ function Steps({ option, patterns, now }: { option: TransitOption; patterns: Arr
 function NextCard({ option, from, to, now, labels, patterns, open, toggle, onRide }: { option: TransitOption; from: string; to: string; now: number; labels: string[]; patterns: Array<'Limited stops' | 'All stops' | null>; open: boolean; toggle: () => void; onRide?: (option: TransitOption) => void }) {
   const ends = boardEnds(option, from, to);
   const go = leaveBy(option);
-  const gone = option.departAt < now - 60_000;
+  const gone = hasLeft(option, now);
+  // Past the time to set off, but the service is still at the stop or on its way there.
+  const setOff = !gone && option.departAt < now - 30_000;
   const first = go.first;
   return (
     <section className={`jl-next${gone ? ' gone' : ''}`} aria-label="Next journey">
       <div className="jl-next-head">
         <div>
-          <p className="section-label">{gone ? 'Just left' : 'Next'}</p>
-          <p className="jl-countdown">{gone ? clock(option.departAt) : countdown(option.departAt, now)}</p>
+          <p className="section-label">{gone ? 'Already left' : setOff && first ? 'Next · leaves the stop in' : 'Next'}</p>
+          <p className="jl-countdown">{gone ? clock(option.departAt) : journeyCountdown(option, now)}</p>
           <p className="jl-leave">
             {go.walk > 0 && first ? `Leave by ${dayClock(go.at, now)}: ${go.walk} min walk to ${stopText(first.from ?? ends.from.name, first.fromPlatform)}` : first ? `${RIDE_LABELS[first.mode]} ${first.line ?? ''} leaves ${clock(go.at)} from ${stopText(ends.from.name, ends.from.platform)}` : `Leave at ${clock(go.at)}`}
           </p>
@@ -197,7 +199,7 @@ function LaterRow({ option, next, now, labels, patterns, open, toggle, onRide }:
       <button type="button" className="jl-row-head" aria-expanded={open} onClick={() => { tap(); toggle(); }}>
         <span className="jl-row-when">
           <strong>{dayClock(option.departAt, now)}</strong>
-          <span className="faint">{countdown(option.departAt, now)}</span>
+          <span className="faint">{journeyCountdown(option, now)}</span>
         </span>
         <span className="jl-row-main">
           <Strip option={option} />
@@ -235,16 +237,24 @@ export function Board({ briefing, settings, loading, onRide, onRideMode }: { bri
   const transit: TripMode | null = briefing.modes.find((mode) => mode.kind === 'public_transport') ?? null;
   const options = boardOptions(transit);
   const alerts = boardAlerts(briefing, transit, options);
-  const labels = smartLabels(options);
+  // Services that have left drop off a board left open. Stops are compared across them all, so a train keeps its "Limited stops".
   const patterns = stopPatterns(options);
-  // The next journey opens step by step at once: what to do first is the first thing to see.
-  const [open, setOpen] = useState<number | null>(0);
+  const coming = stillToLeave(transit, options, now);
+  const allLeft = options.length > 0 && !coming.length;
+  // When every one has left, the last stays, marked as gone, with a line saying what to do.
+  const shown = allLeft ? [options.reduce((last, option, index) => (option.departAt > options[last]!.departAt ? index : last), 0)] : coming;
+  const labels = smartLabels(shown.map((index) => options[index]!));
+  // The next journey opens step by step at once: what to do first is the first thing to see. Later ones by their place in the planner's list.
+  const [open, setOpen] = useState<number | 'next' | null>('next');
   const drive = briefing.modes.find((mode) => mode.kind === 'drive' && mode.available && mode.journey) ?? null;
   const driveKm = drive?.journey ? Math.round(drive.journey.legs.reduce((sum, leg) => sum + (leg.distanceKm ?? 0), 0) * 10) / 10 : 0;
   const [showAlerts, setShowAlerts] = useState(false);
   const others = otherWays(briefing);
-  const next = options[0] ?? null;
-  const later = options.slice(1);
+  const nextIndex = shown[0] ?? -1;
+  const next = options[nextIndex] ?? null;
+  const nextOpen = open === 'next' || open === nextIndex;
+  const later = shown.slice(1);
+  const late = lateNotice(next, now, drive?.journey?.totalMinutes ?? null, leavesNow(briefing, now));
   return (
     <div className={`jl${loading ? ' is-stale' : ''}`}>
       <div className="trip-head">
@@ -257,8 +267,9 @@ export function Board({ briefing, settings, loading, onRide, onRideMode }: { bri
           <span className="jl-drive-go">Directions <Icon name="chevron" /></span>
         </button>
       ) : null}
-      {lateNotice(next, now, drive?.journey?.totalMinutes ?? null) ? <p className="notice calm" role="status">{lateNotice(next, now, drive?.journey?.totalMinutes ?? null)}</p> : null}
-      {options.length ? <h3 className="group-title">By public transport: {options.length} {options.length === 1 ? 'way' : 'ways'}</h3> : null}
+      {late ? <p className="notice calm" role="status">{late}</p> : null}
+      {allLeft ? <p className="notice calm" role="status">Every service found for this trip has left. Plan it again for the next ones.</p> : null}
+      {shown.length && !allLeft ? <h3 className="group-title">By public transport: {shown.length} {shown.length === 1 ? 'way' : 'ways'}</h3> : null}
       {alerts.length ? (
         <div className="jl-alerts">
           <button type="button" className={`jl-alert-bar${showAlerts ? ' open' : ''}`} aria-expanded={showAlerts} onClick={() => { tap(); setShowAlerts((value) => !value); }}>
@@ -270,7 +281,7 @@ export function Board({ briefing, settings, loading, onRide, onRideMode }: { bri
         </div>
       ) : null}
       {next ? (
-        <NextCard option={next} from={briefing.from.name} to={briefing.to.name} now={now} labels={labels[0] ?? []} patterns={patterns[0] ?? []} open={open === 0} toggle={() => setOpen(open === 0 ? null : 0)} onRide={onRide} />
+        <NextCard option={next} from={briefing.from.name} to={briefing.to.name} now={now} labels={labels[0] ?? []} patterns={patterns[nextIndex] ?? []} open={nextOpen} toggle={() => setOpen(nextOpen ? null : 'next')} onRide={onRide} />
       ) : (
         <p className="notice calm" role="status">{transit?.reason ?? 'Public transport could not be planned for this trip.'}</p>
       )}
@@ -278,8 +289,8 @@ export function Board({ briefing, settings, loading, onRide, onRideMode }: { bri
         <section className="group">
           <h3 className="group-title">More options, and why you might pick one</h3>
           <ol className="jl-rows" aria-label="Later journeys">
-            {later.map((option, index) => (
-              <LaterRow key={`${option.departAt}:${index}`} option={option} next={next!} now={now} labels={labels[index + 1] ?? []} patterns={patterns[index + 1] ?? []} open={open === index + 1} toggle={() => setOpen(open === index + 1 ? null : index + 1)} onRide={onRide} />
+            {later.map((index, row) => (
+              <LaterRow key={`${options[index]!.departAt}:${index}`} option={options[index]!} next={next!} now={now} labels={labels[row + 1] ?? []} patterns={patterns[index] ?? []} open={open === index} toggle={() => setOpen(open === index ? null : index)} onRide={onRide} />
             ))}
           </ol>
         </section>

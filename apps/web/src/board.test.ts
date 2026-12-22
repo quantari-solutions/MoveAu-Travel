@@ -140,7 +140,7 @@ describe('step by step', () => {
   });
 });
 
-import { dayClock, lateNotice } from './board';
+import { dayClock, journeyCountdown, lateNotice, leavesNow, stillToLeave } from './board';
 
 describe('departures on another day', () => {
   const night = Date.parse('2026-12-16T21:00:00+11:00');
@@ -149,7 +149,30 @@ describe('departures on another day', () => {
     expect(dayClock(morning, night)).toMatch(/^Tomorrow 7:55/);
     expect(dayClock(night + 10 * 60_000, night)).toMatch(/^9:10/);
     expect(countdown(morning, night)).toMatch(/^Tomorrow/);
-    expect(lateNotice({ departAt: morning }, night, 47)).toMatch(/^Nothing leaves near you until tomorrow at 7:55.*Driving takes about 47 min\.$/);
-    expect(lateNotice({ departAt: night + 20 * 60_000 }, night, 47)).toBeNull();
+    expect(lateNotice({ departAt: morning }, night, 47, true)).toMatch(/^Nothing leaves near you until tomorrow at 7:55.*Driving takes about 47 min\.$/);
+    expect(lateNotice({ departAt: night + 20 * 60_000 }, night, 47, true)).toBeNull();
+  });
+  it('says nothing of the kind about a trip planned for another time', () => {
+    expect(leavesNow({ at: new Date(night - 60_000).toISOString(), timeKind: 'depart' }, night)).toBe(true);
+    expect(leavesNow({ at: new Date(morning).toISOString(), timeKind: 'depart' }, night)).toBe(false);
+    expect(leavesNow({ at: new Date(morning).toISOString(), timeKind: 'arrive' }, night)).toBe(false);
+    expect(lateNotice({ departAt: morning }, night, 47, false)).toBeNull();
+  });
+});
+
+describe('a board left open', () => {
+  const at = (minutes: number) => T0 + minutes * minute;
+  // Set off at 0, 10 and 20; a 6 min walk, then the train.
+  const options = [0, 10, 20].map((start) => journey(at(start), [walk(6), { ...train(40), startAt: at(start + 6) }]));
+  const transit = { options } as unknown as Parameters<typeof stillToLeave>[0];
+  it('moves on when a service leaves, not while the traveller is walking to it', () => {
+    expect(stillToLeave(transit, options, at(0))).toEqual([0, 1, 2]);
+    expect(stillToLeave(transit, options, at(4))).toEqual([0, 1, 2]);
+    expect(journeyCountdown(options[0]!, at(4))).toBe('2 mins');
+    expect(stillToLeave(transit, options, at(8))).toEqual([1, 2]);
+    expect(stillToLeave(transit, options, at(60))).toEqual([]);
+  });
+  it('keeps the one answer of a planner that gives no departures', () => {
+    expect(stillToLeave({} as Parameters<typeof stillToLeave>[0], options.slice(0, 1), at(60))).toEqual([0]);
   });
 });

@@ -1,4 +1,4 @@
-import type { OverpassElement } from './food-places';
+import { overpassFailed, type OverpassElement } from './food-places';
 import type { OfficialLights } from './traffic-lights';
 import type { OfflineSigns } from './offline-signs';
 
@@ -138,6 +138,11 @@ export function createRoadSigns(deps: RoadSignsDeps): RoadSigns {
           continue;
         }
         const body = (await response.json()) as { elements?: OverpassElement[] };
+        // HTTP 200, but the server gave up part way: not an answer.
+        if (overpassFailed(body)) {
+          deps.log({ event: 'road-signs', server: index, ok: false, failure: 'remark', ms: Date.now() - started });
+          continue;
+        }
         const signs = (body.elements ?? []).map(signOf).filter((sign): sign is RoadSign => sign !== null);
         // Counts only: never which square or where.
         deps.log({ event: 'road-signs', server: index, ok: true, signs: signs.length, ms: Date.now() - started });

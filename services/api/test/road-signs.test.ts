@@ -161,3 +161,20 @@ describe('road signs built offline', () => {
     expect(clusterLights([[151.2, -33.87], [151.2003, -33.87], [151.21, -33.87]])).toHaveLength(2);
   });
 });
+
+describe('an Overpass answer that carries an error', () => {
+  it('tries the next server, and never keeps the empty answer for the square', async () => {
+    const calls: string[] = [];
+    let secondUp = false;
+    const fetcher = (async (url: string) => {
+      calls.push(url);
+      return Response.json(url.includes('second') && secondUp ? { elements } : { elements: [], remark: 'runtime error: Query timed out in "query" at line 1 after 26 seconds.' });
+    }) as unknown as typeof fetch;
+    const signs = createRoadSigns({ fetch: fetcher, url: 'https://first.example/api, https://second.example/api', now: () => 1_000, userAgent: 'test', log: () => undefined });
+    expect(await signs.cell(7560, -1694)).toBeNull();
+    expect(calls).toHaveLength(2);
+    secondUp = true;
+    expect(await signs.cell(7560, -1694)).toHaveLength(5);
+    expect(calls).toHaveLength(4);
+  });
+});

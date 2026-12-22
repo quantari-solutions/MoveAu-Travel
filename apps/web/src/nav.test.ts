@@ -99,6 +99,48 @@ describe('turn-by-turn guidance', () => {
   });
 });
 
+describe('a route that comes back the way it went', () => {
+  // About 4.6 km east along one side of a road, a U-turn, and back along the other side, 11 m away.
+  const out: Array<[number, number]> = Array.from({ length: 11 }, (_, i) => [151 + i * 0.005, -33.8]);
+  const back: Array<[number, number]> = out.map(([lng]): [number, number] => [lng, -33.8001]).reverse();
+  const ROUND: Route = { ...ROUTE, geometry: [...out, ...back], distanceMetres: 9_240, steps: [{ ...ROUTE.steps[0]!, startIndex: 0, endIndex: 21 }] };
+
+  it('has not arrived at the start, where it also ends', () => {
+    const tracker = track(ROUND);
+    const start = advance(tracker, [151.0001, -33.8001]);
+    expect(start.arrived).toBe(false);
+    expect(start.metresLeft).toBeGreaterThan(9_000);
+  });
+
+  it('follows the way out, then the way back, then arrives, though each fix is nearer the other side', () => {
+    const tracker = track(ROUND);
+    for (let lng = 151; lng < 151.0495; lng += 0.0005) {
+      const now = advance(tracker, [lng, -33.80008]);
+      // Close to the turn the two sides cannot be told apart.
+      if (lng < 151.045) expect(now.snap.metresAlong).toBeCloseTo(metresBetween([151, -33.8], [lng, -33.8]), -1);
+      expect(now.arrived).toBe(false);
+      expect(now.offRoute).toBe(false);
+    }
+    const total = tracker.along[tracker.along.length - 1]!;
+    for (let lng = 151.0495; lng > 151.0005; lng -= 0.0005) {
+      const now = advance(tracker, [lng, -33.80002]);
+      if (lng < 151.045) expect(now.metresLeft).toBeCloseTo(metresBetween([151, -33.8001], [lng, -33.8001]), -1);
+    }
+    expect(advance(tracker, [151.0001, -33.8001]).arrived).toBe(true);
+    expect(tracker.metres).toBeGreaterThan(total - 30);
+  });
+
+  it('finds the traveller again after a long gap, and when they have gone back', () => {
+    const tracker = track(ROUTE);
+    const line: Array<[number, number]> = [[151, -33.8], [151.1, -33.8]];
+    const long = track({ ...ROUTE, geometry: line, distanceMetres: 9_240, steps: [{ ...ROUTE.steps[0]!, startIndex: 0, endIndex: 1 }] });
+    expect(advance(long, [151.05, -33.8]).snap.metresAlong).toBeGreaterThan(4_600);
+    expect(advance(long, [151.02, -33.8]).snap.metresAlong).toBeLessThan(1_900);
+    expect(long.metres).toBeLessThan(1_900);
+    expect(advance(tracker, [151.01, -33.8101]).arrived).toBe(true);
+  });
+});
+
 describe('speed camera warnings', () => {
   const camera = (id: string, metresAlongRoute: number, kind: 'fixed' | 'red_light' = 'fixed', schoolZone = false) => ({
     camera: { id, kind, road: 'Church Street', suburb: 'Parramatta', schoolZone, location: { lng: 151, lat: -33.8 } },
@@ -164,6 +206,19 @@ describe('faster-route checks', () => {
     ];
     expect(sameCourse(ROUTE.geometry, along, same, 0)).toBe(true);
     expect(sameCourse(ROUTE.geometry, along, other, 0)).toBe(false);
+  });
+
+  it('compares the whole way, not only the first few kilometres', () => {
+    const north = (from: number, to: number, lng = 151): Array<[number, number]> => Array.from({ length: Math.round((to - from) / 0.01) + 1 }, (_, i) => [lng, -34 + from + i * 0.01]);
+    // 20 km north; the other way leaves it after about 5.5 km, runs 2 km to the east, and joins it again.
+    const current = north(0, 0.18);
+    const other: Array<[number, number]> = [...north(0, 0.05), ...north(0.05, 0.12, 151.02), ...north(0.12, 0.18)];
+    expect(sameCourse(current, cumulative(current), other, 0)).toBe(false);
+    expect(sameCourse(current, cumulative(current), current.slice(3), 3)).toBe(true);
+    // A detour of the current route that the other way leaves out, whichever has it.
+    expect(sameCourse(other, cumulative(other), current, 0)).toBe(false);
+    // Long straight stretches with a point only at each end are still compared in between.
+    expect(sameCourse(other, cumulative(other), [current[0]!, current[current.length - 1]!], 0)).toBe(false);
   });
 
   it('offers a route only for a real saving and never a suspiciously short one', () => {

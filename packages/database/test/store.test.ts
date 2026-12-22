@@ -1,5 +1,5 @@
 import pg from 'pg';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FuelPrice, ParkingOccupancy, TrafficIncident } from '@moveau/shared-types';
 import { demoDescriptor, demoFuel, demoIncidents, demoParking, demoTrafficSegments, demoVehicles, demoAlerts } from '@moveau/provider-adapters';
 import { predictAvailability } from '@moveau/parking';
@@ -157,6 +157,23 @@ for (const harness of harnesses) {
       expect((await store.nearbyFuel({ center: TALLAWONG, radiusMetres: 100_000 })).length).toBe(10);
     });
 
+    it('finds the nearest stations that sell a fuel, however many nearer ones do not', async () => {
+      const fuel = demoFuel(NOW);
+      const station = fuel.stations[0]!;
+      const price = fuel.prices.find((p) => p.stationId === station.id && p.fuelType === 'U91')!;
+      const stations = Array.from({ length: 60 }, (_, i) => ({ ...station, id: `demo-fuel:row${i}`, providerStationId: `row${i}`, location: { lng: station.location.lng, lat: station.location.lat + i * 0.001 } }));
+      await store.saveFuel(stations, [
+        ...stations.map((s): FuelPrice => ({ ...price, stationId: s.id })),
+        { ...price, stationId: 'demo-fuel:row59', fuelType: 'LPG', centsPerLitre: 99.9 },
+      ]);
+      const query = { center: station.location, radiusMetres: 20_000, limit: 50 };
+      const lpg = await store.nearbyFuel({ ...query, fuelType: 'LPG' });
+      expect(lpg.map((r) => [r.station.id, r.prices.map((p) => p.centsPerLitre)])).toEqual([['demo-fuel:row59', [99.9]]]);
+      expect(await store.nearbyFuel({ ...query, fuelType: 'U91' })).toHaveLength(50);
+      expect(await store.nearbyFuel({ ...query, fuelType: 'DL' })).toEqual([]);
+      expect(await store.nearbyFuel(query)).toHaveLength(50);
+    });
+
     it('marks incidents ended when the provider stops reporting them, and filters by box', async () => {
       const incidents = demoIncidents(NOW);
       await store.saveIncidents(demoDescriptor.id, incidents);
@@ -300,6 +317,55 @@ describe.skipIf(!TEST_URL)('PostGIS migrations', () => {
     const { rows } = await client.query(`select ST_Distance(ST_MakePoint(151.2093, -33.8688)::geography, ST_MakePoint(150.9060, -33.6916)::geography) as d`);
     expect(Number(rows[0].d)).toBeGreaterThan(33_000);
     expect(Number(rows[0].d)).toBeLessThan(36_000);
+  });
+});
+
+describe('PostgresStore connections', () => {
+  it('logs a lost idle connection without its details, rather than ending the process, and limits waiting', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const store = new PostgresStore({ connectionString: 'postgres://someone:hunter2@db.example.test:5432/moveau' });
+    try {
+      // An 'error' event with no listener throws, which is what ended the server.
+      store.pool.emit('error', Object.assign(new Error('terminated by db.example.test hunter2'), { code: '57P01' }), undefined as never);
+      expect(warn).toHaveBeenCalledTimes(1);
+      const logged = String(warn.mock.calls[0]![0]);
+      expect(logged).toContain('57P01');
+      expect(logged).not.toMatch(/hunter2|example\.test/);
+      expect(store.pool.options).toMatchObject({ connectionTimeoutMillis: 5_000, query_timeout: 15_000 });
+    } finally {
+      warn.mockRestore();
+      await store.close();
+    }
+  });
+
+  it.skipIf(!TEST_URL)('carries on after the database closes idle and busy connections', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const store = new PostgresStore({ connectionString: TEST_URL!, maxConnections: 1 });
+    const admin = new pg.Client(connectionConfig(TEST_URL!));
+    await admin.connect();
+    const pid = async () => Number((await store.pool.query('select pg_backend_pid() as pid')).rows[0].pid);
+    try {
+      const idle = await pid();
+      await admin.query('select pg_terminate_backend($1)', [idle]);
+      await vi.waitFor(() => expect(warn).toHaveBeenCalled());
+      const next = await pid();
+      expect(next).not.toBe(idle);
+      // In a transaction, the connection is the store's own to watch.
+      const tx = (store as unknown as { tx: (work: (client: pg.PoolClient) => Promise<unknown>) => Promise<unknown> }).tx.bind(store);
+      await expect(tx(async (client) => {
+        await admin.query('select pg_terminate_backend($1)', [next]);
+        await client.query('select pg_sleep(5)');
+      })).rejects.toThrow();
+      const third = await pid();
+      expect(third).not.toBe(next);
+      // A query past its limit leaves the connection busy, so it is closed rather than reused.
+      await expect(tx((client) => client.query({ text: 'select pg_sleep(8)', query_timeout: 200 } as pg.QueryConfig))).rejects.toThrow(/timeout/);
+      expect(await pid()).not.toBe(third);
+    } finally {
+      warn.mockRestore();
+      await admin.end();
+      await store.close();
+    }
   });
 });
 

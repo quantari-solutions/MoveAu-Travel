@@ -166,8 +166,8 @@ export interface PredictionRequest {
   /** Epoch ms the user expects to arrive. */
   arriveAt: number;
   timeZone: string;
-  /** Minimum samples in the matching time slot. */
-  minSamples?: number;
+  /** Minimum separate dates with a reading in the matching time slot. */
+  minDates?: number;
   /** Width of the matching slot either side of the arrival minute. */
   slotMinutes?: number;
   /** Dates (YYYY-MM-DD) to exclude, e.g. public holidays, when arriveAt is a normal day. */
@@ -181,6 +181,7 @@ export type PredictionResult =
       lowerAvailable: number;
       upperAvailable: number;
       probabilityAtLeastOne: number;
+      /** Separate dates used, one reading each. */
       sampleSize: number;
       confidence: 'low' | 'medium' | 'high';
       modelVersion: string;
@@ -209,23 +210,30 @@ function quantile(sorted: number[], q: number): number {
 }
 
 /**
- * Same weekday, same time of day (± slot), past observations only. Reports the
- * median, the 10th-90th percentile band and the share of samples with at least
- * one free space. Refuses to guess when there are too few samples.
+ * Same weekday, same time of day (± slot), past observations only, one reading
+ * per date: the one nearest the arrival time. A day polled every minute is still
+ * one day. Reports the median, the 10th-90th percentile band and the share of
+ * dates with at least one free space. Refuses to guess when there are too few dates.
  */
 export function predictAvailability(request: PredictionRequest): PredictionResult {
-  const minSamples = request.minSamples ?? 6;
+  // Four weeks: what a car park's history backfill loads at once.
+  const minDates = request.minDates ?? 4;
   const slot = request.slotMinutes ?? 15;
   const target = slotKey(request.arriveAt, request.timeZone);
   const excluded = new Set(request.excludeDates ?? []);
-  const matching = request.history
+  const byDate = new Map<string, { available: number; apart: number }>();
+  const inSlot = request.history
     .filter((sample) => sample.observedAt < request.arriveAt && Number.isInteger(sample.available) && sample.available >= 0)
     .map((sample) => ({ sample, key: slotKey(sample.observedAt, request.timeZone) }))
-    .filter(({ key }) => key.weekday === target.weekday && Math.abs(key.minute - target.minute) <= slot && !excluded.has(key.date))
-    .map(({ sample }) => sample.available)
-    .sort((a, b) => a - b);
+    .filter(({ key }) => key.weekday === target.weekday && Math.abs(key.minute - target.minute) <= slot && !excluded.has(key.date));
+  for (const { sample, key } of inSlot) {
+    const apart = Math.abs(key.minute - target.minute);
+    const kept = byDate.get(key.date);
+    if (!kept || apart < kept.apart) byDate.set(key.date, { available: sample.available, apart });
+  }
+  const matching = [...byDate.values()].map((reading) => reading.available).sort((a, b) => a - b);
 
-  if (matching.length < minSamples) {
+  if (matching.length < minDates) {
     return { status: 'INSUFFICIENT_DATA', message: 'Insufficient data for prediction', sampleSize: matching.length, modelVersion: PREDICTION_MODEL_VERSION };
   }
   const atLeastOne = matching.filter((value) => value >= 1).length / matching.length;
@@ -238,7 +246,7 @@ export function predictAvailability(request: PredictionRequest): PredictionResul
     sampleSize: matching.length,
     confidence: matching.length >= 30 ? 'high' : matching.length >= 12 ? 'medium' : 'low',
     modelVersion: PREDICTION_MODEL_VERSION,
-    method: `Median of ${matching.length} past readings on ${target.weekday} within ±${slot} min of the arrival time.`,
+    method: `Median of ${matching.length} past days (${target.weekday}), one reading each, within ±${slot} min of the arrival time.`,
   };
 }
 

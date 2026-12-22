@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Card, Icon } from '../components';
-import { headlines, pickTip, relevantSections, type Headline, type Tip, type TipAction } from '../insights';
+import { headlines, lastWeekToDate, pickTip, relevantSections, type Headline, type Tip, type TipAction } from '../insights';
 import { planLine, useMorningPlan } from '../morning';
 import { requestProfile } from '../profileNav';
 import { DEFAULT_DASHBOARD, dashboardLayout, type DashboardLayout, type DashSection, type Settings } from '../settings';
@@ -265,7 +265,7 @@ function Spend({ thisWeek, lastWeek, electric }: { thisWeek: WeekSummary; lastWe
         <span className="spend-total">{total === null ? 'Not known' : dollarsWords(total)}</span>
         {total !== null && lastWeek.spendCents !== null ? (
           <span className={`spend-change ${total < lastWeek.spendCents ? 'good' : total > lastWeek.spendCents ? 'bad' : ''}`}>
-            {total === lastWeek.spendCents ? 'Same as last week' : `${total > lastWeek.spendCents ? '▲' : '▼'} ${dollarsWords(Math.abs(total - lastWeek.spendCents))} vs last week (${dollarsWords(lastWeek.spendCents)})`}
+            {total === lastWeek.spendCents ? 'Same as this time last week' : `${total > lastWeek.spendCents ? '▲' : '▼'} ${dollarsWords(Math.abs(total - lastWeek.spendCents))} vs this time last week (${dollarsWords(lastWeek.spendCents)})`}
           </span>
         ) : null}
       </div>
@@ -286,7 +286,7 @@ function Spend({ thisWeek, lastWeek, electric }: { thisWeek: WeekSummary; lastWe
             </span>
             <span className="spend-figures">
               <strong>{part.now === null ? 'Not known' : dollarsWords(part.now)}</strong>
-              {part.before !== null ? <span>last week {dollarsWords(part.before)}</span> : null}
+              {part.before !== null ? <span>by now last week {dollarsWords(part.before)}</span> : null}
             </span>
           </li>
         ))}
@@ -301,7 +301,7 @@ function Spend({ thisWeek, lastWeek, electric }: { thisWeek: WeekSummary; lastWe
 /** Help in an emergency: two big buttons, and where you are to read out. */
 function SafetyActions() {
   const { fix } = useLocation();
-  const share = useLiveShare(fix);
+  const share = useLiveShare();
   const [sharing, setSharing] = useState(false);
   const where = fix ? `${Math.abs(fix.lat).toFixed(5)}° ${fix.lat < 0 ? 'S' : 'N'}, ${Math.abs(fix.lng).toFixed(5)}° ${fix.lng < 0 ? 'W' : 'E'}` : null;
   return (
@@ -492,10 +492,12 @@ export function DashboardSections({ settings, update, go, nearby, places }: { se
   const [customising, setCustomising] = useState(false);
   const now = Date.now();
   const { thisWeek, lastWeek, from } = thisAndLastWeek(log, now);
+  // Last week up to this same day and time: a part week is only ever compared with the same part of the one before.
+  const toDate = lastWeekToDate(log, now);
   const layout = dashboardLayout(settings.dashboard);
   const line = planLine(plan, now);
   const relevant = relevantSections({ thisWeek, hasLog: log.length > 0, hasPlan: line !== null });
-  const tip = pickTip({ thisWeek, lastWeek, routine: settings.routine, weeklyBudget: settings.weeklyBudget, vehicleKind: settings.vehicleKind, travelStyle: settings.travelStyle, hasCar: settings.car.trim() !== '' });
+  const tip = pickTip({ thisWeek, lastWeek, toDate, routine: settings.routine, weeklyBudget: settings.weeklyBudget, vehicleKind: settings.vehicleKind, travelStyle: settings.travelStyle, hasCar: settings.car.trim() !== '' });
   const empty: DashSection[] = [
     ...(relevant.today ? [] : (['today'] as DashSection[])),
     ...(thisWeek.trips ? [] : (['numbers'] as DashSection[])),
@@ -511,11 +513,11 @@ export function DashboardSections({ settings, update, go, nearby, places }: { se
   };
   const body: Record<DashSection, ReactNode> = {
     today: line ? <Today line={line} warning={plan?.warnings[0] ?? null} onOpen={() => act('routine')} /> : null,
-    numbers: <Numbers list={headlines(thisWeek, lastWeek, settings.weeklyBudget)} />,
+    numbers: <Numbers list={headlines(thisWeek, lastWeek, settings.weeklyBudget, toDate)} />,
     tip: tip ? <TipCard tip={tip} onAction={act} /> : null,
     modes: <ModeBar week={thisWeek} />,
     safety: <SafetyActions />,
-    details: <Details log={log} thisWeek={thisWeek} lastWeek={lastWeek} from={from} electric={settings.vehicleKind === 'electric'} />,
+    details: <Details log={log} thisWeek={thisWeek} lastWeek={toDate} from={from} electric={settings.vehicleKind === 'electric'} />,
     nearby,
     places,
   };

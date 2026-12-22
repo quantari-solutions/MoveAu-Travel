@@ -14,6 +14,11 @@ export const NETWORK_GAP = 'Live public transport trips need the Transport for N
 export const FOOD_GAP = 'Food suggestions need a places provider, which is not connected yet.';
 export const NO_PREFERENCES_NOTE = 'Tell MoveAU what you like to eat in Profile and these will suit you.';
 
+const PARK_AND_RIDE_READ_GAP = 'Park&Ride car parks could not be read just now, so this plan may be missing one.';
+const PARKING_READ_GAP = 'Car parks near the destination could not be read just now.';
+const FUEL_READ_GAP = 'Fuel prices could not be read just now.';
+const DELAYS_READ_GAP = 'Delays and incidents could not all be read just now, so there may be some this plan does not list.';
+
 const pointSchema = { type: 'object', additionalProperties: false, required: ['lng', 'lat'], properties: { lng: lngSchema, lat: latSchema } } as const;
 /** The chosen route's shape, thinned by the app, so food on the way follows the road rather than the straight line. */
 const viaSchema = { type: 'array', minItems: 2, maxItems: 80, items: pointSchema, description: 'Points along the chosen driving route, start to end (at most 80).' } as const;
@@ -38,6 +43,22 @@ async function placesFor(food: FoodPlaces | null, path: LngLat[], to: LngLat): P
   const byId = new Map<string, FoodPlace>();
   for (const place of [...(onTheWay ?? []), ...(atEnd ?? [])]) byId.set(place.id, place);
   return [...byId.values()];
+}
+
+/** How long a finished plan waits for places to eat before it goes out without them. */
+export const FOOD_WAIT_MS = 2_000;
+
+/** The answer when it comes within `ms`; null when it is late. */
+async function within<T>(answer: Promise<T | null>, ms: number): Promise<T | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), ms);
+  });
+  try {
+    return await Promise.race([answer, late]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 const placeSchema = {
@@ -206,32 +227,49 @@ export function tripRoutes(app: FastifyInstance, context: AppContext, deps: { li
       const middle = { lng: (from.lng + to.lng) / 2, lat: (from.lat + to.lat) / 2 };
       const demo = context.config.DATA_MODE !== 'live';
       const path = body.via ?? [from, to];
-      const [parkAndRide, destinationParking, fuel, alerts, incidents, segments, curated, places] = await Promise.all([
-        context.store.nearbyParking({ center: from, radiusMetres: 15_000, limit: 30, categories: ['park_and_ride'] }),
-        context.store.nearbyParking({ center: to, radiusMetres: 1_500, limit: 20 }),
-        context.store.nearbyFuel({ center: middle, radiusMetres: Math.min(60_000, direct / 2 + 6_000), limit: 100, fuelType: vehicle.fuelType }),
-        context.store.alerts(),
-        context.store.incidents({ bbox }),
-        context.store.segments({ bbox }),
-        curatedCommute(context, from, to, now),
-        demo || body.suggestFood === false ? Promise.resolve(null) : placesFor(deps.food ?? null, path, to),
+      // Places to eat are looked up alongside the plan, never ahead of it: a busy food source must not hold it up.
+      const foodLookup = demo || body.suggestFood === false ? Promise.resolve(null) : placesFor(deps.food ?? null, path, to).catch(() => null);
+      // A read that fails leaves its part of the plan out, and the plan says so.
+      const gaps = new Set<string>();
+      const optional = async <T>(part: string, gap: string, read: () => Promise<T>): Promise<T | null> => {
+        try {
+          return await read();
+        } catch (error) {
+          // The part and the kind of error only: no places in the log.
+          request.log.warn({ event: 'trip-read', part, ok: false, failure: error instanceof Error ? error.name : 'error' });
+          gaps.add(gap);
+          return null;
+        }
+      };
+      // A station picked without its stop id (an OpenStreetMap result, or a remembered trip) gets it looked up, so station to station still means the stop itself.
+      const stopIdOf = async (end: { name?: string; stopId?: string }, location: LngLat): Promise<string | null> => {
+        if (!deps.live || demo) return null;
+        if (end.stopId) return end.stopId;
+        if (!deps.live.tfnsw || !end.name || !/\b(station|wharf|interchange)\b/i.test(end.name)) return null;
+        return findStopId(deps.live.tfnsw, end.name, location);
+      };
+      const [parkAndRideRead, destinationParkingRead, fuelRead, alerts, incidents, segments, curated, fromStopId, toStopId] = await Promise.all([
+        optional('park-and-ride', PARK_AND_RIDE_READ_GAP, () => context.store.nearbyParking({ center: from, radiusMetres: 15_000, limit: 30, categories: ['park_and_ride'] })),
+        optional('destination-parking', PARKING_READ_GAP, () => context.store.nearbyParking({ center: to, radiusMetres: 1_500, limit: 20 })),
+        optional('fuel', FUEL_READ_GAP, () => context.store.nearbyFuel({ center: middle, radiusMetres: Math.min(60_000, direct / 2 + 6_000), limit: 100, fuelType: vehicle.fuelType })),
+        optional('alerts', DELAYS_READ_GAP, () => context.store.alerts()),
+        optional('incidents', DELAYS_READ_GAP, () => context.store.incidents({ bbox })),
+        optional('segments', DELAYS_READ_GAP, () => context.store.segments({ bbox })),
+        optional('demo-commute', PARK_AND_RIDE_READ_GAP, () => curatedCommute(context, from, to, now)),
+        stopIdOf(body.from, from),
+        stopIdOf(body.to, to),
       ]);
+      const parkAndRide = parkAndRideRead ?? [];
       const fresh = <T extends { occupancy: Parameters<typeof freshen>[0] }>(records: T[]) => records.map((record) => ({ ...record, occupancy: freshen(record.occupancy, now) }));
       const timeKind = body.timeKind ?? 'depart';
       // Live public transport, Park&Ride and road routes, when the server has them. Sample-data mode keeps its own network.
-      // A station picked without its stop id (an OpenStreetMap result, or a remembered trip) gets it looked up, so station to station still means the stop itself.
-      const stopIdOf = async (end: { name?: string; stopId?: string }, location: LngLat): Promise<string | null> => {
-        if (end.stopId) return end.stopId;
-        if (demo || !deps.live?.tfnsw || !end.name || !/\b(station|wharf|interchange)\b/i.test(end.name)) return null;
-        return findStopId(deps.live.tfnsw, end.name, location);
-      };
-      const [fromStopId, toStopId] = deps.live && !demo ? await Promise.all([stopIdOf(body.from, from), stopIdOf(body.to, to)]) : [null, null];
       const gathered = deps.live && !demo
         ? await gatherLiveTrip(
             { ...deps.live, log: (event) => request.log.info(event) },
-            { from: { ...from, stopId: fromStopId }, to: { ...to, stopId: toStopId }, fromName: body.from.name, toName: body.to.name, at, timeKind, parkAndRide: fresh(parkAndRide).filter((record) => !record.facility.source.synthetic) },
+            { from: { ...from, stopId: fromStopId }, to: { ...to, stopId: toStopId }, fromName: body.from.name, toName: body.to.name, at, timeKind, now, parkAndRide: parkAndRideRead && fresh(parkAndRideRead).filter((record) => !record.facility.source.synthetic) },
           )
         : null;
+      const places = await within(foodLookup, FOOD_WAIT_MS);
       // Station to station: the traveller named both stops, so the answer is the services between them and nothing else.
       const stationToStation = !!fromStopId && !!toStopId && !demo;
       const tripRequest: TripRequest = {
@@ -244,23 +282,30 @@ export function tripRoutes(app: FastifyInstance, context: AppContext, deps: { li
         suggestFood: body.suggestFood ?? true,
         opalCard: body.opalCard ?? 'adult',
       };
-      const briefing = planTrip(tripRequest, {
+      const planned = planTrip(tripRequest, {
         now,
         live: gathered?.live ?? null,
         roads: gathered?.roads ?? {},
         network: demo ? DEMO_NETWORK : null,
         networkGap: NETWORK_GAP,
         parkAndRide: fresh(parkAndRide),
-        destinationParking: fresh(destinationParking),
-        fuel,
-        alerts,
-        incidents,
-        segments,
+        destinationParking: fresh(destinationParkingRead ?? []),
+        fuel: fuelRead ?? [],
+        alerts: alerts ?? [],
+        incidents: incidents ?? [],
+        segments: segments ?? [],
         food: demo ? demoFoodPlaces(now) : places,
         foodGap: deps.food ? FOOD_PLACES_GAP : FOOD_GAP,
-        curated,
+        curated: curated ?? [],
         ...(body.via ? { path: body.via } : {}),
       });
+      // What could not be read is said to be unread, not said to be missing.
+      const briefing = {
+        ...planned,
+        ...(destinationParkingRead ? {} : { parking: { ...planned.parking, note: PARKING_READ_GAP } }),
+        ...(fuelRead || !planned.fuel ? {} : { fuel: { ...planned.fuel, note: FUEL_READ_GAP } }),
+        notices: [...planned.notices, ...gaps],
+      };
       // Station to station: only the services between the two stops; no Park&Ride, walk or cycle around them.
       const answer = stationToStation ? { ...briefing, modes: briefing.modes.filter((mode) => mode.kind === 'public_transport') } : briefing;
       return envelope(context, places ? { ...answer, notices: [...answer.notices, OVERPASS_ATTRIBUTION] } : answer);

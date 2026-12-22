@@ -3,6 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import { loadConfig } from '@moveau/configuration';
 import { MemoryStore, seedStore } from '@moveau/database';
 import type { Cuisine, FoodPlace } from '@moveau/shared-types';
+import { FOOD_PLACES_GAP } from '../src/food-places';
 import { FOOD_GAP, NETWORK_GAP } from '../src/routes/trips';
 import { buildServer } from '../src/index';
 
@@ -131,5 +132,46 @@ describe('places to eat from OpenStreetMap', () => {
     expect((await off.inject({ method: 'POST', url: '/api/v1/trips/food', payload: { near: MARTIN_PLACE.location } })).json().data.note).toBe(FOOD_GAP);
     expect((await off.inject({ method: 'POST', url: '/api/v1/trips/food', payload: {} })).statusCode).toBe(400);
     await off.close();
+  });
+});
+
+describe('a plan when an extra is slow or fails', () => {
+  const live = (store: MemoryStore, foodPlaces: { near: () => Promise<FoodPlace[] | null>; along: () => Promise<FoodPlace[] | null> } | null) =>
+    buildServer({ config: loadConfig({ DATA_MODE: 'live' }), store, now: () => NOW, assistantUnderstander: null, foodPlaces });
+
+  it('goes out without food, and without inventing any, when the food source is slow', async () => {
+    const never = () => new Promise<FoodPlace[] | null>(() => undefined);
+    const server = await live(new MemoryStore({ now: () => NOW }), { near: never, along: never });
+    const started = Date.now();
+    const { status, body } = await plan(server, { from: CASTLE_HILL, to: CHATSWOOD });
+    expect(status).toBe(200);
+    expect(Date.now() - started).toBeLessThan(4_000);
+    expect(body.data.food).toMatchObject({ onTheWay: [], nearDestination: [], note: FOOD_PLACES_GAP });
+    expect(body.data.modes.find((mode: { kind: string }) => mode.kind === 'drive').available).toBe(true);
+    await server.close();
+  });
+
+  it('goes out without food when the food lookup throws', async () => {
+    const broken = () => Promise.reject(new Error('broken'));
+    const server = await live(new MemoryStore({ now: () => NOW }), { near: broken, along: broken });
+    const { status, body } = await plan(server, { from: CASTLE_HILL, to: CHATSWOOD });
+    expect(status).toBe(200);
+    expect(body.data.food.note).toBe(FOOD_PLACES_GAP);
+    await server.close();
+  });
+
+  it('says what could not be read when the database fails, instead of failing or calling it missing', async () => {
+    const store = new MemoryStore({ now: () => NOW });
+    const down = () => Promise.reject(new Error('connection lost'));
+    Object.assign(store, { nearbyParking: down, nearbyFuel: down, alerts: down, incidents: down, segments: down });
+    const server = await live(store, null);
+    const { status, body } = await plan(server, { from: CASTLE_HILL, to: CHATSWOOD });
+    expect(status).toBe(200);
+    expect(body.data.modes.find((mode: { kind: string }) => mode.kind === 'drive').available).toBe(true);
+    const notices = body.data.notices.join(' ');
+    for (const text of [/Park&Ride car parks could not be read/, /Car parks near the destination could not be read/, /Fuel prices could not be read/, /Delays and incidents could not all be read/]) expect(notices).toMatch(text);
+    expect(body.data.parking.note).toMatch(/could not be read/);
+    expect(body.data.fuel.note).toMatch(/could not be read/);
+    await server.close();
   });
 });

@@ -258,6 +258,16 @@ export function Directions({
   const [selected, setSelected] = useState(0);
   const [loading, setLoading] = useState(false);
   const [routeNote, setRouteNote] = useState<string | null>(null);
+  // Routes belong to the trip they were asked for: when the start, destination, stops or choices change outside guidance,
+  // the old ones go before anything is drawn, so a card (or an automatic start) can never lead to the previous place.
+  const planKey = `${from ? `${from.location.lng},${from.location.lat}` : 'here'}>${to ? `${to.location.lng},${to.location.lat}` : ''}|${stopKey}|${mode}|${preference}|${tolls}`;
+  const [plannedFor, setPlannedFor] = useState(planKey);
+  if (stage !== 'navigate' && plannedFor !== planKey) {
+    setPlannedFor(planKey);
+    setRoutes(null);
+    setSelected(0);
+    setRouteNote(null);
+  }
   const [progress, setProgress] = useState<Progress | null>(null);
   const [liveIncidents, setLiveIncidents] = useState<RouteIncident[]>([]);
   const [arrived, setArrived] = useState(false);
@@ -399,7 +409,17 @@ export function Directions({
     if (stage === 'search') void startLocation();
   }, [stage]);
 
+  /** Counts Enter presses: an answer counts only while nothing was typed, tapped or left since. */
+  const submitAsk = useRef(0);
+  useEffect(
+    () => () => {
+      submitAsk.current += 1;
+    },
+    [query, editing, stage],
+  );
+
   const choose = (place: Place) => {
+    submitAsk.current += 1;
     tap();
     if (editing === 'from') setFrom(place);
     else if (editing === 'stop') {
@@ -415,8 +435,14 @@ export function Directions({
   const start = from?.location ?? (fix ? { lng: fix.lng, lat: fix.lat } : null);
   const haveStart = start !== null;
   const [retry, setRetry] = useState(0);
+  /** Counts route requests: only the latest answer is used, and only while the routes are being chosen. */
+  const routeAsk = useRef(0);
+  const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const loadRoutes = useCallback(
     async (begin: { lng: number; lat: number }, end: Place, travel: TravelMode, via: Place[] = []) => {
+      routeAsk.current += 1;
+      const ticket = routeAsk.current;
+      const outOfDate = () => ticket !== routeAsk.current || stageRef.current !== 'preview';
       setLoading(true);
       setRouteNote(null);
       origin.current = begin;
@@ -425,6 +451,7 @@ export function Directions({
         const fresh = freshRoute.current;
         freshRoute.current = false;
         let answer = await trackRefresh(api.directions(fresh ? { ...ask, fresh } : ask));
+        if (outOfDate()) return;
         // A driving route through a reported road closure is asked for again, keeping away from the closure; the
         // clear routes come first, and the route through the closure stays listed last in case nothing else works.
         const closed = travel === 'drive' ? closuresOn(answer.data.routes[0]?.incidents ?? []) : [];
@@ -437,6 +464,7 @@ export function Directions({
             // The first answer stands; its closure is shown on the card and spoken on the way.
           }
         }
+        if (outOfDate()) return;
         setRoutes(answer.data.routes);
         setRouteCredit(answer.meta.notices.find((notice) => notice.startsWith('Route and directions')) ?? null);
         // A Refresh keeps the route the traveller picked, when there still is one.
@@ -444,6 +472,7 @@ export function Directions({
         // Remembered on this device only, for the History tab.
         rememberTrip({ from: { name: from?.name ?? 'My location', location: from ? from.location : null }, to: { name: end.name, location: end.location }, at: Date.now(), kind: travel === 'drive' ? 'drive' : 'transit' });
       } catch (error) {
+        if (outOfDate()) return;
         setRoutes(null);
         const status = error instanceof ApiRequestError ? error.status : -1;
         setRouteNote(
@@ -456,10 +485,10 @@ export function Directions({
         if (status !== 422) {
           if (status !== 0 && status !== 503) recordProblem('directions', (error as Error).message, { report: true });
           // Google refusing is a setting on the key: asked again once a minute, not every 20 seconds.
-          setTimeout(() => setRetry((value) => value + 1), status === 0 ? 8_000 : status === 503 ? 60_000 : 20_000);
+          retryTimer.current = setTimeout(() => setRetry((value) => value + 1), status === 0 ? 8_000 : status === 503 ? 60_000 : 20_000);
         }
       } finally {
-        setLoading(false);
+        if (ticket === routeAsk.current) setLoading(false);
       }
     },
     [preference, tolls],
@@ -467,6 +496,11 @@ export function Directions({
   useEffect(() => {
     if (stage !== 'preview' || !to || !haveStart) return;
     void loadRoutes(start!, to, mode, stopsRef.current);
+    return () => {
+      routeAsk.current += 1;
+      if (retryTimer.current) clearTimeout(retryTimer.current);
+      retryTimer.current = null;
+    };
     // A new position does not reload the preview; the route starts where the traveller was when it was asked for. Refresh does.
   }, [stage, to, from, mode, haveStart, retry, loadRoutes, stopKey, refreshed]);
 
@@ -503,7 +537,8 @@ export function Directions({
   const [quickFuel, setQuickFuel] = useState<number | null | undefined>(undefined);
   const quickFuelKey = start ? `${start.lng.toFixed(2)},${start.lat.toFixed(2)}|${settings.fuelType}` : null;
   useEffect(() => {
-    if (!quickFuelKey || !start) return;
+    // Only the route cards use it: not asked while searching or driving.
+    if (stage !== 'preview' || !quickFuelKey || !start) return;
     let cancelled = false;
     setQuickFuel(undefined);
     api
@@ -518,7 +553,7 @@ export function Directions({
       cancelled = true;
     };
     // Asked again only when the start moves about a kilometre or the fuel type changes.
-  }, [quickFuelKey]);
+  }, [stage, quickFuelKey]);
   startRef.current = start;
   useEffect(() => {
     const begin = startRef.current;
@@ -532,6 +567,7 @@ export function Directions({
     briefingRefresh.current = key;
     if (!again) setBriefing(null);
     let cancelled = false;
+    let answered = false;
     const preferences = foodToSend(settings);
     trackRefresh(api
       .planTrip({
@@ -543,7 +579,9 @@ export function Directions({
         ...opalCardToSend(settings),
       }))
       .then((answer) => {
-        if (!cancelled) setBriefing(answer.data);
+        if (cancelled) return;
+        answered = true;
+        setBriefing(answer.data);
       })
       .catch((error: unknown) => {
         if (cancelled) return;
@@ -553,6 +591,8 @@ export function Directions({
       });
     return () => {
       cancelled = true;
+      // Left before the answer: asked again on coming back.
+      if (!answered && briefingKey.current === key) briefingKey.current = null;
     };
   }, [stage, to, from, haveStart, settings, refreshed]);
 
@@ -564,17 +604,21 @@ export function Directions({
     foodKey.current = key;
     setFood(null);
     let cancelled = false;
+    let answered = false;
     const preferences = foodToSend(settings);
     api
       .foodSuggest({ along: thinPath(route.geometry), minutes: Math.max(1, Math.round(route.durationSeconds / 60)), ...(preferences ? { food: preferences } : {}) })
       .then((answer) => {
-        if (!cancelled) setFood(answer.data);
+        if (cancelled) return;
+        answered = true;
+        setFood(answer.data);
       })
       .catch(() => {
         if (!cancelled) foodKey.current = null;
       });
     return () => {
       cancelled = true;
+      if (!answered && foodKey.current === key) foodKey.current = null;
     };
   }, [stage, mode, route, to, settings]);
 
@@ -659,6 +703,8 @@ export function Directions({
   const beginNavigation = (chosen: Route | null = route) => {
     if (!chosen) return;
     const route = chosen;
+    // A route answer still on its way must not replace the route being followed.
+    routeAsk.current += 1;
     tap();
     const along = cumulative(route.geometry);
     const picks = route.mode === 'drive' ? (food?.onTheWay ?? briefing?.food?.onTheWay ?? []) : [];
@@ -713,6 +759,7 @@ export function Directions({
   const reroute = useCallback(
     async (here: { lng: number; lat: number }, words = 'Rerouting.') => {
       if (!to || !nav.current) return;
+      const trip = routeAsk.current;
       nav.current.lastReroute = Date.now();
       setRerouting(true);
       say(words);
@@ -724,7 +771,8 @@ export function Directions({
         const avoid = travel === 'drive' ? closuresAhead(liveIncidentsRef.current, along) : [];
         const answer = await api.directions({ from: here, to: to.location, ...(via.length ? { via } : {}), mode: travel, alternatives: false, preference: travel === 'drive' ? preference : 'fastest', ...(travel === 'drive' ? { tolls, ...movingHeading(fixRef.current) } : {}), ...(avoid.length ? { avoid } : {}), purpose: 'reroute' });
         const next = answer.data.routes[0];
-        if (!next || !nav.current) return;
+        // An answer for a trip that has ended is not followed on the next one.
+        if (!next || !nav.current || trip !== routeAsk.current) return;
         follow(next);
       } catch (error) {
         if (!(error instanceof ApiRequestError && error.status === 0)) recordProblem('reroute', (error as Error).message, { report: true });
@@ -778,9 +826,11 @@ export function Directions({
     async (query: string): Promise<string> => {
       const words = spokenQuery(query);
       const current = routeRef.current;
+      // The routes are still loading: a stop asked for now must not become the destination.
+      if (to && !current) return 'Still finding the route. Ask me again in a moment.';
       if (!to || !current) {
         const found = await searchPlaces(query, fixRef.current);
-        const place = found[0];
+        const place = rankPlaces(found, query, fixRef.current, mode === 'drive' ? 'drive' : 'transit')[0];
         if (!place) return `I couldn't find ${words} near you.`;
         setTo(place);
         setStage('preview');
@@ -813,7 +863,7 @@ export function Directions({
       const ahead = driving ? ` It's about ${spokenDistance(best.metresAlong - here)} ahead.` : '';
       return `Adding ${best.place.name} as a stop${off}.${ahead}`;
     },
-    [to, stage, reroute],
+    [to, stage, mode, reroute],
   );
   const foodWords = (picks: FoodPick[]) => picks.slice(0, 3).map((pick) => `${pick.place.name}${pick.why ? `, ${pick.why}` : ''}`).join('. ');
   useCommands(
@@ -908,7 +958,8 @@ export function Directions({
             return addAlong(command.query);
           case 'stop': {
             const current = routeRef.current;
-            if (!to || !current) return 'Tell me where to go first.';
+            if (!to) return 'Tell me where to go first.';
+            if (!current) return 'Still finding the route. Ask me again in a moment.';
             const place = command.place;
             if (stopsRef.current.some((stop) => stop.name === place.name && Math.abs(stop.location.lat - place.location.lat) < 0.001)) return `${place.name} is already a stop.`;
             if (stopsRef.current.length >= MAX_STOPS) return `You already have ${MAX_STOPS} stops.`;
@@ -1203,10 +1254,11 @@ export function Directions({
   }, [stage]);
   const acceptFoodOffer = () => {
     const current = routeRef.current;
-    if (!foodOffer || !current) return;
+    if (!foodOffer) return;
     tap();
     if (stopsRef.current.length < MAX_STOPS) {
-      const next = insertByRoute(stopsRef.current, placeOfPick(foodOffer), current.geometry);
+      // While the routes load again there is no line to place it by, so it goes last.
+      const next = current ? insertByRoute(stopsRef.current, placeOfPick(foodOffer), current.geometry) : [...stopsRef.current, placeOfPick(foodOffer)];
       stopsRef.current = next;
       setStops(next);
     }
@@ -1506,14 +1558,19 @@ export function Directions({
       event.preventDefault();
       const q = query.trim();
       if (q.length < 2) return;
+      submitAsk.current += 1;
+      const ask = submitAsk.current;
       searchPlaces(q, fixRef.current)
         .then((found) => {
+          if (ask !== submitAsk.current) return;
           const best = rankPlaces(found, q, fixRef.current, mode === 'drive' ? 'drive' : 'transit')[0];
           if (best) choose(best);
           else setSearchNote('No places found in Australia. Try a street address, suburb or the name of a place.');
         })
         .catch(() => {
-          if (results?.[0]) choose(results[0]);
+          if (ask !== submitAsk.current) return;
+          const best = rankPlaces(results ?? [], q, fixRef.current, mode === 'drive' ? 'drive' : 'transit')[0];
+          if (best) choose(best);
           else setSearchNote("Place search isn't answering just now. Try again in a moment.");
         });
     };
@@ -1531,7 +1588,7 @@ export function Directions({
               enterKeyHint="search"
               autoComplete="off"
               value={query}
-              placeholder={editing === 'from' ? 'Start from…' : editing === 'stop' ? 'Add a stop: a place, address or "petrol"' : 'Search for a place or address'}
+              placeholder={editing === 'from' ? 'Start from…' : editing === 'stop' ? 'Place, address or "petrol"' : 'Search place or address'}
               aria-label={editing === 'from' ? 'Where to start from' : editing === 'stop' ? 'Add a stop' : 'Where to'}
               onChange={(event) => setQuery(event.target.value)}
             />
@@ -1673,7 +1730,7 @@ export function Directions({
                     {trafficText(item) ? <span className="dir-route-traffic">{trafficText(item)}</span> : null}
                     <span className="dir-route-cost">{mode === 'drive' ? (briefing || quickFuel !== undefined ? driveCostText(item.distanceMetres / 1000, settings.consumption, fuelPrice, tollText(item.toll)) : 'Working out the fuel cost…') : 'Free'}</span>
                     <span className="dir-route-tags">
-                      {count ? <span className="tag bad">{count} incident{count === 1 ? '' : 's'}</span> : <span className="tag good">No incidents</span>}
+                      {count ? <span className="tag bad">{count} incident{count === 1 ? '' : 's'}</span> : item.incidentsChecked === true ? <span className="tag good">No incidents</span> : item.incidentsChecked === false ? <span className="tag neutral">Incidents not checked</span> : null}
                       {mode === 'drive' && cameras ? <span className="tag camera">{cameras} camera{cameras === 1 ? '' : 's'}</span> : null}
                     </span>
                   </span>

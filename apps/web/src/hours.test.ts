@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { openingWarning } from './hours';
+import { hoursOf, openingWarning } from './hours';
 
 const night = Date.parse('2026-12-16T22:00:00+11:00');
 const at = (hhmm: string, day = '2026-12-16') => Date.parse(`${day}T${hhmm}:00+11:00`);
@@ -19,6 +19,21 @@ describe('opening hours before a trip', () => {
     expect(openingWarning(hours({ businessStatus: 'CLOSED_TEMPORARILY' }), night)?.text).toMatch(/temporarily/);
     expect(openingWarning(hours({}), night)).toBeNull();
     expect(openingWarning(null, night)).toBeNull();
+  });
+  it('stays quiet when it closes and opens again before you arrive', () => {
+    const shop = hours({ openNow: true, nextCloseAt: at('17:00'), nextOpenAt: at('09:00', '2026-12-17') });
+    expect(openingWarning(shop, at('14:00'), at('10:00', '2026-12-17'))).toBeNull();
+    // Also when it closes within minutes: the visit is tomorrow.
+    expect(openingWarning(shop, at('16:50'), at('10:00', '2026-12-17'))).toBeNull();
+    // In between, it is shut.
+    expect(openingWarning(shop, at('14:00'), at('18:00'))?.tone).toBe('bad');
+    expect(openingWarning(shop, at('14:00'), at('08:30', '2026-12-17'))?.tone).toBe('bad');
+  });
+  it('never shows one place the hours of the last', () => {
+    const held = { id: 'a', hours: hours({ openNow: false }) };
+    expect(hoursOf('a', held)?.openNow).toBe(false);
+    expect(hoursOf('b', held)).toBeNull();
+    expect(hoursOf(null, held)).toBeNull();
   });
   it('stays quiet when it opens before you arrive', () => {
     expect(openingWarning(hours({ openNow: false, nextOpenAt: at('22:15'), nextCloseAt: at('23:30') }), night, at('22:30'))).toBeNull();

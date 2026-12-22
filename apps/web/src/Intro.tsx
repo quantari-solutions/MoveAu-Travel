@@ -1,5 +1,8 @@
 import { useEffect, useRef } from 'react';
-import { createCinema } from './introCinema';
+import type { createCinema } from './introCinema';
+
+/** Builds the film's 3D scene on a canvas. The app fetches it (with three.js) only when the whole film is to play. */
+export type CinemaMaker = typeof createCinema;
 import { playIntroSound } from './introSound';
 import { CITY_AT, CONVERGE_AT, frameAt, INTRO_MS, LOGO_AT, SHORT_MS, shortFrameAt, STILL_MS, stillReason, type IntroMode, type StillReason } from './introTimeline';
 import { tap } from './native';
@@ -62,7 +65,7 @@ export function introStatus(): string {
  * phone, or without WebGL, a still card shows instead. Sound is off unless
  * turned on in Profile. The app loads underneath the whole time.
  */
-export function Intro({ mode, sound = false, replay = false, onDone }: { mode: IntroMode; sound?: boolean; /** Asked for from Profile: play the film whatever the phone's settings. */ replay?: boolean; onDone: () => void }) {
+export function Intro({ mode, sound = false, replay = false, cinema: makeCinema = null, onDone }: { mode: IntroMode; sound?: boolean; /** The film's scene builder; without it the still card shows. */ cinema?: CinemaMaker | null; /** Asked for from Profile: play the film whatever the phone's settings. */ replay?: boolean; onDone: () => void }) {
   const root = useRef<HTMLDivElement>(null);
   const done = useRef(false);
 
@@ -86,7 +89,7 @@ export function Intro({ mode, sound = false, replay = false, onDone }: { mode: I
 
     const still = mode === 'full' && !replay && thisPhone() !== null;
     const builtAt = performance.now();
-    const cinema = mode === 'full' && !still ? createCinema(scene) : null;
+    const cinema = mode === 'full' && !still && makeCinema ? makeCinema(scene) : null;
     const buildMs = Math.round(performance.now() - builtAt);
     const film = cinema !== null;
     if (mode === 'full' && !still) {
@@ -288,7 +291,7 @@ export function Intro({ mode, sound = false, replay = false, onDone }: { mode: I
     };
     raf = requestAnimationFrame(loop);
     return cleanup;
-  }, [mode, sound, replay, onDone]);
+  }, [mode, sound, replay, makeCinema, onDone]);
 
   // A tap ends it; a drag only moves the camera.
   const press = useRef<{ x: number; y: number; at: number } | null>(null);

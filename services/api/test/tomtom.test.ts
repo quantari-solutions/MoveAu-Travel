@@ -168,6 +168,62 @@ describe('the TomTom client', () => {
     expect(calls).toHaveLength(1);
   });
 
+  describe('incidents when TomTom cannot be asked', () => {
+    const BOX: [number, number, number, number] = [151.0, -33.9, 151.2, -33.8];
+    const minutes = (count: number) => count * 60_000;
+    const incident = (id: string, endTime: string | null) => ({ geometry: { type: 'Point', coordinates: [151.1, -33.85] }, properties: { id, iconCategory: 1, endTime } });
+    const both = () => Response.json({ incidents: [incident('ends', new Date(NOW + minutes(8)).toISOString()), incident('open', null)] });
+
+    it('stands in with the last answer for 15 minutes at the cap, without incidents past their clearance time', async () => {
+      const calls: string[] = [];
+      let now = NOW;
+      const tomtom = new TomTom({ apiKey: 'k', dailyRequests: 1, fetch: fakeFetch(both, calls), now: () => now });
+      const ids = async () => (await tomtom.incidents(BOX)).map((item) => item.id);
+      expect(await ids()).toEqual(['tomtom:ends', 'tomtom:open']);
+      now = NOW + minutes(6);
+      expect(await ids()).toEqual(['tomtom:ends', 'tomtom:open']);
+      now = NOW + minutes(9);
+      expect(await ids()).toEqual(['tomtom:open']);
+      now = NOW + minutes(16);
+      expect(await ids()).toEqual([]);
+      // The cap still holds.
+      expect(calls).toHaveLength(1);
+    });
+
+    it('drops an incident past its clearance time from an answer still being reused', async () => {
+      let now = NOW;
+      const tomtom = new TomTom({ apiKey: 'k', dailyRequests: 10, fetch: fakeFetch(() => Response.json({ incidents: [incident('ends', new Date(NOW + minutes(2)).toISOString())] }), []), now: () => now });
+      expect(await tomtom.incidents(BOX)).toHaveLength(1);
+      now = NOW + minutes(3);
+      expect(await tomtom.incidents(BOX)).toEqual([]);
+    });
+
+    it('remembers a failure for a minute, for every box, then asks again', async () => {
+      const calls: string[] = [];
+      let now = NOW;
+      let up = false;
+      const tomtom = new TomTom({ apiKey: 'k', dailyRequests: 10, fetch: fakeFetch(() => { if (!up) throw new TypeError('fetch failed'); return both(); }, calls), now: () => now });
+      expect(await tomtom.incidents(BOX)).toEqual([]);
+      now = NOW + 30_000;
+      expect(await tomtom.incidents(BOX)).toEqual([]);
+      expect(await tomtom.incidents([150.0, -33.9, 150.2, -33.8])).toEqual([]);
+      expect(calls).toHaveLength(1);
+      up = true;
+      now = NOW + 61_000;
+      expect(await tomtom.incidents(BOX)).toHaveLength(2);
+      expect(calls).toHaveLength(2);
+    });
+
+    it('a request TomTom refuses holds back that box only', async () => {
+      const calls: string[] = [];
+      const tomtom = new TomTom({ apiKey: 'k', dailyRequests: 10, fetch: fakeFetch((url) => (url.includes('bbox=151') ? Response.json({}, { status: 400 }) : both()), calls), now: () => NOW });
+      expect(await tomtom.incidents(BOX)).toEqual([]);
+      expect(await tomtom.incidents(BOX)).toEqual([]);
+      expect(await tomtom.incidents([150.0, -33.9, 150.2, -33.8])).toHaveLength(2);
+      expect(calls).toHaveLength(2);
+    });
+  });
+
   it('asks with a plain GET, and POSTs only with closures to keep away from; logs which parameter TomTom refuses, without numbers', async () => {
     const methods: string[] = [];
     const logs: Array<Record<string, unknown>> = [];

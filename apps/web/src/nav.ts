@@ -43,24 +43,70 @@ export interface Snap {
  * `from` onwards when given (so a route that doubles back is not confused).
  */
 export function snapToLine(line: Point[], along: number[], point: Point, from = 0, to = line.length - 1): Snap {
-  const kx = Math.cos(point[1] * RAD) * RAD * EARTH;
-  const ky = RAD * EARTH;
   let best: Snap | null = null;
   for (let i = Math.max(0, from); i < Math.min(to, line.length - 1); i++) {
-    const a = line[i]!;
-    const b = line[i + 1]!;
-    const ax = (a[0] - point[0]) * kx;
-    const ay = (a[1] - point[1]) * ky;
-    const dx = (b[0] - a[0]) * kx;
-    const dy = (b[1] - a[1]) * ky;
-    const length2 = dx * dx + dy * dy;
-    const t = length2 === 0 ? 0 : Math.max(0, Math.min(1, -(ax * dx + ay * dy) / length2));
-    const distance = Math.hypot(ax + t * dx, ay + t * dy);
-    if (!best || distance < best.metresFromLine) {
-      best = { point: [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])], metresFromLine: distance, metresAlong: along[i]! + t * (along[i + 1]! - along[i]!), segment: i };
-    }
+    const snap = snapToSegment(line, along, point, i);
+    if (!best || snap.metresFromLine < best.metresFromLine) best = snap;
   }
-  return best ?? { point: line[0]!, metresFromLine: metresBetween(line[0]!, point), metresAlong: 0, segment: 0 };
+  return best ?? lineStart(line, point);
+}
+
+const lineStart = (line: Point[], point: Point): Snap => ({ point: line[0]!, metresFromLine: metresBetween(line[0]!, point), metresAlong: 0, segment: 0 });
+
+/** The nearest point of one segment, going no further along the line than `until` metres when given. */
+function snapToSegment(line: Point[], along: number[], point: Point, i: number, until = Number.POSITIVE_INFINITY): Snap {
+  const kx = Math.cos(point[1] * RAD) * RAD * EARTH;
+  const ky = RAD * EARTH;
+  const a = line[i]!;
+  const b = line[i + 1]!;
+  const ax = (a[0] - point[0]) * kx;
+  const ay = (a[1] - point[1]) * ky;
+  const dx = (b[0] - a[0]) * kx;
+  const dy = (b[1] - a[1]) * ky;
+  const length2 = dx * dx + dy * dy;
+  const length = along[i + 1]! - along[i]!;
+  const furthest = length > 0 ? Math.max(0, Math.min(1, (until - along[i]!) / length)) : 1;
+  const t = length2 === 0 ? 0 : Math.max(0, Math.min(furthest, -(ax * dx + ay * dy) / length2));
+  return { point: [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])], metresFromLine: Math.hypot(ax + t * dx, ay + t * dy), metresAlong: along[i]! + t * length, segment: i };
+}
+
+/** How far ahead of the last known progress the next position is first looked for: more than anyone covers between two fixes. */
+const LOOK_AHEAD = 500;
+/**
+ * Where two parts of the line are about as near (out and back on one road), the part closest to the progress so far wins:
+ * each metre further ahead counts as this much further from the line, and each metre back as more, since travel goes forward.
+ */
+const AHEAD_WEIGHT = 0.03;
+const BEHIND_WEIGHT = 0.15;
+/** Counted against a part of the line that runs the opposite way to the phone's heading, when the heading is known. */
+const OPPOSITE_METRES = 50;
+
+/**
+ * The point of the line that best fits a position, given the progress so far: looked for from segment `from` to a little
+ * way ahead, and over the whole line only when nothing there is within `poor` metres. So a route that comes back along the
+ * same road, or ends where it starts, does not jump to its return leg.
+ */
+export function snapNear(line: Point[], along: number[], point: Point, progress: number, from: number, poor: number, heading: number | null = null): Snap {
+  const search = (first: number, until: number): Snap | null => {
+    let best: Snap | null = null;
+    let bestScore = Number.POSITIVE_INFINITY;
+    for (let i = Math.max(0, first); i < line.length - 1 && along[i]! <= until; i++) {
+      const snap = snapToSegment(line, along, point, i, until);
+      const moved = snap.metresAlong - progress;
+      let score = snap.metresFromLine + (moved >= 0 ? moved * AHEAD_WEIGHT : -moved * BEHIND_WEIGHT);
+      if (score >= bestScore) continue;
+      if (heading !== null && Math.abs(((bearing(line[i]!, line[i + 1]!) - heading + 540) % 360) - 180) > 120) score += OPPOSITE_METRES;
+      if (score < bestScore) {
+        best = snap;
+        bestScore = score;
+      }
+    }
+    return best;
+  };
+  const near = search(from, progress + LOOK_AHEAD);
+  // A best fit at the very end of the stretch looked at means the traveller may be further on still.
+  if (near && near.metresFromLine <= poor && near.metresAlong < progress + LOOK_AHEAD - 1) return near;
+  return search(0, Number.POSITIVE_INFINITY) ?? lineStart(line, point);
 }
 
 export interface Progress {
@@ -83,6 +129,8 @@ export interface Tracker {
   along: number[];
   /** Furthest segment reached, so the snap does not jump back to an earlier pass of the same road. */
   segment: number;
+  /** Metres along the route at the furthest point reached. */
+  metres: number;
   offRouteCount: number;
   /**
    * The latest live estimate for the rest of the route (from a fresh check on the same roads): the time it gave and how
@@ -92,7 +140,7 @@ export interface Tracker {
 }
 
 export function track(route: Route): Tracker {
-  return { route, along: cumulative(route.geometry), segment: 0, offRouteCount: 0 };
+  return { route, along: cumulative(route.geometry), segment: 0, metres: 0, offRouteCount: 0 };
 }
 
 /** A fix worse than this (tunnels, city canyons) is not trusted to say the car left the route. */
@@ -116,17 +164,25 @@ export function offRouteLimit(mode: Route['mode'], accuracy: number): number {
   return (mode === 'drive' ? 50 : 35) + Math.min(Math.max(accuracy, 0), 60);
 }
 
+/** This far back along the route is going back, not a shaky position. */
+const WENT_BACK = 300;
+/** Close to the end point only counts as there when no more than this is left to travel: a round trip starts at its end. */
+const NEARLY_THERE = 100;
+
 /** Moves the tracker on with a new position. Two readings in a row off the line count as off the route. */
 export function advance(tracker: Tracker, position: Point, accuracy = 10): Progress {
   const { route, along } = tracker;
   const line = route.geometry;
-  // Look a little behind the furthest point reached, and ahead as far as needed.
-  const behind = Math.max(0, tracker.segment - 3);
-  let snap = snapToLine(line, along, position, behind);
-  // A big jump forward with a poor fix is more likely noise than progress; a full search covers loops and restarts.
-  if (snap.metresFromLine > 120) snap = snapToLine(line, along, position, 0);
-  tracker.segment = Math.max(tracker.segment, snap.segment);
-  const off = snap.metresFromLine > offRouteLimit(route.mode, accuracy);
+  const limit = offRouteLimit(route.mode, accuracy);
+  // Look a little behind the furthest point reached and a little ahead; the whole route only when the position fits neither (a long gap between fixes).
+  const snap = snapNear(line, along, position, tracker.metres, tracker.segment - 3, limit);
+  const off = snap.metresFromLine > limit;
+  // Well back along the route on a good fix: the traveller has gone back, and the progress goes back with them.
+  const wentBack = !off && accuracy <= UNTRUSTED_ACCURACY && snap.metresAlong < tracker.metres - WENT_BACK;
+  if (wentBack || snap.metresAlong > tracker.metres) {
+    tracker.segment = snap.segment;
+    tracker.metres = snap.metresAlong;
+  }
   // A poor fix neither counts towards leaving the route nor clears it: tunnels (M5, M8) and tall buildings throw the position about.
   if (accuracy <= UNTRUSTED_ACCURACY) tracker.offRouteCount = off ? tracker.offRouteCount + 1 : 0;
 
@@ -147,7 +203,7 @@ export function advance(tracker: Tracker, position: Point, accuracy = 10): Progr
     metresLeft,
     secondsLeft: timeLeft(tracker, metresLeft, total),
     offRoute: tracker.offRouteCount >= 2,
-    arrived: metresLeft < (route.mode === 'drive' ? 30 : 15) || metresBetween(position, line[line.length - 1]!) < 20,
+    arrived: metresLeft < (route.mode === 'drive' ? 30 : 15) || (metresLeft < NEARLY_THERE && metresBetween(position, line[line.length - 1]!) < 20),
     routeBearing: a === b ? 0 : bearing(a, b),
   };
 }
@@ -326,20 +382,40 @@ export function canRecheck(progress: Progress, accuracy: number): boolean {
 
 /**
  * Whether a candidate follows the same roads as the rest of the current
- * route: every point of its first `lookMetres` is within `within` metres of
- * the current line. Such a candidate is the same route re-estimated, not an
- * alternative worth offering.
+ * route, all the way to the end: no part of either is more than `within`
+ * metres from the other. Such a candidate is the same route re-estimated, not
+ * an alternative worth offering.
  */
-export function sameCourse(current: Point[], along: number[], candidate: Point[], fromSegment: number, within = 250, lookMetres = 3_000): boolean {
-  if (candidate.length < 2) return true;
-  let travelled = 0;
-  const from = Math.max(0, fromSegment - 3);
-  for (let i = 0; i < candidate.length; i++) {
-    if (i > 0) travelled += metresBetween(candidate[i - 1]!, candidate[i]!);
-    if (travelled > lookMetres) break;
-    if (snapToLine(current, along, candidate[i]!, from).metresFromLine > within) return false;
+export function sameCourse(current: Point[], along: number[], candidate: Point[], fromSegment: number, within = 250): boolean {
+  if (candidate.length < 2 || current.length < 2) return true;
+  const from = Math.max(0, Math.min(fromSegment - 3, current.length - 2));
+  const candidateAlong = cumulative(candidate);
+  for (const point of everySoOften(candidate, candidateAlong, 0)) {
+    if (snapToLine(current, along, point, from).metresFromLine > within) return false;
+  }
+  // And the other way round: a part of the current route that the candidate leaves out makes it a different way.
+  const start = snapNear(current, along, candidate[0]!, along[Math.max(0, fromSegment)] ?? 0, from, within).metresAlong;
+  for (const point of everySoOften(current, along, start)) {
+    if (snapToLine(candidate, candidateAlong, point).metresFromLine > within) return false;
   }
   return true;
+}
+
+/** Points along a line from `start` metres to its end, a fixed step apart: enough to compare two routes without checking every bend. */
+function everySoOften(line: Point[], along: number[], start: number, step = 200): Point[] {
+  const out: Point[] = [];
+  let next = start;
+  for (let i = 0; i < line.length - 1; i++) {
+    const a = line[i]!;
+    const b = line[i + 1]!;
+    const length = along[i + 1]! - along[i]!;
+    for (; next < along[i + 1]!; next += step) {
+      const t = (next - along[i]!) / length;
+      out.push([a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])]);
+    }
+  }
+  out.push(line[line.length - 1]!);
+  return out;
 }
 
 /** A new route is offered only when it saves at least a minute and a half and is not absurdly short (a sign the estimate is off). */

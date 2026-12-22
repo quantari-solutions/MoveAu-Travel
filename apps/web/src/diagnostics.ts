@@ -125,7 +125,7 @@ export async function sendReport(input: { kind: 'manual' | 'automatic'; summary:
   // Sent with fetch directly, so a failing report does not record (and report) itself.
   const response = await fetch(apiUrl('/reports'), { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(body) });
   const json = (await response.json().catch(() => null)) as { data?: SentReport; error?: { message?: string } } | null;
-  if (!response.ok || !json?.data) throw new Error(json?.error?.message ?? `The server did not accept the report (HTTP ${response.status}).`);
+  if (!response.ok || !json?.data) throw new Error(json?.error?.message ?? ([502, 503, 504].includes(response.status) ? "MoveAU's server isn't answering just now. Try again in a moment." : `The server did not accept the report (HTTP ${response.status}).`));
   return json.data;
 }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { alongQuery, createFoodPlaces, cuisinesOf, dietsOf, nearQuery, openingHoursOf, placeOf, thinPath, type OverpassElement } from '../src/food-places';
+import { alongQuery, createFoodPlaces, cuisinesOf, dietsOf, nearQuery, openingHoursOf, overpassFailed, placeOf, thinPath, type OverpassElement } from '../src/food-places';
 
 const NOW = Date.parse('2026-12-08T22:00:00.000Z');
 
@@ -117,5 +117,35 @@ describe('several Overpass servers', () => {
     expect(found?.map((place) => place.name)).toEqual(['Corner Cafe']);
     expect(log).toHaveBeenCalledWith(expect.objectContaining({ event: 'food-places', server: 0, ok: false, failure: 'TypeError', code: 'ECONNRESET', next: true }));
     expect(JSON.stringify(log.mock.calls)).not.toContain('Corner Cafe');
+  });
+});
+
+describe('an Overpass answer that carries an error', () => {
+  const remark = 'runtime error: Query timed out in "query" at line 1 after 16 seconds.';
+
+  it('tries the next server when the first answers 200 with a time-out remark', async () => {
+    const fetch = vi.fn(async (url: string | URL | Request) =>
+      Response.json(String(url).includes('first') ? { elements: [], remark } : { elements: [{ type: 'node', id: 7, lat: -33.87, lon: 151.2, tags: { name: 'Corner Cafe', amenity: 'cafe' } }] }));
+    const log = vi.fn();
+    const places = createFoodPlaces({ fetch: fetch as unknown as typeof globalThis.fetch, url: 'https://first.example/api, https://second.example/api', now: () => NOW, userAgent: 'test', log });
+    expect((await places.near({ lng: 151.2, lat: -33.87 }, 300))?.map((place) => place.name)).toEqual(['Corner Cafe']);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(log).toHaveBeenCalledWith(expect.objectContaining({ server: 0, ok: false, failure: 'remark', next: true }));
+  });
+
+  it('is null, never kept as "nothing here"; an empty answer without an error still counts', async () => {
+    const answers: unknown[] = [{ elements: [], remark }, { elements: [] }];
+    const fetch = vi.fn(async () => Response.json(answers.shift()));
+    const places = createFoodPlaces({ fetch: fetch as unknown as typeof globalThis.fetch, url: 'https://only.example/api', now: () => NOW, userAgent: 'test', log: () => undefined });
+    expect(await places.near({ lng: 151.2, lat: -33.87 }, 300)).toBeNull();
+    expect(await places.near({ lng: 151.2, lat: -33.87 }, 300)).toEqual([]);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('knows an error remark from a harmless one', () => {
+    expect(overpassFailed({ remark })).toBe(true);
+    expect(overpassFailed({ remark: 'runtime error: Query run out of memory using about 2048 MB of RAM.' })).toBe(true);
+    expect(overpassFailed({ remark: 'Data is up to date.' })).toBe(false);
+    expect(overpassFailed({ elements: [] })).toBe(false);
   });
 });

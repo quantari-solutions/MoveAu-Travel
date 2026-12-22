@@ -11,7 +11,13 @@ import { suburbsMatching } from './suburbs';
  * rank first.
  */
 
-const cache = new Map<string, Promise<Place[]>>();
+/** The server's words when it answered before every source had: the same text as services/api/src/routes/directions.ts. */
+export const PLACES_PARTIAL_NOTICE = 'More places are still loading.';
+const PARTIAL_RETRY_MS = 1_500;
+
+const cache = new Map<string, { at: number; places: Promise<Place[]> }>();
+/** An answer is reused for this long: stations and shops change little, but a thin answer must not last the whole visit. */
+const CACHE_MS = 5 * 60_000;
 const MAX_CACHED = 300;
 
 /** The position to rank by: the one passed, else the latest the phone has given. Following starts if it has not. */
@@ -21,15 +27,81 @@ function positionFor(fix: Pick<Fix, 'lng' | 'lat'> | null | undefined): { lng: n
   return latest ? { lng: latest.lng, lat: latest.lat } : null;
 }
 
+/** Stations and stops the server has named before, kept on this phone only, so they show the moment they are typed again. */
+const KNOWN_STOPS_KEY = 'moveau.places.stops.v1';
+const MAX_KNOWN_STOPS = 400;
+let knownStops: Place[] | null = null;
+
+const isPlace = (value: unknown): value is Place => {
+  const place = value as Place | null;
+  return !!place && typeof place.name === 'string' && typeof place.address === 'string' && !!place.location && Number.isFinite(place.location.lng) && Number.isFinite(place.location.lat);
+};
+
+function loadKnownStops(): Place[] {
+  if (knownStops) return knownStops;
+  try {
+    const stored: unknown = JSON.parse(globalThis.localStorage?.getItem(KNOWN_STOPS_KEY) ?? '[]');
+    knownStops = Array.isArray(stored) ? stored.filter(isPlace) : [];
+  } catch {
+    knownStops = [];
+  }
+  return knownStops;
+}
+
+/** Keeps the stations and stops in an answer (the newest first, each once) for the next time they are typed. */
+export function rememberStops(places: Place[]): void {
+  const stops = places.filter((place) => place.stopId && (place.kind === 'station' || place.kind === 'stop'));
+  if (!stops.length) return;
+  const key = (place: Place) => place.stopId ?? '';
+  const fresh = new Set(stops.map(key));
+  const kept = loadKnownStops().filter((place) => !fresh.has(key(place)));
+  // Only what a station is: no rating, no source, nothing about who looked for it.
+  knownStops = [...stops.map(({ name, address, location, kind, stopId, modes }) => ({ name, address, location, kind, stopId, ...(modes ? { modes } : {}) })), ...kept].slice(0, MAX_KNOWN_STOPS);
+  try {
+    globalThis.localStorage?.setItem(KNOWN_STOPS_KEY, JSON.stringify(knownStops));
+  } catch {
+    // A full or private store: the stations are still known until the app closes.
+  }
+}
+
+/** For tests: forget the stations kept in memory. */
+export function forgetStops(): void {
+  knownStops = null;
+}
+
+// "Schofield station" means Schofields Station: the last letter people drop or add is forgiven for stations already known.
+const stem = (word: string) => (word.length > 4 && word.endsWith('s') ? word.slice(0, -1) : word);
+
+/** The remembered stations and stops named for what was typed, stations first, then nearest. */
+export function knownStopsMatching(query: string, near: Near, limit = 4): Place[] {
+  const words = plainText(query).split(' ').filter(Boolean).map((word) => (word === 'stn' ? 'station' : word));
+  if (!words.length) return [];
+  return loadKnownStops()
+    .filter((place) => {
+      const own = plainText(place.name).split(' ');
+      return words.every((word) => own.some((part) => part.startsWith(word) || stem(part).startsWith(stem(word))));
+    })
+    .map((place, index) => ({ place, index, metres: metresTo(place, near) ?? 0 }))
+    .sort((a, b) => Number(b.place.kind === 'station') - Number(a.place.kind === 'station') || a.metres - b.metres || a.index - b.index)
+    .slice(0, limit)
+    .map(({ place }) => place);
+}
+
 /**
  * The places the app can name at once, without the network: the suburbs it
- * carries, nearest first. Shown the moment a letter is typed; the server's
- * stations, streets and places merge in behind them.
+ * carries, nearest first, and the stations and stops it has been told of
+ * before. Shown the moment a letter is typed; the server's stations, streets
+ * and places merge in behind them.
  */
 export function instantPlaces(query: string, fix: Pick<Fix, 'lng' | 'lat'> | null | undefined, limit = 5): Place[] {
   const q = query.trim();
   if (q.length < 2) return [];
-  return suburbsMatching(q, positionFor(fix), limit);
+  const near = positionFor(fix);
+  let suburbs = suburbsMatching(q, near, limit);
+  // "Schofield station": no suburb has "station" in its name, so the suburb the station is in is offered until the station itself arrives.
+  const bare = q.replace(/\s+(?:(?:train|railway|rail)\s+)?(?:station|stn)\s*$/i, '').trim();
+  if (!suburbs.length && bare.length >= 2 && bare !== q) suburbs = suburbsMatching(bare, near, Math.min(limit, 3));
+  return [...suburbs, ...knownStopsMatching(q, near)];
 }
 
 /**
@@ -116,18 +188,33 @@ export function searchPlaces(query: string, fix: Pick<Fix, 'lng' | 'lat'> | null
   // Rounded as the server rounds it, so moving a few metres does not empty the cache.
   const key = `${q.toLowerCase()}|${near ? `${near.lng.toFixed(2)},${near.lat.toFixed(2)}` : ''}`;
   const hit = cache.get(key);
-  if (hit) return hit;
+  if (hit && Date.now() - hit.at < CACHE_MS) return hit.places;
   const instant = instantPlaces(q, near);
-  const pending = api.places(q, near).then(
-    (answer) => mergePlaces(instant, answer.data, 12, near, q),
-    (error: unknown) => {
+  const ask = () => api.places(q, near);
+  const pending = ask()
+    .then(async (answer) => {
+      // The server answers within its time limit with what it has; when it says more is coming, it is asked once more, so a station that was slow to arrive is not missing for the rest of the visit.
+      if (!answer.meta.notices.includes(PLACES_PARTIAL_NOTICE)) return answer;
+      await new Promise((resolve) => setTimeout(resolve, PARTIAL_RETRY_MS));
+      const again = await ask().catch(() => null);
+      if (again && !again.meta.notices.includes(PLACES_PARTIAL_NOTICE)) return again;
+      // Still not everything: what there is is shown, and the next search asks afresh.
       cache.delete(key);
-      if (instant.length) return instant;
-      throw error;
-    },
-  );
+      return again && again.data.length >= answer.data.length ? again : answer;
+    })
+    .then(
+      (answer) => {
+        rememberStops(answer.data);
+        return mergePlaces(instant, answer.data, 12, near, q);
+      },
+      (error: unknown) => {
+        cache.delete(key);
+        if (instant.length) return instant;
+        throw error;
+      },
+    );
   if (cache.size >= MAX_CACHED) cache.delete(cache.keys().next().value!);
-  cache.set(key, pending);
+  cache.set(key, { at: Date.now(), places: pending });
   return pending;
 }
 
@@ -260,6 +347,18 @@ export function rankPlaces<T extends Place>(places: T[], query: string, near: Ne
     .sort((a, b) => Math.min(2, b.score) - Math.min(2, a.score) || a.group - b.group || (near ? a.metres - b.metres : 0) || a.index - b.index)
     .map(({ place }) => place);
 }
+/**
+ * The one place to act on when nobody is shown a list (a spoken "take me to
+ * Parramatta"): the place named exactly for the words when there is one (the
+ * suburb, not Parramatta Park), otherwise the first as rankPlaces orders them.
+ */
+export function bestPlace<T extends Place>(places: T[], query: string, near: Near = null, travel: 'drive' | 'transit' = 'drive'): T | null {
+  const ranked = rankPlaces(places, query, near, travel);
+  // On public transport the station leads already, and is the better end for a trip than its suburb's centre.
+  const exact = travel === 'drive' ? ranked.find((place) => matchScore(place, query) === 3) : undefined;
+  return exact ?? ranked[0] ?? null;
+}
+
 /** Stations first, then stops, then streets and places, then suburbs: on the Trips tab "Sch" means Schofields Station before the suburb. */
 export function stationsFirst<T extends { kind: string | null }>(places: T[]): T[] {
   return places

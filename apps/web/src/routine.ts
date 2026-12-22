@@ -8,7 +8,9 @@
  * the days or that it is a routine.
  */
 import type { TransitOption, TripBriefing, TripMode, TripModeKind } from './api';
+import { isRide } from './board';
 import type { Routine } from './settings';
+import { RIDE_LABELS } from './ways';
 
 export const DAY_LETTERS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 export const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
@@ -40,16 +42,22 @@ export function parseClock(clock: string): { hours: number; minutes: number } | 
  * arrival time, else the next working day. Null when no day is chosen.
  */
 export function nextArrival(routine: Pick<Routine, 'days' | 'arriveBy'>, now: number): number | null {
+  return arrivalsAhead(routine, now)[0] ?? null;
+}
+
+/** Every time the traveller needs to be at work over the next week, soonest first, by the same rule. */
+export function arrivalsAhead(routine: Pick<Routine, 'days' | 'arriveBy'>, now: number): number[] {
   const clock = parseClock(routine.arriveBy);
-  if (!clock || !routine.days.length) return null;
+  if (!clock || !routine.days.length) return [];
+  const arrivals: number[] = [];
   for (let ahead = 0; ahead < 8; ahead += 1) {
     const date = new Date(now);
     date.setDate(date.getDate() + ahead);
     date.setHours(clock.hours, clock.minutes, 0, 0);
     if (!routine.days.includes(isoDay(date))) continue;
-    if (date.getTime() - now >= TODAY_UNTIL_MINUTES * 60_000) return date.getTime();
+    if (date.getTime() - now >= TODAY_UNTIL_MINUTES * 60_000) arrivals.push(date.getTime());
   }
-  return null;
+  return arrivals;
 }
 
 export interface MorningPlan {
@@ -82,15 +90,27 @@ export function pickRide(options: TransitOption[], arriveBy: number): TransitOpt
   return inTime.length ? inTime[inTime.length - 1]! : (sorted[0] ?? null);
 }
 
+/** "T1 Train", or "Bus" when the line is not known. The planner's own label is not used: it already names the line and both stops. */
+function serviceWords(leg: TransitOption['legs'][number]): string {
+  const kind = RIDE_LABELS[leg.mode];
+  if (!leg.line) return kind;
+  return leg.line.toLowerCase().includes(kind.toLowerCase()) ? leg.line : `${leg.line} ${kind}`;
+}
+
 function rideWords(option: TransitOption): string {
-  const rides = option.legs.filter((leg) => leg.mode !== 'walk' && leg.mode !== 'drive');
+  const rides = option.legs.filter(isRide);
   if (!rides.length) return `Leave ${clockOf(option.departAt)}, arrive ${clockOf(option.arriveAt)}`;
   const first = rides[0]!;
   const last = rides[rides.length - 1]!;
-  const start = `${first.line ? `${first.line} ` : ''}${first.label}${first.from ? ` from ${first.from}` : ''}${first.startAt ? ` ${clockOf(first.startAt)}` : ''}`;
-  const changes = rides.slice(1).map((leg) => `change to ${leg.line ? `${leg.line} ` : ''}${leg.label}${leg.from ? ` at ${leg.from}` : ''}`);
+  const start = `${serviceWords(first)}${first.from ? ` from ${first.from}` : ''}${first.startAt ? ` ${clockOf(first.startAt)}` : ''}`;
+  const changes = rides.slice(1).map((leg) => `change to ${serviceWords(leg)}${leg.from ? ` at ${leg.from}` : ''}`);
   const end = `arrive${last.to ? ` ${last.to}` : ''} ${clockOf(last.endAt ?? option.arriveAt)}`;
   return [start, ...changes, end].join(', ');
+}
+
+/** Whether the planner's note says the times allow for traffic now: "Live traffic", but not "typical travel time, not live traffic". */
+export function saysLiveTraffic(basis: string): boolean {
+  return basis.split(/[.;]/).some((sentence) => /\blive traffic\b/i.test(sentence) && !/\b(?:not|no|without|never)\b|n't\b/i.test(sentence));
 }
 
 function chooseMode(briefing: TripBriefing, wanted: Routine['mode']): TripMode | null {
@@ -126,7 +146,8 @@ export function morningPlan(routine: Pick<Routine, 'readyMinutes' | 'mode'>, bri
     // Driving, walking, cycling: the trip takes what the planner says, with spare minutes in hand.
     arriveAt = arriveBy - SPARE_MINUTES * 60_000;
     leaveAt = arriveAt - mode.journey.totalMinutes * 60_000;
-    live = /live|traffic/i.test(mode.basis);
+    // A ride is live when the planner tracks one of its services; only a drive goes by the traffic.
+    live = (mode.journey.legs?.some((leg) => isRide(leg) && leg.state === 'LIVE') ?? false) || (mode.kind === 'drive' && saysLiveTraffic(mode.basis));
     lines = mode.lines;
   }
   const wakeAt = leaveAt - Math.max(0, routine.readyMinutes) * 60_000;
@@ -135,6 +156,12 @@ export function morningPlan(routine: Pick<Routine, 'readyMinutes' | 'mode'>, bri
 
 /** Whether the plan makes the traveller late: the ride found arrives after the time asked. */
 export const runsLate = (plan: MorningPlan): boolean => plan.arriveAt > plan.arriveBy;
+
+/** Where the plan's times came from, in a sentence: never "live" for an estimate, and never the train times for a drive. */
+export function planSource(plan: Pick<MorningPlan, 'mode' | 'live'>): string {
+  if (plan.mode === 'drive') return plan.live ? 'Drive time from live traffic.' : 'Drive time is an estimate, not live traffic.';
+  return plan.live ? 'From live Transport for NSW times.' : 'From timetable and route estimates.';
+}
 
 /** The plan in two lines, as spoken or shown in an alert. */
 export function planWords(plan: MorningPlan): { wake: string; leave: string } {

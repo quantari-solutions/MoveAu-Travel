@@ -325,6 +325,8 @@ export interface Route {
   backStreets?: boolean;
   /** Live incidents on or next to the route. */
   incidents: RouteIncident[];
+  /** True when the live incidents were read for this route. False or absent means not known, so an empty list is never "none". */
+  incidentsChecked?: boolean;
   /** Speed and red-light cameras on the route, in the order they are reached (drivers only). */
   cameras: RouteCamera[];
   /** Roads on the route where mobile speed cameras operate (drivers only). */
@@ -404,6 +406,12 @@ export { apiUrl };
 /** Shown when the server can't be reached. The test server sleeps when idle and takes up to a minute to wake. */
 export const SERVER_UNREACHABLE = "Can't reach the MoveAU server. If nobody has used it for a while it takes up to a minute to wake up, so try again shortly.";
 
+/** Shown when the server's gateway answers but the server behind it does not (502, 503, 504). */
+export const SERVER_NOT_ANSWERING = "MoveAU's server isn't answering just now. Try again in a moment.";
+
+/** The words for a failed answer that came without a message of its own. */
+const failureWords = (status: number) => (status === 502 || status === 503 || status === 504 ? SERVER_NOT_ANSWERING : `Request failed (${status}).`);
+
 async function request<T>(path: string, init: RequestInit = {}): Promise<Envelope<T>> {
   const started = Date.now();
   let response: Response;
@@ -415,7 +423,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<Envelop
     throw new ApiRequestError(0, SERVER_UNREACHABLE);
   }
   const body = (await response.json().catch(() => null)) as { error?: { message?: string } } | null;
-  const message = response.ok ? undefined : (body?.error?.message ?? `Request failed (${response.status}).`);
+  const message = response.ok ? undefined : (body?.error?.message ?? failureWords(response.status));
   recordRequest({ path, status: response.status, ms: Date.now() - started, error: message });
   if (!response.ok) throw new ApiRequestError(response.status, message!);
   return body as Envelope<T>;
@@ -459,7 +467,7 @@ export async function hearAudio(audio: Blob, seconds: number): Promise<Heard> {
   }
   const body = (await response.json().catch(() => null)) as { data?: Heard; error?: { message?: string } } | null;
   if (!response.ok || !body?.data) {
-    const message = body?.error?.message ?? `Request failed (${response.status}).`;
+    const message = body?.error?.message ?? failureWords(response.status);
     recordRequest({ path, status: response.status, ms: Date.now() - started, error: message });
     throw new ApiRequestError(response.status, message);
   }
@@ -480,7 +488,7 @@ export async function speakAudio(text: string): Promise<Blob> {
   }
   if (!response.ok) {
     const body = (await response.json().catch(() => null)) as { error?: { message?: string } } | null;
-    const message = body?.error?.message ?? `Request failed (${response.status}).`;
+    const message = body?.error?.message ?? failureWords(response.status);
     recordRequest({ path, status: response.status, ms: Date.now() - started, error: message });
     throw new ApiRequestError(response.status, message);
   }

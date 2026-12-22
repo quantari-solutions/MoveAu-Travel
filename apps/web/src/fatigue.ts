@@ -5,7 +5,9 @@
  *
  * A stint starts when the car first moves and keeps counting through short
  * stops (lights, traffic, a quick fuel stop). Standing still for 15 minutes
- * or more is a break: the stint ends. The stint lives in memory on this phone
+ * or more is a break: the stint ends. So is a gap of 15 minutes or more with
+ * no word from guidance: nobody knows what the driver did meanwhile, and it is
+ * never counted as driving. The stint lives in memory on this phone
  * only, across trips, so two drives back to back count as one stint.
  */
 
@@ -22,15 +24,19 @@ export interface Stint {
   /** When the car came to a stop, or null while moving. */
   stoppedSince: number | null;
   remindedAt: number | null;
+  /** When the stint was last moved on, or null before the first time. */
+  updatedAt: number | null;
 }
 
-export const newStint = (): Stint => ({ since: null, stoppedSince: null, remindedAt: null });
+export const newStint = (): Stint => ({ since: null, stoppedSince: null, remindedAt: null, updatedAt: null });
 
 /**
  * Moves the stint on with the speed now (km/h, null when the phone does not
  * know). Returns the words to say when a break is due, otherwise null.
  */
 export function stepStint(stint: Stint, now: number, kmh: number | null): string | null {
+  if (stint.updatedAt !== null && now - stint.updatedAt >= BREAK_LENGTH_MS) Object.assign(stint, newStint());
+  stint.updatedAt = now;
   if (kmh === null) return null;
   if (kmh < STOPPED_KMH) {
     stint.stoppedSince ??= now;

@@ -41,9 +41,35 @@ export function dayClock(at: number, now: number): string {
   return `${new Intl.DateTimeFormat('en-AU', { timeZone: 'Australia/Sydney', weekday: 'short' }).format(at)} ${clock(at)}`;
 }
 
-/** When the next way leaves much later (the services near you have finished for now), a plain sentence saying so. */
-export function lateNotice(next: { departAt: number } | null, now: number, driveMinutes: number | null): string | null {
-  if (!next || next.departAt - now <= 90 * 60_000) return null;
+/** When the journey's first service leaves its stop: after the walk there, which `departAt` includes. */
+export const serviceLeavesAt = (option: Pick<TransitOption, 'legs' | 'departAt'>): number => option.legs.find(isRide)?.startAt ?? option.departAt;
+
+/** Whether the journey's first service has gone (a minute's grace). Someone walking to the stop has not missed it. */
+export const hasLeft = (option: Pick<TransitOption, 'legs' | 'departAt'>, now: number): boolean => serviceLeavesAt(option) < now - 60_000;
+
+/**
+ * The places in the list of the journeys that can still be caught, in the planner's order, so a board left open moves on
+ * as services leave. A planner with a single answer keeps it: its times are an estimate, not a departure.
+ */
+export function stillToLeave(transit: TripMode | null, options: TransitOption[], now: number): number[] {
+  const all = options.map((_, index) => index);
+  return transit?.options ? all.filter((index) => !hasLeft(options[index]!, now)) : all;
+}
+
+/** The countdown to setting off, then, once that time has passed, to the service leaving its stop. */
+export const journeyCountdown = (option: Pick<TransitOption, 'legs' | 'departAt'>, now: number): string => countdown(option.departAt < now - 30_000 ? serviceLeavesAt(option) : option.departAt, now);
+
+/** Whether a plan is for leaving now, rather than for a time picked ahead or to arrive by. */
+export function leavesNow(briefing: Pick<TripBriefing, 'at' | 'timeKind'>, now: number): boolean {
+  return briefing.timeKind === 'depart' && Date.parse(briefing.at) <= now + 5 * 60_000;
+}
+
+/**
+ * When the next way leaves much later (the services near you have finished for now), a plain sentence saying so. Only for
+ * a plan to leave now: a trip planned for tomorrow leaves tomorrow because that was asked for.
+ */
+export function lateNotice(next: { departAt: number } | null, now: number, driveMinutes: number | null, leavingNow: boolean): string | null {
+  if (!leavingNow || !next || next.departAt - now <= 90 * 60_000) return null;
   const drive = driveMinutes ? ` Driving takes about ${driveMinutes} min.` : '';
   return `Nothing leaves near you until ${dayClock(next.departAt, now).replace(/^Tomorrow/, 'tomorrow at')}.${drive}`;
 }

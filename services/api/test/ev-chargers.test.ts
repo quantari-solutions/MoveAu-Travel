@@ -28,6 +28,14 @@ describe('EV chargers', () => {
     expect(parsePrice(null)).toEqual({ kind: 'not_listed' });
   });
 
+  it('counts only clear words as free; anything ambiguous is not listed, and never ranks cheapest', () => {
+    for (const text of ['free', 'FREE!', 'Free charging', 'Free to use', 'No charge', 'Free of charge', 'Free, 24/7', 'Free for customers', 'Complimentary']) expect(parsePrice(text), text).toEqual({ kind: 'free' });
+    for (const text of ['Not free', 'Free parking, charging fees apply', 'Free parking', 'Free for members, others pay', 'Free for first hour', 'First hour free', 'No longer free', 'Free?? see app', 'Free with parking fee', 'Charging not free of charge', 'No charge for parking'])
+      expect(parsePrice(text), text).toEqual({ kind: 'not_listed' });
+    const sorted = sortChargers([chargerFromOcm(site(1, 'Not free', [150]))!, chargerFromOcm(site(2, '$0.60/kWh', [50]))!]);
+    expect(sorted.map((item) => item.id)).toEqual(['ocm-2', 'ocm-1']);
+  });
+
   it('names plugs and puts the cheapest working charger first, unlisted prices last', () => {
     expect(plugKind('CCS (Type 2)')).toBe('ccs2');
     expect(plugKind('Type 2 (Socket Only)')).toBe('type2');

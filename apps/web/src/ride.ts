@@ -1,5 +1,5 @@
 import type { JourneyLeg, LegMode, LngLat } from '@moveau/shared-types';
-import { bearing, cumulative, metresBetween, snapToLine, type Point } from './nav';
+import { bearing, cumulative, metresBetween, snapNear, type Point } from './nav';
 
 /**
  * The 3D ride-along on the Trips tab: a journey replayed on the map as if
@@ -215,12 +215,16 @@ export function offRouteMetres(mode: LegMode, accuracy: number): number {
   return Math.max(base, accuracy * 2.5);
 }
 
+/** Further from the line than this, the position is looked for along the whole ride. */
+const POOR_SNAP_METRES = 60;
+
 /**
  * The live ride: the phone's position snapped onto the ride's line, the
  * camera facing the way the line goes there, and the next stop ahead. The
- * search starts a little before where the traveller last was, so a route that
- * passes the same place twice is not confused, but a wrong early snap can
- * still be corrected. Off the line, the traveller is shown where the phone
+ * search runs from a little before where the traveller last was to a little
+ * way ahead, so a route that passes the same place twice is not confused; the
+ * whole line is searched only when nothing there fits (a tunnel, or a wrong
+ * early snap). Off the line, the traveller is shown where the phone
  * says, facing the phone's heading, and the ride says so.
  */
 export function liveRide(ride: Ride, line: RideLine, fix: RideFix, previousAlong: number | null): LiveRide | null {
@@ -231,12 +235,7 @@ export function liveRide(ride: Ride, line: RideLine, fix: RideFix, previousAlong
     const back = Math.max(0, previousAlong - 300);
     while (fromIndex < line.along.length - 1 && line.along[fromIndex + 1]! < back) fromIndex++;
   }
-  let snap = snapToLine(line.points, line.along, here, fromIndex);
-  // If the snap ahead is poor, look at the whole line: the traveller may have gone back.
-  if (snap.metresFromLine > 150 && fromIndex > 0) {
-    const whole = snapToLine(line.points, line.along, here, 0);
-    if (whole.metresFromLine < snap.metresFromLine / 2) snap = whole;
-  }
+  const snap = snapNear(line.points, line.along, here, previousAlong ?? 0, fromIndex, POOR_SNAP_METRES, fix.heading);
   const along = rideAtMetres(ride, snap.metresAlong)!;
   const offRoute = snap.metresFromLine > offRouteMetres(along.segment.mode, fix.accuracy);
   const metresLeft = Math.max(0, ride.totalMetres - snap.metresAlong);

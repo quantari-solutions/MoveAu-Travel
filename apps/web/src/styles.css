@@ -13,6 +13,8 @@
   --border: #1a1608;
   --border-accent: #2a2410;
   --primary: #f0c44c;
+  /* The same gold under its older name: the car colour ring, the simulator pill and its border use it. */
+  --accent: var(--primary);
   --primary-light: #ffe9a8;
   --primary-dark: #d4a017;
   --secondary: #b8860b;
@@ -236,6 +238,13 @@ select:focus {
   background: var(--secondary-tint);
 }
 }
+/* An icon in a button is icon-sized; without this it grows to fill the button. */
+.btn-primary > svg,
+.btn-outline > svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
 .muted {
   color: var(--text-muted);
 }
@@ -280,7 +289,7 @@ select:focus {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 4px 4px 4px 12px;
+  padding: 2px 2px 2px 12px;
   border-radius: 9999px;
   background: var(--bg-alt);
   border: 1px solid var(--border-accent);
@@ -314,8 +323,8 @@ select:focus {
 .ask-mic,
 .ask-send {
   flex: none;
-  width: 36px;
-  height: 36px;
+  width: 40px;
+  height: 40px;
   border-radius: 9999px;
   display: grid;
   place-items: center;
@@ -490,7 +499,7 @@ select:focus {
 .btn-primary.small {
   padding: 5px 12px;
   font-size: 13px;
-  min-height: 0;
+  min-height: 40px;
   width: auto;
 }
 .btn-primary.small svg {
@@ -924,7 +933,7 @@ label.field {
 .segmented button {
   flex: 1 1 0;
   min-width: 0;
-  min-height: 34px;
+  min-height: 40px;
   padding: 6px 10px;
   border-radius: 9999px;
   font-size: 13px;
@@ -1030,15 +1039,16 @@ label.field {
 /* Car colour swatches in Profile. */
 .swatches {
   display: flex;
-  gap: 10px;
+  /* All seven stay on one row at 360 wide. */
+  gap: 3px;
   flex-wrap: wrap;
 }
 .swatch {
-  flex: 0 0 34px;
-  width: 34px;
-  min-width: 34px;
-  height: 34px;
-  min-height: 34px;
+  flex: 0 0 40px;
+  width: 40px;
+  min-width: 40px;
+  height: 40px;
+  min-height: 40px;
   padding: 0;
   border-radius: 9999px;
   border: 2px solid rgba(255, 255, 255, 0.35);
@@ -1046,7 +1056,7 @@ label.field {
 }
 .swatch[aria-checked='true'] {
   outline: 3px solid var(--accent);
-  outline-offset: 2px;
+  outline-offset: 0;
 }
 .fab.satellite.on {
   color: var(--accent);
@@ -1216,6 +1226,7 @@ label.field {
 }
 .map-chips .chip {
   flex: none;
+  min-height: 40px;
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.18);
 }
 .chip svg {
@@ -1273,12 +1284,19 @@ label.field {
   position: absolute;
   left: 12px;
   right: 80px;
-  bottom: 18px;
+  /* Above the closed map key, which keeps the bottom left corner. */
+  bottom: 94px;
   z-index: 5;
   border-radius: 14px;
   padding: 10px 12px;
   font-size: 13px;
   color: var(--text-muted);
+}
+/* "Try again" in the note: a full-size tap area that leaves the lines where they are. */
+.map-note .link-btn {
+  display: inline-block;
+  padding: 11px 6px;
+  margin: -11px -6px;
 }
 /* The blue dot: where the phone is, with how sure it is (the ring) and which way it is moving (the cone). */
 .me-dot {
@@ -1830,10 +1848,40 @@ html.navigating .update-strip {
   left: 12px;
   bottom: 40px;
   z-index: 5;
+  display: flex;
+  flex-direction: column;
   border-radius: 14px;
-  padding: 12px;
   max-width: min(340px, calc(100% - 24px));
   font-size: 12px;
+}
+/* Open: stays inside the map and clear of the round buttons; the list scrolls and "Key −" stays put. */
+.legend.open {
+  max-width: min(340px, calc(100% - 88px));
+  max-height: calc(100% - 52px);
+}
+.legend > .section-label {
+  flex: none;
+  align-self: flex-start;
+  min-width: 64px;
+  min-height: 44px;
+  padding: 0 12px;
+  text-align: left;
+}
+.legend-body .legend-ev,
+.legend-body .legend-signs {
+  flex-wrap: wrap;
+}
+/* A sample stays with its words when the row wraps. */
+.legend-pair {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.legend-body {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 12px 12px;
 }
 .legend-row {
   display: flex;
@@ -2067,8 +2115,10 @@ img {
   flex: none;
   display: grid;
   place-items: center;
-  width: 28px;
+  /* A 40px tap area around the 28px mark, without taking room from the bar. */
+  width: 40px;
   height: 40px;
+  margin: 0 -6px;
 }
 .topbar-logo img {
   height: 30px;
@@ -2087,8 +2137,9 @@ img {
   font-size: 18px;
 }
 .refresh-btn {
-  width: 36px;
-  height: 36px;
+  width: 40px;
+  height: 40px;
+  margin: 0 -2px;
 }
 .refresh-btn.spinning svg {
   animation: refresh-spin 0.9s linear infinite;
@@ -2762,7 +2813,7 @@ button.row:active {
   margin: 8px 0;
 }
 .chips .chip {
-  min-height: 36px;
+  min-height: 40px;
   border: 1px solid var(--border-accent);
   background: var(--bg-alt);
 }
@@ -3097,15 +3148,24 @@ button.row:active {
   }
 }
 
-/* Place results: "Schofields, NSW 2762" on one line, the kind of place below */
+/* Place results: "Schofields, NSW 2762", wrapping so the state and postcode are never cut off; the kind of place below */
 .place-line {
   display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 /* ── The opening (Signature card, 3D scene) ───────────────────────── */
+/* Held over the app for the moment the film's scene is fetched, so the app never flashes before the film. */
+.intro-wait {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  background: #000;
+}
+/* A screen being fetched for the first time: its space is kept, nothing jumps. */
+.screen-wait {
+  min-height: 60vh;
+}
 .intro {
   position: fixed;
   inset: 0;
@@ -4308,12 +4368,12 @@ button.row:active {
 .routine-days {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 3px;
   flex-wrap: wrap;
 }
 .routine-day {
-  width: 36px;
-  height: 36px;
+  width: 40px;
+  height: 40px;
   border-radius: 999px;
   border: 1px solid rgba(255, 255, 255, 0.18);
   background: transparent;
@@ -4324,6 +4384,12 @@ button.row:active {
   background: var(--accent-text);
   color: #111;
   border-color: var(--accent-text);
+}
+/* "Remove" beside the card's title: a full-size tap area. */
+.group-head .link-btn {
+  min-width: 40px;
+  min-height: 40px;
+  margin: -8px 0;
 }
 .routine-days-words {
   margin-left: 6px;
@@ -4555,6 +4621,13 @@ button.row:active {
   left: max(10px, env(safe-area-inset-left));
   top: 130px;
   pointer-events: auto;
+}
+/* Browsing the map: at the bottom left, above the map key and clear of the chip rows. */
+.sim-panel.low,
+.sim-pill.low {
+  top: auto;
+  bottom: 94px;
+  z-index: 5;
 }
 .sim-panel {
   width: min(270px, calc(100vw - 20px));
@@ -4794,6 +4867,7 @@ button.row:active {
 .go-field { flex: 1; min-width: 0; }
 .go-mic { flex: none; width: 52px; height: 52px; border-radius: 50%; border: 1px solid var(--line, rgba(255,255,255,.12)); background: var(--surface-2, #1c1c1e); color: var(--accent-text); display: grid; place-items: center; cursor: pointer; }
 .go-mic svg { width: 22px; height: 22px; }
+[data-theme='light'] .go-mic:not(.on) { background: var(--card); border-color: var(--border-accent); }
 .go-mic.on { background: var(--accent, #f5c242); color: #111; box-shadow: 0 0 0 6px rgba(245, 194, 66, .22); animation: go-pulse 1.2s ease-in-out infinite; }
 @keyframes go-pulse { 50% { box-shadow: 0 0 0 12px rgba(245, 194, 66, .08); } }
 @media (prefers-reduced-motion: reduce) { .go-mic.on { animation: none; } }
@@ -4929,7 +5003,8 @@ button.row:active {
   opacity: 0.92;
 }
 .ev-pin.cheap { background: #12a160; }
-.ev-pin.mid { background: #d99a12; }
+/* Dark text on amber: white on it cannot be read. */
+.ev-pin.mid { background: #d99a12; color: #141008; }
 .ev-pin.dear { background: #d0453f; }
 .ev-pin.unknown { background: #6b7280; }
 .cell-icon.ev-tier.cheap { background: color-mix(in srgb, #12a160 18%, transparent); color: #12a160; }

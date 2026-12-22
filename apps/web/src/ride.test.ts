@@ -76,6 +76,26 @@ describe('the 3D ride-along', () => {
     expect(end.next).toBeNull();
   });
 
+  it('stays on the way out when the ride comes back along the same road', () => {
+    const start = { lng: 151, lat: -33.8 };
+    const turnAt = { lng: 151.03, lat: -33.8 };
+    const back = { lng: 151, lat: -33.8001 };
+    const loop = buildRide([{ mode: 'cycle', label: 'Cycle', durationMinutes: 20, distanceKm: 5.5, state: 'ESTIMATED', path: [start, { lng: 151.015, lat: -33.8 }, turnAt, { lng: 151.03, lat: -33.8001 }, { lng: 151.015, lat: -33.8001 }, back] }], start, back);
+    const line = rideLine(loop);
+    const fix = { lng: 151.0003, lat: -33.8001, accuracy: 10, heading: 90, speed: 5 };
+    const first = liveRide(loop, line, fix, null)!;
+    expect(first.arrived).toBe(false);
+    expect(first.metresAlong).toBeLessThan(100);
+    // Ridden all the way round with fixes on the return side of the road: the way out first, then the way back.
+    let along = first.metresAlong;
+    for (let lng = 151.001; lng < 151.0293; lng += 0.0005) along = liveRide(loop, line, { ...fix, lng }, along)!.metresAlong;
+    expect(along).toBeGreaterThan(2_600);
+    expect(along).toBeLessThan(2_780);
+    for (let lng = 151.0295; lng > 151.0001; lng -= 0.0005) along = liveRide(loop, line, { ...fix, lng, heading: 270 }, along)!.metresAlong;
+    expect(liveRide(loop, line, { ...fix, lng: 151.0001, heading: 270 }, along)!.arrived).toBe(true);
+    expect(along).toBeGreaterThan(5_400);
+  });
+
   it('shows the traveller where the phone says when they are well off the line, and says so', () => {
     const ride = buildRide(legs, { lng: 150.903, lat: -33.69 }, castleHill);
     const line = rideLine(ride);

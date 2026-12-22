@@ -1,6 +1,6 @@
 import { straightMetres } from '@moveau/journey-planner';
 import type { LngLat } from '@moveau/shared-types';
-import type { OverpassElement } from './food-places';
+import { overpassFailed, type OverpassElement } from './food-places';
 
 /**
  * Accessible (disabled) parking from OpenStreetMap, through the Overpass API.
@@ -142,6 +142,12 @@ export function createAccessibleParking(deps: AccessibleParkingDeps): Accessible
             body = JSON.parse(text) as { elements?: OverpassElement[] };
           } catch {
             deps.log({ event: 'accessible-parking', server: index, ok: false, failure: 'not-json', ms: Date.now() - started, ...(last ? {} : { next: true }) });
+            continue;
+          }
+          // HTTP 200, but the server gave up part way: not an answer.
+          if (overpassFailed(body)) {
+            body = null;
+            deps.log({ event: 'accessible-parking', server: index, ok: false, failure: 'remark', ms: Date.now() - started, ...(last ? {} : { next: true }) });
             continue;
           }
           break;
