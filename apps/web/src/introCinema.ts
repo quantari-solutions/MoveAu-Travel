@@ -21,6 +21,8 @@ export interface Cinema {
   resize(width: number, height: number): void;
   /** Draws the frame. `look` is the viewer's tilt or drag, each axis −1 to 1. */
   render(t: number, frame: IntroFrame, look: { x: number; y: number }): void;
+  /** Draws both worlds once, unseen, so the phone builds its shaders before the film's clock starts. */
+  warm(harbourFrame: IntroFrame, firstFrame: IntroFrame): void;
   /** Where the gold routes end on screen (0 to 1 each way), for the lines that run into the emblem. */
   anchors(): Array<[number, number]>;
   /** Steps the picture quality down once (a phone that is dropping frames). False when there is nothing left to drop. */
@@ -773,6 +775,11 @@ function assemble(renderer: THREE.WebGLRenderer, disposables: Array<{ dispose():
       composer.render();
     },
     anchors: () => harbour.anchors(),
+    warm(harbourFrame, firstFrame) {
+      const still = { x: 0, y: 0 };
+      this.render(0, harbourFrame, still);
+      this.render(0, firstFrame, still);
+    },
     lower() {
       steps += 1;
       if (steps === 1 && ratio > 1.25) ratio = 1.25;
