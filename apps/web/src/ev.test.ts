@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { EvCharger, EvPrice } from './api';
-import { chargeCost, cheapestFirst, energyLabel, evPinPrice, evPriceText, priceTiers, showsChargers, showsFuel, suitsCar } from './ev';
+import { chargeCost, cheapestFirst, energyLabel, evPinPrice, evPriceText, priceTiers, showsChargers, showsFuel, suitsCar, listingAge, priceIsStale } from './ev';
 import { DEFAULT_EV_NEEDS } from './settings';
 
 const charger = (id: string, price: EvPrice, plugs: EvCharger['plugs'] = [{ kind: 'type2', name: 'Type 2', kw: 22, count: 2 }], extra: Partial<EvCharger> = {}): EvCharger => ({
@@ -73,5 +73,21 @@ describe('EV chargers on the phone', () => {
     expect(chargeCost({ kind: 'free' }, 60)).toEqual({ kwh: 42, min: 0, max: 0 });
     expect(chargeCost({ kind: 'per_minute', min: 0.3, max: 0.3 }, 60)).toBeNull();
     expect(chargeCost({ kind: 'not_listed' }, 60)).toBeNull();
+  });
+  it('never passes off an old price as today\'s', () => {
+    const now = Date.parse('2026-12-22T00:00:00Z');
+    const old = { ...charger('old', { kind: 'per_kwh', min: 0.4, max: 0.4 }), updatedAt: '2023-07-14T00:00:00Z' };
+    const fresh = { ...charger('fresh', { kind: 'per_kwh', min: 0.65, max: 0.65 }), updatedAt: '2026-11-01T00:00:00Z' };
+    const undated = { ...charger('undated', { kind: 'per_kwh', min: 0.5, max: 0.5 }), updatedAt: null };
+    expect(priceIsStale(old, now)).toBe(true);
+    expect(priceIsStale(fresh, now)).toBe(false);
+    expect(priceIsStale(undated, now)).toBe(false);
+    expect(priceIsStale({ price: { kind: 'not_listed' }, updatedAt: '2020-01-01T00:00:00Z' }, now)).toBe(false);
+    // The old 40c is not called cheap, and does not go ahead of a price that is current.
+    expect(priceTiers([old, fresh], now).get('old')).toBe('unknown');
+    expect(priceTiers([old, fresh], now).get('fresh')).toBe('cheap');
+    expect(cheapestFirst([old, fresh], now).map((item) => item.id)).toEqual(['fresh', 'old']);
+    expect(listingAge('2023-07-14T00:00:00Z', now)).toBe('3 years ago');
+    expect(listingAge('2025-10-22T00:00:00Z', now)).toBe('14 months ago');
   });
 });

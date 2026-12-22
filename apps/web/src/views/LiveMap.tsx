@@ -32,7 +32,7 @@ import { ShareSheet } from './ShareSheet';
 import { useLiveShare } from '../liveShare';
 import { LAYER_ICONS, LAYER_KEYS, LAYER_LABELS, setLayers as saveLayers, toggleLayer, useMapLayers, type LayerKey } from '../mapLayers';
 import { VoiceCommand } from '../VoiceCommand';
-import { cheapestFirst, energyLabel, evPinPrice, FAST_KW, priceTiers, showsChargers, showsFuel, suitsCar } from '../ev';
+import { cheapestFirst, energyLabel, evPinPrice, FAST_KW, priceIsStale, priceTiers, showsChargers, showsFuel, suitsCar } from '../ev';
 import { AccessibleSheet, EvSheet, FacilitySheet, FuelSheet, IncidentSheet, Levels, MeSheet, SegmentSheet, VehicleSheet } from './Sheets';
 
 type Selection =
@@ -912,8 +912,10 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
       const tier = chargerTiers.get(charger.id) ?? 'unknown';
       const kw = charger.maxKw !== null ? `${Math.round(charger.maxKw)} kW` : 'kW ?';
       const fast = charger.maxKw !== null && charger.maxKw >= FAST_KW;
-      const price = evPinPrice(charger.price);
-      const words = `${charger.name}: ${charger.maxKw !== null ? `up to ${Math.round(charger.maxKw)} kilowatts${fast ? ', fast charging' : ''}` : 'power not listed'}, ${price === '—' ? 'price not listed' : price}`;
+      // A price too old to rely on is not put on the map as if it were today's.
+      const old = priceIsStale(charger);
+      const price = old ? '$ ?' : evPinPrice(charger.price);
+      const words = `${charger.name}: ${charger.maxKw !== null ? `up to ${Math.round(charger.maxKw)} kilowatts${fast ? ', fast charging' : ''}` : 'power not listed'}, ${old ? 'price not confirmed' : price === '—' ? 'price not listed' : price}`;
       const element = button(`ev-pin ${tier}`, words, () => setSelected({ kind: 'ev', item: charger }));
       const small = document.createElement('small');
       small.textContent = fast ? `⚡ ${kw}` : kw;
