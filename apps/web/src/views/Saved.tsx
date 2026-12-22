@@ -7,8 +7,7 @@ import { requestDirections, showOnMap } from '../mapFocus';
 import { tap } from '../native';
 import { ratingLine, ratingWord } from '../places';
 import type { SavedItem, Settings } from '../settings';
-import { SafetyCard, WeekDashboard } from './Dashboard';
-import { readTripLog, thisAndLastWeek } from '../tripLog';
+import { DashboardSections } from './Dashboard';
 import { MapExtras } from './Extras';
 import { useApi } from '../settings';
 
@@ -178,50 +177,36 @@ function SavedStation({ item, onRemove, go }: { item: SavedItem; onRemove: () =>
   );
 }
 
-export function Saved({ saved, toggle, isSaved, go, settings }: { saved: SavedItem[]; toggle: (item: Omit<SavedItem, 'savedAt'>) => void; isSaved: (id: string) => boolean; go: (tab: string) => void; settings: Settings }) {
+export function Saved({ saved, toggle, isSaved, go, settings, update }: { saved: SavedItem[]; toggle: (item: Omit<SavedItem, 'savedAt'>) => void; isSaved: (id: string) => boolean; go: (tab: string) => void; settings: Settings; update: (patch: Partial<Settings>) => void }) {
   const carParks = saved.filter((item) => item.kind === 'car_park');
-  const stations = saved.filter((item) => item.kind === 'fuel_station');
+  // An electric car has no use for saved fuel stations.
+  const stations = settings.vehicleKind === 'electric' ? [] : saved.filter((item) => item.kind === 'fuel_station');
   const restaurants = saved.filter((item) => item.kind === 'restaurant');
+  const [finding, setFinding] = useState(false);
+  const places = (
+    <Card title="Saved places" action={<button type="button" className="btn-outline small" aria-expanded={finding} onClick={() => { tap(); setFinding((open) => !open); }}>{finding ? 'Close' : 'Add a restaurant'}</button>}>
+      {finding ? <RestaurantFinder isSaved={isSaved} toggle={toggle} /> : null}
+      {restaurants.length + carParks.length + stations.length === 0 && !finding ? (
+        <p className="faint">Save a restaurant, car park or fuel station and it shows here, one tap from directions.</p>
+      ) : (
+        <div className="list" style={finding ? { marginTop: 14 } : undefined}>
+          {restaurants.map((item) => (
+            <SavedRestaurant key={item.id} item={item} onRemove={() => toggle(item)} />
+          ))}
+          {carParks.map((item) => (
+            <SavedCarPark key={item.id} item={item} onRemove={() => toggle(item)} />
+          ))}
+          {stations.map((item) => (
+            <SavedStation key={item.id} item={item} onRemove={() => toggle(item)} go={go} />
+          ))}
+        </div>
+      )}
+    </Card>
+  );
   return (
     <div className="page">
-      <ScreenTitle title="Dashboard" sub="Your week of travel, what is near you now, and your saved places (all kept on this device only)." />
-      <WeekDashboard electric={settings.vehicleKind === 'electric'} />
-      <SafetyCard week={thisAndLastWeek(readTripLog()).thisWeek} />
-      <MapExtras settings={settings} go={go} />
-      <Card title="Favourite restaurants">
-        {restaurants.length ? (
-          <div className="list" style={{ marginBottom: 14 }}>
-            {restaurants.map((item) => (
-              <SavedRestaurant key={item.id} item={item} onRemove={() => toggle(item)} />
-            ))}
-          </div>
-        ) : null}
-        <RestaurantFinder isSaved={isSaved} toggle={toggle} />
-      </Card>
-      <Card title="Car parks">
-        {carParks.length === 0 ? (
-          <div className="empty">
-            Open a car park on the <button type="button" className="accent" onClick={() => go('map')}>live map</button> and tap Save to watch its spaces here.
-          </div>
-        ) : (
-          <div className="list">
-            {carParks.map((item) => (
-              <SavedCarPark key={item.id} item={item} onRemove={() => toggle(item)} />
-            ))}
-          </div>
-        )}
-      </Card>
-      <Card title="Fuel stations">
-        {stations.length === 0 ? (
-          <div className="empty">Turn on Fuel on the Drive map, open a station and save it.</div>
-        ) : (
-          <div className="list">
-            {stations.map((item) => (
-              <SavedStation key={item.id} item={item} onRemove={() => toggle(item)} go={go} />
-            ))}
-          </div>
-        )}
-      </Card>
+      <ScreenTitle title="Dashboard" />
+      <DashboardSections settings={settings} update={update} go={go} nearby={<MapExtras settings={settings} go={go} />} places={places} />
     </div>
   );
 }

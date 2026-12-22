@@ -6,7 +6,10 @@ import { age } from '../format';
 import { isNative, platform, tap } from '../native';
 import { useServerVoiceStatus, useSpeech } from '../voice';
 import { describeVoice, PHONE_VOICE_ID, SERVER_VOICE_ID } from '../voices';
-import { DEFAULT_EV_NEEDS, NO_FOOD_PREFERENCES, priceLevelFor, type EvNeeds, type Settings, type SpeakChoice, type ThemeChoice, type VehicleKind } from '../settings';
+import { DEFAULT_EV_NEEDS, NO_FOOD_PREFERENCES, foodProfileText, priceLevelFor, type EvNeeds, type RoutinePlace, type Settings, type SpeakChoice, type ThemeChoice, type TravelStyle, type VehicleKind } from '../settings';
+import { takeProfileRequest, type ProfileCategory } from '../profileNav';
+import { daysWords } from '../routine';
+import { clearTripLog, onTripLogChange, readTripLog } from '../tripLog';
 import { MIN_KW_CHOICES, PLUG_LABELS } from '../ev';
 import { suggestCars } from '../cars';
 import { CAR_COLOURS } from '../carBody';
@@ -495,14 +498,38 @@ function NumberField({ label, value, min, max, step, fallback, onChange }: { lab
   );
 }
 
-function YouCard({ settings, update }: { settings: Settings; update: (patch: Partial<Settings>) => void }) {
+type CardProps = { settings: Settings; update: (patch: Partial<Settings>) => void };
+
+function NameCard({ settings, update }: CardProps) {
   return (
-    <Card title="You and your car">
+    <Card title="Your name">
+      <label className="field">
+        What should MoveAU call you?
+        <input type="text" maxLength={40} autoComplete="given-name" placeholder="Optional" value={settings.name} onChange={(event) => update({ name: event.target.value })} />
+      </label>
+      <p className="faint" style={{ marginTop: 10 }}>Used in greetings only. It stays on this phone and is never sent.</p>
+    </Card>
+  );
+}
+
+function AccessCard({ settings, update }: CardProps) {
+  return (
+    <Card title="Accessibility">
+      <label className="switch-row">
+        <span>
+          <strong>Accessible parking first</strong>
+          <span className="faint">For a Mobility Parking Scheme permit. Parking lists and the map open on accessible (disabled) bays; you can switch to standard bays any time. Where the bays are comes from OpenStreetMap; no live feed counts them.</span>
+        </span>
+        <input type="checkbox" role="switch" className="switch" checked={settings.accessibleParking} onChange={(event) => update({ accessibleParking: event.target.checked })} />
+      </label>
+    </Card>
+  );
+}
+
+function CarCard({ settings, update }: { settings: Settings; update: (patch: Partial<Settings>) => void }) {
+  return (
+    <Card title="Your car">
       <div className="form-grid">
-        <label className="field">
-          Your name
-          <input type="text" maxLength={40} autoComplete="given-name" placeholder="What should MoveAU call you?" value={settings.name} onChange={(event) => update({ name: event.target.value })} />
-        </label>
         <CarField value={settings.car} onChange={(car) => update({ car })} />
       </div>
       <div className="field" style={{ marginTop: 12 }}>
@@ -531,13 +558,6 @@ function YouCard({ settings, update }: { settings: Settings; update: (patch: Par
       </div>
       ) : null}
       {settings.vehicleKind !== 'electric' ? <p className="faint" style={{ marginTop: 10 }}>The Drive tab uses this: the cheapest fuel for your car, what a full tank costs, and the fuel a route burns. It stays on this phone.</p> : null}
-      <label className="switch-row" style={{ marginTop: 14 }}>
-        <span>
-          <strong>Accessible parking first</strong>
-          <span className="faint">For a Mobility Parking Scheme permit. Parking lists and the map open on accessible (disabled) bays; you can switch to standard bays any time. Where the bays are comes from OpenStreetMap; no live feed counts them.</span>
-        </span>
-        <input type="checkbox" role="switch" className="switch" checked={settings.accessibleParking} onChange={(event) => update({ accessibleParking: event.target.checked })} />
-      </label>
     </Card>
   );
 }
@@ -590,132 +610,322 @@ function EvCard({ settings, update }: { settings: Settings; update: (patch: Part
   );
 }
 
-const sameSettings = (a: Settings, b: Settings) => JSON.stringify(a) === JSON.stringify(b);
+const CATEGORIES: Array<{ id: ProfileCategory; label: string; icon: string }> = [
+  { id: 'personal', label: 'Personal information', icon: 'profile' },
+  { id: 'vehicles', label: 'My vehicles', icon: 'drive' },
+  { id: 'transport', label: 'Public transport', icon: 'public_transport' },
+  { id: 'routine', label: 'My daily routine', icon: 'history' },
+  { id: 'preferences', label: 'Travel preferences', icon: 'directions' },
+  { id: 'history', label: 'Travel history', icon: 'chart' },
+  { id: 'budget', label: 'Budget and goals', icon: 'saved' },
+  { id: 'places', label: 'Saved places', icon: 'pin' },
+  { id: 'food', label: 'Food and lifestyle', icon: 'food' },
+  { id: 'safety', label: 'Safety and accessibility', icon: 'accessible' },
+  { id: 'notifications', label: 'Notifications', icon: 'alert' },
+  { id: 'privacy', label: 'Privacy and app settings', icon: 'layers' },
+];
 
-export function Profile({ settings, update }: { settings: Settings; update: (patch: Partial<Settings>) => void }) {
-  const [tab, setTab] = useState<'preferences' | 'operations'>('preferences');
-  // Edits go into a draft and take effect when the traveller saves the profile; Discard puts the saved one back.
-  const [draft, setDraft] = useState<Settings>(settings);
-  const [saved, setSaved] = useState(false);
-  const dirty = !sameSettings(draft, settings);
+const STYLE_WORDS: Record<TravelStyle, string> = { mixed: 'A mix', drive: 'Mostly driving', transit: 'Mostly public transport', active: 'Mostly walking or cycling' };
+const KIND_WORDS: Record<VehicleKind, string> = { fuel: 'Fuel', electric: 'Electric', hybrid: 'Plug-in hybrid' };
+const BUDGETS = [50, 75, 100, 150, 200, 300, 400];
+
+/** One line under each category: what is set, in the traveller's words. */
+export function categorySummary(id: ProfileCategory, settings: Settings, trips: number): string {
+  switch (id) {
+    case 'personal':
+      return settings.name.trim() || 'Add your name (optional)';
+    case 'vehicles':
+      return settings.car.trim() ? `${settings.car.trim()} · ${KIND_WORDS[settings.vehicleKind]}` : `${KIND_WORDS[settings.vehicleKind]} car`;
+    case 'transport':
+      return `${OPAL_CARD_LABELS[settings.opalCard]} Opal`;
+    case 'routine':
+      return settings.routine ? `${daysWords(settings.routine.days)}, at work by ${settings.routine.arriveBy}` : 'Not set up';
+    case 'preferences':
+      return STYLE_WORDS[settings.travelStyle];
+    case 'history':
+      return !settings.recordTrips ? 'Recording is off' : trips === 1 ? '1 trip recorded' : `${trips} trips recorded`;
+    case 'budget':
+      return settings.weeklyBudget ? `$${settings.weeklyBudget} a week` : 'No budget set';
+    case 'places':
+      return [settings.routine?.home ? 'Home' : null, settings.routine?.work ? 'Work' : null].filter(Boolean).join(' and ') || 'Home, work and favourites';
+    case 'food':
+      return foodProfileText(settings, { cuisine: CUISINE_LABELS, diet: DIET_LABELS }) ?? 'No preferences';
+    case 'safety':
+      return settings.accessibleParking ? 'Accessible parking first' : 'Speed and break alerts are on';
+    case 'notifications':
+      return settings.routine ? (settings.routine.alerts ? 'Wake and leave alerts on' : 'Alerts off') : 'Updates';
+    case 'privacy':
+      return `${settings.theme[0]!.toUpperCase()}${settings.theme.slice(1)} theme`;
+  }
+}
+
+function PlacesCard({ settings, open, go }: { settings: Settings; open: (category: ProfileCategory) => void; go: (tab: string) => void }) {
+  const routine = settings.routine;
+  return (
+    <Card title="Saved places">
+      <div className="list">
+        {([['Home', routine?.home ?? null], ['Work', routine?.work ?? null]] as Array<[string, RoutinePlace | null]>).map(([label, place]) => (
+          <div className="row" key={label}>
+            <span className="cell-icon"><Icon name="pin" /></span>
+            <div className="row-main">
+              <div className="row-title">{label}</div>
+              <div className="faint">{place ? place.name : 'Not set'}</div>
+            </div>
+            <button type="button" className="btn-outline small" onClick={() => { tap(); open('routine'); }}>{place ? 'Change' : 'Set'}</button>
+          </div>
+        ))}
+      </div>
+      <p className="faint" style={{ margin: '12px 0' }}>Favourite restaurants, car parks and fuel stations are on your Dashboard.</p>
+      <button type="button" className="btn-outline" onClick={() => { tap(); go('extras'); }}>Open the Dashboard</button>
+    </Card>
+  );
+}
+
+function HistoryCard({ settings, update, trips }: CardProps & { trips: number }) {
+  const [confirming, setConfirming] = useState(false);
+  return (
+    <Card title="Travel history">
+      <label className="switch-row">
+        <span>
+          <strong>Record my trips</strong>
+          <span className="faint">Fills in your Dashboard: distance, time and cost of each trip. Kept on this phone only, with no places or positions.</span>
+        </span>
+        <input type="checkbox" role="switch" className="switch" checked={settings.recordTrips} onChange={(event) => update({ recordTrips: event.target.checked })} />
+      </label>
+      <p className="muted" style={{ margin: '14px 0 10px' }}>{trips === 1 ? '1 trip is' : `${trips} trips are`} kept on this phone.</p>
+      {confirming ? (
+        <div className="dash-clear">
+          <span>Delete every trip?</span>
+          <button type="button" className="btn-outline small" onClick={() => { tap(); clearTripLog(); setConfirming(false); }}>Delete</button>
+          <button type="button" className="btn-outline small" onClick={() => setConfirming(false)}>Keep</button>
+        </div>
+      ) : (
+        <button type="button" className="btn-outline" disabled={!trips} onClick={() => setConfirming(true)}>Delete my trips</button>
+      )}
+    </Card>
+  );
+}
+
+function BudgetCard({ settings, update }: CardProps) {
+  return (
+    <Card title="Weekly travel budget">
+      <label className="field">
+        Most to spend in a week
+        <select value={settings.weeklyBudget === null ? '' : String(settings.weeklyBudget)} onChange={(event) => update({ weeklyBudget: event.target.value === '' ? null : Number(event.target.value) })}>
+          <option value="">No budget</option>
+          {BUDGETS.map((dollars) => (
+            <option key={dollars} value={dollars}>${dollars} a week</option>
+          ))}
+        </select>
+      </label>
+      <p className="faint" style={{ marginTop: 10 }}>Your Dashboard shows what is left, counting fuel, tolls and Opal fares on the trips you record. It stays on this phone.</p>
+    </Card>
+  );
+}
+
+function StyleCard({ settings, update }: CardProps) {
+  return (
+    <Card title="How you usually travel">
+      <div className="onboard-choices">
+        {(Object.keys(STYLE_WORDS) as TravelStyle[]).map((style) => (
+          <button key={style} type="button" className="onboard-choice" aria-pressed={settings.travelStyle === style} onClick={() => update({ travelStyle: style })}>{STYLE_WORDS[style]}</button>
+        ))}
+      </div>
+      <p className="faint" style={{ marginTop: 10 }}>MoveAU puts what matters to you first. You can still plan any kind of trip.</p>
+    </Card>
+  );
+}
+
+function AlertsCard({ settings, update, open }: CardProps & { open: (category: ProfileCategory) => void }) {
+  const routine = settings.routine;
+  return (
+    <Card title="Commute alerts">
+      {routine ? (
+        <label className="switch-row">
+          <span>
+            <strong>Wake-up and leave-now alerts</strong>
+            <span className="faint">On the days you work, from live times.</span>
+          </span>
+          <input type="checkbox" role="switch" className="switch" checked={routine.alerts} onChange={(event) => update({ routine: { ...routine, alerts: event.target.checked } })} />
+        </label>
+      ) : (
+        <>
+          <p className="muted" style={{ marginBottom: 12 }}>Add your commute and MoveAU can tell you when to wake and when to leave.</p>
+          <button type="button" className="btn-outline" onClick={() => { tap(); open('routine'); }}>Set up my routine</button>
+        </>
+      )}
+    </Card>
+  );
+}
+
+export function Profile({ settings, update, go }: { settings: Settings; update: (patch: Partial<Settings>) => void; go: (tab: string) => void }) {
+  const [open, setOpen] = useState<ProfileCategory | null>(() => takeProfileRequest());
+  const [saved, setSaved] = useState(0);
+  const [trips, setTrips] = useState(() => readTripLog().length);
+  useEffect(() => onTripLogChange(() => setTrips(readTripLog().length)), []);
+  // Every change is kept at once; a short note says so.
   const patch = (change: Partial<Settings>) => {
-    setSaved(false);
-    setDraft((current) => ({ ...current, ...change }));
-  };
-  const save = () => {
-    tap();
-    update(draft);
-    setSaved(true);
-  };
-  const discard = () => {
-    tap();
-    setDraft(settings);
-    setSaved(false);
+    update(change);
+    setSaved(Date.now());
   };
   useEffect(() => {
     if (!saved) return;
-    const timer = setTimeout(() => setSaved(false), 2_500);
+    const timer = setTimeout(() => setSaved(0), 1_800);
     return () => clearTimeout(timer);
   }, [saved]);
+  useEffect(() => {
+    window.scrollTo?.(0, 0);
+    document.querySelector('.page')?.parentElement?.scrollTo?.(0, 0);
+  }, [open]);
+  const show = (category: ProfileCategory) => {
+    tap();
+    setOpen(category);
+  };
+  const toast = saved ? <div className="saved-toast" role="status"><Icon name="saved" /> Saved</div> : null;
+
+  if (open === null) {
+    const initial = settings.name.trim()[0]?.toUpperCase();
+    return (
+      <div className="page">
+        <ScreenTitle title="Profile" />
+        <div className="profile-hello">
+          <span className="profile-avatar" aria-hidden="true">{initial ?? <Icon name="profile" />}</span>
+          <div>
+            <strong>{settings.name.trim() || 'Welcome'}</strong>
+            <span className="faint">Everything here stays on this phone.</span>
+          </div>
+        </div>
+        <Card>
+          <ul className="categories">
+            {CATEGORIES.filter((category) => category.id !== 'vehicles' || settings.travelStyle !== 'active' || settings.car.trim() !== '').map((category) => (
+              <li key={category.id}>
+                <button type="button" className="category" onClick={() => show(category.id)}>
+                  <span className="category-icon" aria-hidden="true"><Icon name={category.icon} /></span>
+                  <span className="category-main">
+                    <strong>{category.label}</strong>
+                    <span>{categorySummary(category.id, settings, trips)}</span>
+                  </span>
+                  <span className="category-go" aria-hidden="true"><Icon name="chevron" /></span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </Card>
+        <details className="fold voice-fold">
+          <summary><Icon name="mic" /> Set up by voice</summary>
+          <ProfileVoiceCard settings={settings} update={patch} />
+        </details>
+        {toast}
+      </div>
+    );
+  }
+
+  const title = CATEGORIES.find((category) => category.id === open)!.label;
   return (
     <div className="page">
-      <ScreenTitle title="Profile">
-        <div className="segmented" role="group" aria-label="Section">
-          <button type="button" aria-pressed={tab === 'preferences'} onClick={() => setTab('preferences')}>Preferences</button>
-          <button type="button" aria-pressed={tab === 'operations'} onClick={() => setTab('operations')}>Providers and costs</button>
-        </div>
-      </ScreenTitle>
-      {tab === 'preferences' ? (
+      <button type="button" className="back-row" onClick={() => { tap(); setOpen(null); }}><Icon name="chevron" /> Profile</button>
+      <ScreenTitle title={title} />
+      {open === 'personal' ? <NameCard settings={settings} update={patch} /> : null}
+      {open === 'vehicles' ? (
         <>
-          <ProfileVoiceCard settings={draft} update={patch} />
-          <YouCard settings={draft} update={patch} />
-          {draft.vehicleKind === 'electric' || draft.vehicleKind === 'hybrid' ? <EvCard settings={draft} update={patch} /> : null}
-          <RoutineCard settings={draft} update={patch} />
-          <FoodCard settings={draft} update={patch} />
-          <OpalCardCard settings={draft} update={patch} />
+          <CarCard settings={settings} update={patch} />
+          {settings.vehicleKind === 'electric' || settings.vehicleKind === 'hybrid' ? <EvCard settings={settings} update={patch} /> : null}
+          <Card title="Your car on the map">
+            <div className="swatches" role="radiogroup" aria-label="Car colour">
+              {CAR_COLOURS.map(([id, name, hex]) => (
+                <button key={id} type="button" role="radio" className="swatch" aria-checked={settings.carColour === id} aria-label={name} title={name} style={{ background: hex }} onClick={() => patch({ carColour: id })} />
+              ))}
+            </div>
+            <p className="faint" style={{ marginTop: 10 }}>While you drive, a small 3D car in this colour shows where you are.</p>
+          </Card>
+        </>
+      ) : null}
+      {open === 'transport' ? <OpalCardCard settings={settings} update={patch} /> : null}
+      {open === 'routine' ? <RoutineCard settings={settings} update={patch} /> : null}
+      {open === 'preferences' ? (
+        <>
+          <StyleCard settings={settings} update={patch} />
+          <NavigationCard settings={settings} update={patch} />
+          <Card title="Ask MoveAU">
+            <p className="muted" style={{ marginBottom: 10 }}>Read answers aloud</p>
+            <div className="segmented" role="group" aria-label="Read answers aloud">
+              {([['voice', 'When I speak'], ['always', 'Always'], ['never', 'Never']] as Array<[SpeakChoice, string]>).map(([choice, label]) => (
+                <button key={choice} type="button" aria-pressed={settings.speakAnswers === choice} onClick={() => patch({ speakAnswers: choice })}>{label}</button>
+              ))}
+            </div>
+            <VoicePicker settings={settings} update={patch} />
+          </Card>
+        </>
+      ) : null}
+      {open === 'history' ? <HistoryCard settings={settings} update={patch} trips={trips} /> : null}
+      {open === 'budget' ? <BudgetCard settings={settings} update={patch} /> : null}
+      {open === 'places' ? <PlacesCard settings={settings} open={show} go={go} /> : null}
+      {open === 'food' ? <FoodCard settings={settings} update={patch} /> : null}
+      {open === 'safety' ? (
+        <>
+          <AccessCard settings={settings} update={patch} />
+          <Card title="On the road">
+            <p className="muted">While you drive, MoveAU says when you are 10 km/h or more over the limit, and reminds you to take a 15-minute break every 2 hours.</p>
+            <p className="faint" style={{ marginTop: 10 }}>Call 000 and Share my location are on your Dashboard, under Safety.</p>
+          </Card>
+        </>
+      ) : null}
+      {open === 'notifications' ? (
+        <>
+          <AlertsCard settings={settings} update={patch} open={show} />
           <UpdatesCard />
-          <ReportCard settings={draft} update={patch} />
+        </>
+      ) : null}
+      {open === 'privacy' ? (
+        <>
           <Card title="Display">
             <div className="segmented" role="group" aria-label="Theme">
               {(['dark', 'light', 'system'] as ThemeChoice[]).map((choice) => (
-                <button key={choice} type="button" aria-pressed={draft.theme === choice} onClick={() => patch({ theme: choice })}>
-                  {choice[0]!.toUpperCase() + choice.slice(1)}
-                </button>
+                <button key={choice} type="button" aria-pressed={settings.theme === choice} onClick={() => patch({ theme: choice })}>{choice[0]!.toUpperCase() + choice.slice(1)}</button>
               ))}
             </div>
             <p className="muted" style={{ margin: '12px 0 10px' }}>Map</p>
             <div className="segmented" role="group" aria-label="Map colours">
               {([['light', 'Light'], ['dark', 'Match theme'], ['satellite', 'Satellite']] as Array<['light' | 'dark' | 'satellite', string]>).map(([choice, label]) => (
-                <button key={choice} type="button" aria-pressed={draft.mapStyle === choice} onClick={() => patch({ mapStyle: choice })}>
-                  {label}
-                </button>
+                <button key={choice} type="button" aria-pressed={settings.mapStyle === choice} onClick={() => patch({ mapStyle: choice })}>{label}</button>
               ))}
             </div>
-            <p className="faint" style={{ marginTop: 10 }}>The street map stays light even in the dark theme, so streets and names are easy to read. Choose Match theme for a dark map at night. Satellite lays the aerial photo under the street and business names, as Google Maps does; the open photo covers New South Wales, and elsewhere the street map stays.</p>
-            <p className="muted" style={{ margin: '12px 0 10px' }}>Your car on the map</p>
-            <div className="swatches" role="radiogroup" aria-label="Car colour">
-              {CAR_COLOURS.map(([id, name, hex]) => (
-                <button key={id} type="button" role="radio" className="swatch" aria-checked={draft.carColour === id} aria-label={name} title={name} style={{ background: hex }} onClick={() => patch({ carColour: id })} />
-              ))}
-            </div>
-            <p className="faint" style={{ marginTop: 10 }}>While you drive, a small 3D car in this colour takes the blue dot's place and turns the way you are heading. Tilt the map to see it stand up.</p>
           </Card>
-          <Card title="Ask MoveAU">
-            <p className="muted" style={{ marginBottom: 10 }}>Read answers aloud</p>
-            <div className="segmented" role="group" aria-label="Read answers aloud">
-              {([['voice', 'When I speak'], ['always', 'Always'], ['never', 'Never']] as Array<[SpeakChoice, string]>).map(([choice, label]) => (
-                <button key={choice} type="button" aria-pressed={draft.speakAnswers === choice} onClick={() => patch({ speakAnswers: choice })}>
-                  {label}
-                </button>
-              ))}
-            </div>
-            <VoicePicker settings={draft} update={patch} />
-            <p className="faint" style={{ marginTop: 10 }}>
-              Speech uses your phone's or browser's own speech recognition. Apple, Google and some browsers, such as Chrome and Edge, may send what you say to their servers to turn it into text. Your location is used while the app is open, to show where you are and what is nearby; it is not stored.
-            </p>
-          </Card>
-          <NavigationCard settings={draft} update={patch} />
+          <ReportCard settings={settings} update={patch} />
           <Card title="Privacy">
-            <p className="muted">Preferences, food choices and saved places stay on this device. MoveAU does not keep your location or a history of where you have been: it is sent to the MoveAU server only to find what is nearby and to plan routes. To do that the server asks Google (Places and Routes) for search suggestions, restaurants and driving, walking and cycling directions, and Transport for NSW for trains, buses, ferries and incidents; it does not send your name or profile. The street map comes from OpenFreeMap (OpenStreetMap data), which sees which map tiles are loaded, like any map.</p>
+            <p className="muted">Your profile, food choices, saved places and trip log stay on this phone. Your location is sent to the MoveAU server only to find what is nearby and to plan routes; it is not kept.</p>
+            <details className="fold" style={{ marginTop: 12 }}>
+              <summary>More about your data</summary>
+              <p className="faint">To plan trips the server asks Google (Places and Routes) for search suggestions, restaurants and directions, and Transport for NSW for trains, buses, ferries and incidents; it does not send your name or profile. The street map comes from OpenFreeMap (OpenStreetMap data), which sees which map tiles are loaded, like any map. Speech uses your phone's or browser's own speech recognition; Apple, Google and some browsers may send what you say to their servers to turn it into text.</p>
+            </details>
           </Card>
-          <Card title="About">
+          <Card title="About MoveAU">
             <div className="brand" style={{ gap: 14 }}>
               <img src={`${import.meta.env.BASE_URL}moveau-mark.png`} alt="" style={{ height: 56 }} />
               <div>
                 <p><strong className="gradient-text">MoveAU</strong> by Quantari Solutions</p>
                 <p className="faint">Contact: 0413 799 594</p>
-                <p className="faint">
-                  Street map: <a href="https://openfreemap.org" target="_blank" rel="noreferrer">OpenFreeMap</a> © <a href="https://www.openmaptiles.org" target="_blank" rel="noreferrer">OpenMapTiles</a>, data from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> contributors.
-                </p>
-                <p className="faint">Place search, restaurants and directions: Powered by Google (Google Places and Google Routes). When Google is off or can't answer, the free OpenStreetMap search and router step in.</p>
-                <p className="faint">Public transport, stops and traffic incidents: Transport for NSW Open Data. Aerial photos: NSW Spatial Services.</p>
               </div>
             </div>
-            <button type="button" className="btn-outline" style={{ marginTop: 12 }} onClick={() => { tap(); dispatchEvent(new CustomEvent('moveau:intro')); }}>
-              Play the opening
-            </button>
+            <button type="button" className="btn-outline" style={{ margin: '12px 0' }} onClick={() => { tap(); dispatchEvent(new CustomEvent('moveau:intro')); }}>Play the opening</button>
+            <details className="fold">
+              <summary>Map and data credits</summary>
+              <p className="faint">
+                Street map: <a href="https://openfreemap.org" target="_blank" rel="noreferrer">OpenFreeMap</a> © <a href="https://www.openmaptiles.org" target="_blank" rel="noreferrer">OpenMapTiles</a>, data from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> contributors.
+              </p>
+              <p className="faint">Place search, restaurants and directions: Powered by Google (Google Places and Google Routes). When Google is off or can't answer, the free OpenStreetMap search and router step in.</p>
+              <p className="faint">Public transport, stops and traffic incidents: Transport for NSW Open Data. Aerial photos: NSW Spatial Services.</p>
+            </details>
           </Card>
+          <details className="fold advanced">
+            <summary>Data providers and costs (advanced)</summary>
+            <Providers />
+            <Costs />
+            <Admin />
+          </details>
         </>
-      ) : (
-        <>
-          <Providers />
-          <Costs />
-          <Admin />
-        </>
-      )}
-      {tab === 'preferences' && (dirty || saved) ? (
-        <div className="save-bar" role="status">
-          {dirty ? (
-            <>
-              <span>Unsaved changes</span>
-              <button type="button" className="btn-outline small" onClick={discard}>Discard</button>
-              <button type="button" className="btn-primary" onClick={save}>Save profile</button>
-            </>
-          ) : (
-            <span className="accent"><Icon name="saved" /> Profile saved</span>
-          )}
-        </div>
       ) : null}
+      {toast}
     </div>
   );
 }

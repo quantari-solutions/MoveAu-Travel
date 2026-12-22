@@ -1,11 +1,14 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Card, Icon } from '../components';
+import { headlines, pickTip, relevantSections, type Headline, type Tip, type TipAction } from '../insights';
+import { planLine, useMorningPlan } from '../morning';
+import { requestProfile } from '../profileNav';
+import { DEFAULT_DASHBOARD, dashboardLayout, type DashboardLayout, type DashSection, type Settings } from '../settings';
 import { useLocation } from '../location';
 import { useLiveShare } from '../liveShare';
 import { ShareSheet } from './ShareSheet';
 import { tap } from '../native';
 import {
-  clearTripLog,
   daysOfWeek,
   distanceWords,
   dollarsWords,
@@ -104,47 +107,26 @@ function WeekChart({ days, today }: { days: DaySummary[]; today: number }) {
   );
 }
 
-// ── How you travelled: a ring with the legend beside it ──────────────────
+// ── How you travelled: one bar, one line each ───────────────────────────
 
-function ModeRing({ week }: { week: WeekSummary }) {
+function ModeBar({ week }: { week: WeekSummary }) {
   const used = MODES.filter((mode) => week.byMode[mode].seconds > 0);
   if (!used.length || week.seconds <= 0) return null;
-  const radius = 42;
-  const around = 2 * Math.PI * radius;
-  const gap = used.length > 1 ? 2.5 : 0;
-  let offset = 0;
+  const share = (mode: TripMode) => Math.round((week.byMode[mode].seconds / week.seconds) * 100);
   return (
-    <section className="mode-ring" aria-label="How you travelled this week">
-      <svg viewBox="0 0 110 110" className="mode-ring-svg" aria-hidden="true">
-        <circle cx="55" cy="55" r={radius} className="ring-track" />
-        {used.map((mode) => {
-          const length = (week.byMode[mode].seconds / week.seconds) * around;
-          const arc = (
-            <circle
-              key={mode}
-              cx="55"
-              cy="55"
-              r={radius}
-              className={`ring-part mode-stroke ${mode}`}
-              strokeDasharray={`${Math.max(length - gap, 1)} ${around}`}
-              strokeDashoffset={-offset}
-              transform="rotate(-90 55 55)"
-            />
-          );
-          offset += length;
-          return arc;
-        })}
-        <text x="55" y="53" textAnchor="middle" className="ring-value">{durationWords(week.seconds)}</text>
-        <text x="55" y="68" textAnchor="middle" className="ring-label">travelling</text>
-      </svg>
-      <ul className="mode-legend">
+    <section className="mode-bar" aria-label="How you travelled this week">
+      <div className="mode-bar-track" aria-hidden="true">
+        {used.map((mode) => (
+          <span key={mode} className={`mode-bar-part mode-fill ${mode}`} style={{ flexGrow: week.byMode[mode].seconds }} />
+        ))}
+      </div>
+      <ul className="mode-bar-list">
         {used.map((mode) => (
           <li key={mode}>
             <span className={`mode-badge ${mode}`} aria-hidden="true"><Icon name={MODE_ICON[mode]} /></span>
-            <span className="mode-legend-main">
-              <span className="mode-legend-name">{MODE_WORDS[mode]} · {Math.round((week.byMode[mode].seconds / week.seconds) * 100)}%</span>
-              <span className="mode-legend-figures">{trips(week.byMode[mode].trips)} · {durationWords(week.byMode[mode].seconds)} · {distanceWords(week.byMode[mode].metres)}</span>
-            </span>
+            <span className="mode-bar-name">{MODE_WORDS[mode]}</span>
+            <span className="mode-bar-share">{share(mode)}%</span>
+            <span className="mode-bar-figures">{trips(week.byMode[mode].trips)} · {durationWords(week.byMode[mode].seconds)}</span>
           </li>
         ))}
       </ul>
@@ -191,16 +173,9 @@ export function drivesWords(known: number, drives: number): string {
 }
 
 function Tiles({ thisWeek, lastWeek }: { thisWeek: WeekSummary; lastWeek: WeekSummary }) {
-  const hasLast = lastWeek.trips > 0;
   const driveSeconds = thisWeek.byMode.drive.seconds;
   return (
     <ul className="dash-tiles">
-      <Tile icon="directions" label="Trips" value={String(thisWeek.trips)}>
-        <Versus now={thisWeek.trips} before={hasLast ? lastWeek.trips : null} format={String} />
-      </Tile>
-      <Tile icon="pin" label="Distance" value={distanceWords(thisWeek.metres)}>
-        <Versus now={thisWeek.metres} before={hasLast ? lastWeek.metres : null} format={distanceWords} />
-      </Tile>
       {thisWeek.drives ? (
         <Tile icon="alert" label="Lost to traffic" value={thisWeek.trafficDelaySeconds === null ? 'Not known' : durationWords(thisWeek.trafficDelaySeconds)} wide>
           {thisWeek.trafficDelaySeconds !== null && driveSeconds > 0 ? (
@@ -321,14 +296,14 @@ function Spend({ thisWeek, lastWeek, electric }: { thisWeek: WeekSummary; lastWe
 
 // ── Safety ───────────────────────────────────────────────────────────────
 
-/** Help in an emergency, and how safely this week's driving went. */
-export function SafetyCard({ week }: { week: WeekSummary | null }) {
+/** Help in an emergency: two big buttons, and where you are to read out. */
+function SafetyActions() {
   const { fix } = useLocation();
   const share = useLiveShare(fix);
   const [sharing, setSharing] = useState(false);
   const where = fix ? `${Math.abs(fix.lat).toFixed(5)}° ${fix.lat < 0 ? 'S' : 'N'}, ${Math.abs(fix.lng).toFixed(5)}° ${fix.lng < 0 ? 'W' : 'E'}` : null;
   return (
-    <Card title="Safety" className="safety-card">
+    <>
       <div className="safety-actions">
         <a className="sos-btn" href="tel:000" onClick={() => tap()}>
           <span className="sos-icon" aria-hidden="true"><Icon name="alert" /></span>
@@ -342,92 +317,223 @@ export function SafetyCard({ week }: { week: WeekSummary | null }) {
       {where ? (
         <p className="safety-where">
           <Icon name="pin" />
-          <span>
-            You are at <strong>{where}</strong>
-            {fix && fix.accuracy > 50 ? ` (within about ${Math.round(fix.accuracy)} m)` : ''}. Read this out if asked where you are.
-          </span>
+          <span>You are at <strong>{where}</strong>{fix && fix.accuracy > 50 ? ` (within about ${Math.round(fix.accuracy)} m)` : ''}</span>
         </p>
-      ) : (
-        <p className="faint">Your position shows here once the phone has a fix, ready to read out in an emergency.</p>
-      )}
-      {sharing ? <ShareSheet share={share} fix={fix} onClose={() => setSharing(false)} /> : null}
-      {week && week.drives ? (
-        <ul className="safety-stats">
-          <li className={week.speedWarnings ? 'warn' : 'good'}>
-            <span className="safety-stat-value">{week.speedWarnings ? String(week.speedWarnings) : '✓'}</span>
-            <span className="safety-stat-label">{week.speedWarnings ? (week.speedWarnings === 1 ? 'speed warning this week' : 'speed warnings this week') : 'No speed warnings this week'}</span>
-          </li>
-          <li className={week.longestStintSeconds >= 2 * 3600 ? 'warn' : 'good'}>
-            <span className="safety-stat-value">{week.longestStintSeconds >= 60 ? durationWords(week.longestStintSeconds) : '—'}</span>
-            <span className="safety-stat-label">longest at the wheel without a break{week.longestStintSeconds >= 2 * 3600 ? ' (over 2 hours)' : ''}</span>
-          </li>
-          <li className={week.breakReminders ? 'warn' : 'good'}>
-            <span className="safety-stat-value">{week.breakReminders ? String(week.breakReminders) : '✓'}</span>
-            <span className="safety-stat-label">{week.breakReminders ? (week.breakReminders === 1 ? 'break reminder' : 'break reminders') : 'No break reminders needed'}</span>
-          </li>
-        </ul>
       ) : null}
-      <p className="faint">While driving, MoveAU says when you are 10 km/h or more over the limit, and reminds you to take a 15-minute break every 2 hours. Your position is only sent if you choose to share it.</p>
+      {sharing ? <ShareSheet share={share} fix={fix} onClose={() => setSharing(false)} /> : null}
+    </>
+  );
+}
+
+function SafetyStats({ week }: { week: WeekSummary }) {
+  return (
+    <>
+      <ul className="safety-stats">
+        <li className={week.speedWarnings ? 'warn' : 'good'}>
+          <span className="safety-stat-value">{week.speedWarnings ? String(week.speedWarnings) : '✓'}</span>
+          <span className="safety-stat-label">{week.speedWarnings ? (week.speedWarnings === 1 ? 'speed warning this week' : 'speed warnings this week') : 'No speed warnings this week'}</span>
+        </li>
+        <li className={week.longestStintSeconds >= 2 * 3600 ? 'warn' : 'good'}>
+          <span className="safety-stat-value">{week.longestStintSeconds >= 60 ? durationWords(week.longestStintSeconds) : '—'}</span>
+          <span className="safety-stat-label">longest at the wheel without a break{week.longestStintSeconds >= 2 * 3600 ? ' (over 2 hours)' : ''}</span>
+        </li>
+        <li className={week.breakReminders ? 'warn' : 'good'}>
+          <span className="safety-stat-value">{week.breakReminders ? String(week.breakReminders) : '✓'}</span>
+          <span className="safety-stat-label">{week.breakReminders ? (week.breakReminders === 1 ? 'break reminder' : 'break reminders') : 'No break reminders needed'}</span>
+        </li>
+      </ul>
+      <p className="faint">While driving, MoveAU says when you are 10 km/h or more over the limit, and reminds you to take a 15-minute break every 2 hours.</p>
+    </>
+  );
+}
+
+// ── The Dashboard ────────────────────────────────────────────────────────
+
+const SECTION_WORDS: Record<DashSection, string> = {
+  today: 'Today',
+  numbers: 'This week',
+  tip: 'For you',
+  modes: 'How you travelled',
+  safety: 'Safety',
+  details: 'Details',
+  nearby: 'Near you now',
+  places: 'Saved places',
+};
+
+function Numbers({ list }: { list: Headline[] }) {
+  return (
+    <ul className="kpis">
+      {list.map((item) => (
+        <li key={item.key} className="kpi">
+          <span className="kpi-label"><span className="kpi-icon" aria-hidden="true"><Icon name={item.icon} /></span>{item.label}</span>
+          <span className="kpi-value">{item.value}</span>
+          {item.change ? <span className={`kpi-change ${item.change.tone}`}>{item.change.text}</span> : <span className="kpi-change neutral">This week</span>}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function TipCard({ tip, onAction }: { tip: Tip; onAction: (to: TipAction) => void }) {
+  return (
+    <div className={`tip ${tip.tone}`}>
+      <span className="tip-icon" aria-hidden="true"><Icon name={tip.icon} /></span>
+      <div className="tip-main">
+        <strong>{tip.title}</strong>
+        <span>{tip.body}</span>
+      </div>
+      {tip.action ? (
+        <button type="button" className="btn-primary small" onClick={() => { tap(); onAction(tip.action!.to); }}>{tip.action.label}</button>
+      ) : null}
+    </div>
+  );
+}
+
+function Today({ line, warning, onOpen }: { line: string; warning: string | null; onOpen: () => void }) {
+  return (
+    <button type="button" className="today" onClick={() => { tap(); onOpen(); }}>
+      <span className="today-icon" aria-hidden="true"><Icon name="history" /></span>
+      <span className="today-main">
+        <strong>{line}</strong>
+        {warning ? <span className="today-alert"><Icon name="alert" /> {warning}</span> : null}
+      </span>
+      <span className="today-go" aria-hidden="true"><Icon name="chevron" /></span>
+    </button>
+  );
+}
+
+/** The deeper figures, folded away until asked for; one group open at a time is enough to read. */
+function Details({ log, thisWeek, lastWeek, from, electric }: { log: LoggedTrip[]; thisWeek: WeekSummary; lastWeek: WeekSummary; from: number; electric: boolean }) {
+  const [open, setOpen] = useState(false);
+  const midnight = new Date();
+  midnight.setHours(0, 0, 0, 0);
+  const hasSpend = spendParts(thisWeek, lastWeek, electric).length > 0;
+  const hasDriving = thisWeek.drives > 0 || thisWeek.overPlanSeconds !== null;
+  if (!open) {
+    return (
+      <button type="button" className="view-details" onClick={() => { tap(); setOpen(true); }}>
+        View details <Icon name="chevron" />
+      </button>
+    );
+  }
+  return (
+    <div className="details">
+      <details className="fold" open>
+        <summary>Day by day</summary>
+        <WeekChart days={daysOfWeek(log, from)} today={midnight.getTime()} />
+      </details>
+      {hasSpend ? (
+        <details className="fold">
+          <summary>Spending</summary>
+          <Spend thisWeek={thisWeek} lastWeek={lastWeek} electric={electric} />
+        </details>
+      ) : null}
+      {hasDriving ? (
+        <details className="fold">
+          <summary>Traffic and timing</summary>
+          <Tiles thisWeek={thisWeek} lastWeek={lastWeek} />
+        </details>
+      ) : null}
+      {thisWeek.drives ? (
+        <details className="fold">
+          <summary>Safety on the road</summary>
+          <SafetyStats week={thisWeek} />
+        </details>
+      ) : null}
+      <button type="button" className="view-details" onClick={() => { tap(); setOpen(false); }}>Hide details</button>
+    </div>
+  );
+}
+
+/** Reorder the sections and switch any of them off; remembered on this phone. */
+function Customise({ layout, empty, onChange, onDone }: { layout: DashboardLayout; empty: DashSection[]; onChange: (layout: DashboardLayout) => void; onDone: () => void }) {
+  const move = (index: number, by: number) => {
+    const order = [...layout.order];
+    const [section] = order.splice(index, 1);
+    order.splice(index + by, 0, section!);
+    onChange({ ...layout, order });
+  };
+  const toggle = (section: DashSection) => onChange({ ...layout, hidden: layout.hidden.includes(section) ? layout.hidden.filter((item) => item !== section) : [...layout.hidden, section] });
+  return (
+    <Card title="Customise your Dashboard" action={<button type="button" className="btn-primary small" onClick={() => { tap(); onDone(); }}>Done</button>}>
+      <ul className="customise">
+        {layout.order.map((section, index) => (
+          <li key={section}>
+            <label className="customise-name">
+              <input type="checkbox" role="switch" className="switch" checked={!layout.hidden.includes(section)} onChange={() => { tap(); toggle(section); }} />
+              <span>
+                {SECTION_WORDS[section]}
+                {empty.includes(section) && !layout.hidden.includes(section) ? <small>Shows once there is something to show</small> : null}
+              </span>
+            </label>
+            <span className="customise-move">
+              <button type="button" className="icon-btn" disabled={index === 0} aria-label={`Move ${SECTION_WORDS[section]} up`} onClick={() => { tap(); move(index, -1); }}>▲</button>
+              <button type="button" className="icon-btn" disabled={index === layout.order.length - 1} aria-label={`Move ${SECTION_WORDS[section]} down`} onClick={() => { tap(); move(index, 1); }}>▼</button>
+            </span>
+          </li>
+        ))}
+      </ul>
+      <button type="button" className="btn-outline small" style={{ marginTop: 12 }} onClick={() => { tap(); onChange(DEFAULT_DASHBOARD); }}>Reset to the usual order</button>
     </Card>
   );
 }
 
 /**
- * The top of the Dashboard tab: this week's travel as pictures, worked out on
- * this phone from the trip log. Nothing here is sent anywhere.
+ * The Dashboard tab: a few big numbers, one suggestion, today's commute and how
+ * you travelled, with the detail folded away. Worked out on this phone from the
+ * trip log; nothing here is sent anywhere. Sections with nothing to show are
+ * left out, and the traveller chooses the order.
  */
-export function WeekDashboard({ electric = false }: { electric?: boolean }) {
+export function DashboardSections({ settings, update, go, nearby, places }: { settings: Settings; update: (patch: Partial<Settings>) => void; go: (tab: string) => void; nearby: ReactNode; places: ReactNode | null }) {
   const log = useTripLog();
-  const [confirming, setConfirming] = useState(false);
+  const plan = useMorningPlan();
+  const [customising, setCustomising] = useState(false);
   const now = Date.now();
   const { thisWeek, lastWeek, from } = thisAndLastWeek(log, now);
-  const midnight = new Date(now);
-  midnight.setHours(0, 0, 0, 0);
-
-  if (!log.length) {
-    return (
-      <Card title="Your week" className="dash-card">
-        <div className="dash-empty">
-          <span className="dash-empty-icons" aria-hidden="true">
-            {MODES.map((mode) => (
-              <span key={mode} className={`mode-badge ${mode}`}><Icon name={MODE_ICON[mode]} /></span>
-            ))}
-          </span>
-          <p><strong>Your travel will show here.</strong></p>
-          <p className="faint">Tap Start on directions, or Live on a public transport journey. Each trip of 200 m or more fills in this week's charts.</p>
-          <p className="faint">Kept on this phone only. No places or positions are kept.</p>
-        </div>
-      </Card>
-    );
-  }
-
+  const layout = dashboardLayout(settings.dashboard);
+  const line = planLine(plan, now);
+  const relevant = relevantSections({ thisWeek, hasLog: log.length > 0, hasPlan: line !== null });
+  const tip = pickTip({ thisWeek, lastWeek, routine: settings.routine, weeklyBudget: settings.weeklyBudget, vehicleKind: settings.vehicleKind, travelStyle: settings.travelStyle, hasCar: settings.car.trim() !== '' });
+  const empty: DashSection[] = [
+    ...(relevant.today ? [] : (['today'] as DashSection[])),
+    ...(thisWeek.trips ? [] : (['numbers'] as DashSection[])),
+    ...(tip ? [] : (['tip'] as DashSection[])),
+    ...(relevant.modes ? [] : (['modes'] as DashSection[])),
+    ...(relevant.details ? [] : (['details'] as DashSection[])),
+    ...(places ? [] : (['places'] as DashSection[])),
+  ];
+  const act = (to: TipAction) => {
+    if (to === 'where') return go('go');
+    requestProfile(to);
+    go('profile');
+  };
+  const body: Record<DashSection, ReactNode> = {
+    today: line ? <Today line={line} warning={plan?.warnings[0] ?? null} onOpen={() => act('routine')} /> : null,
+    numbers: <Numbers list={headlines(thisWeek, lastWeek, settings.weeklyBudget)} />,
+    tip: tip ? <TipCard tip={tip} onAction={act} /> : null,
+    modes: <ModeBar week={thisWeek} />,
+    safety: <SafetyActions />,
+    details: <Details log={log} thisWeek={thisWeek} lastWeek={lastWeek} from={from} electric={settings.vehicleKind === 'electric'} />,
+    nearby,
+    places,
+  };
+  const shown = layout.order.filter((section) => !layout.hidden.includes(section) && !empty.includes(section));
   return (
-    <Card title="Your week" className="dash-card">
-      <WeekChart days={daysOfWeek(log, from)} today={midnight.getTime()} />
-      {thisWeek.trips ? (
-        <>
-          <ModeRing week={thisWeek} />
-          <Spend thisWeek={thisWeek} lastWeek={lastWeek} electric={electric} />
-          <Tiles thisWeek={thisWeek} lastWeek={lastWeek} />
-        </>
-      ) : (
-        <p className="faint">
-          No trips yet this week.
-          {lastWeek.trips ? ` Last week: ${trips(lastWeek.trips)}, ${durationWords(lastWeek.seconds)}, ${distanceWords(lastWeek.metres)}.` : ''}
-        </p>
-      )}
-      <div className="dash-foot">
-        <span className="faint">Kept on this phone only: no places or positions.</span>
-        {confirming ? (
-          <span className="dash-clear">
-            <span>Delete every trip?</span>
-            <button type="button" className="btn-outline small" onClick={() => { tap(); clearTripLog(); setConfirming(false); }}>Delete</button>
-            <button type="button" className="btn-outline small" onClick={() => setConfirming(false)}>Keep</button>
-          </span>
-        ) : (
-          <button type="button" className="btn-outline small" onClick={() => setConfirming(true)}>Clear trips</button>
-        )}
+    <>
+      <div className="dash-top">
+        <span className="faint">{thisWeek.trips ? 'Your week so far' : lastWeek.trips ? `Last week: ${trips(lastWeek.trips)}, ${distanceWords(lastWeek.metres)}` : 'Kept on this phone only'}</span>
+        <button type="button" className="btn-outline small" aria-expanded={customising} onClick={() => { tap(); setCustomising((open) => !open); }}>
+          <Icon name="edit" /> Customise
+        </button>
       </div>
-    </Card>
+      {customising ? <Customise layout={layout} empty={empty} onChange={(dashboard) => update({ dashboard })} onDone={() => setCustomising(false)} /> : null}
+      {shown.map((section) =>
+        section === 'nearby' || section === 'places' ? (
+          <div key={section}>{body[section]}</div>
+        ) : (
+          <Card key={section} title={SECTION_WORDS[section]} className={`dash-section dash-${section}`}>{body[section]}</Card>
+        ),
+      )}
+    </>
   );
 }

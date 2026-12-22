@@ -4,6 +4,8 @@ import { clockTime, welcome } from './format';
 import { api } from './api';
 import { AskBar } from './AskBar';
 import { Intro } from './Intro';
+import { Onboarding } from './views/Onboarding';
+import { setTripRecording } from './tripLog';
 import { shouldPlay, type IntroGate } from './introTimeline';
 import { Icon } from './components';
 import { addCheck, setAutomaticReports, startDiagnostics } from './diagnostics';
@@ -185,6 +187,8 @@ export function App() {
     main.current?.scrollTo(0, 0);
   }, [tab]);
 
+  useEffect(() => setTripRecording(settings.recordTrips !== false), [settings.recordTrips]);
+
   const go = (next: string) => {
     location.hash = next;
   };
@@ -197,6 +201,7 @@ export function App() {
   return (
     <div className={`app on-${tab}`}>
       {intro ? <Intro onDone={endIntro} /> : null}
+      {!intro && !settings.onboarded ? <Onboarding settings={settings} update={update} go={go} /> : null}
       <header className="topbar">
         <a className="topbar-logo" href="#go" aria-label="MoveAU: where to?">
           <img src={`${import.meta.env.BASE_URL}moveau-mark.png`} alt="" width={28} height={28} />
@@ -273,8 +278,8 @@ export function App() {
         {tab === 'map' ? <LiveMap settings={settings} onSettings={update} theme={settings.mapStyle === 'dark' ? theme : 'light'} savedToggle={toggleSaved} isSaved={isSaved} onBoard={onBoard} /> : null}
         {tab === 'go' ? <Go /> : null}
         {tab === 'trips' ? <Trips settings={settings} live={mode !== 'demo'} theme={settings.mapStyle === 'dark' ? theme : 'light'} /> : null}
-        {tab === 'extras' ? <Saved saved={saved} toggle={toggleSaved} isSaved={isSaved} go={go} settings={settings} /> : null}
-        {tab === 'profile' ? <Profile settings={settings} update={update} /> : null}
+        {tab === 'extras' ? <Saved saved={saved} toggle={toggleSaved} isSaved={isSaved} go={go} settings={settings} update={update} /> : null}
+        {tab === 'profile' ? <Profile settings={settings} update={update} go={go} /> : null}
       </main>
 
       <nav className="tabbar" aria-label="Main">

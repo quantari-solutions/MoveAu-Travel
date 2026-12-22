@@ -77,6 +77,15 @@ async function checkProfile(name, deviceName) {
       await page.waitForFunction(() => !document.querySelector('.intro'), null, { timeout: 15_000 }).catch(() => fail('the opening did not end after a tap'));
     }
     await page.waitForSelector('.tabbar', { timeout: 30_000 });
+    // The welcome questions show on a first launch: they must fit the screen, and Skip all must close them.
+    const welcome = page.locator('.onboard-sheet');
+    if (await welcome.count()) {
+      const sheet = await welcome.boundingBox();
+      if (!sheet || !inside(sheet, width, height)) fail('the welcome questions are not fully on screen');
+      await page.screenshot({ path: `${OUT}/${slug(name)}-welcome.png` });
+      await page.getByRole('button', { name: 'Skip all' }).click();
+      await page.waitForFunction(() => !document.querySelector('.onboard'), null, { timeout: 5_000 }).catch(() => fail('the welcome questions did not close on Skip all'));
+    } else fail('the welcome questions did not show on a first launch');
     for (const tab of TABS) {
       await page.getByRole('link', { name: tab, exact: true }).first().click();
       await page.waitForTimeout(tab === 'Drive' ? 1_500 : 600);
