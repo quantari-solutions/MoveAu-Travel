@@ -23,6 +23,8 @@ export interface Cinema {
   render(t: number, frame: IntroFrame, look: { x: number; y: number }): void;
   /** Draws both worlds once, unseen, so the phone builds its shaders before the film's clock starts. */
   warm(harbourFrame: IntroFrame, firstFrame: IntroFrame): void;
+  /** Waits until the graphics chip has really drawn everything sent so far. */
+  settle(): void;
   /** Where the gold routes end on screen (0 to 1 each way), for the lines that run into the emblem. */
   anchors(): Array<[number, number]>;
   /** Steps the picture quality down once (a phone that is dropping frames). False when there is nothing left to drop. */
@@ -731,6 +733,7 @@ export function createCinema(canvas: HTMLCanvasElement): Cinema | null {
 }
 
 function assemble(renderer: THREE.WebGLRenderer, disposables: Array<{ dispose(): void }>): Cinema {
+  const pixel = new Uint8Array(4);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   const earth = buildEarth(disposables);
@@ -778,7 +781,15 @@ function assemble(renderer: THREE.WebGLRenderer, disposables: Array<{ dispose():
     warm(harbourFrame, firstFrame) {
       const still = { x: 0, y: 0 };
       this.render(0, harbourFrame, still);
+      this.settle();
       this.render(0, firstFrame, still);
+      this.settle();
+    },
+    settle() {
+      // A phone's graphics chip builds shaders and draws in the background; reading one pixel back makes the page wait for it,
+      // so the film's clock cannot run ahead of a picture that has not appeared yet.
+      const gl = renderer.getContext();
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
     },
     lower() {
       steps += 1;
