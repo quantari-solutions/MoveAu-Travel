@@ -1,197 +1,253 @@
 import { useEffect, useRef } from 'react';
-import { drawJourney } from './introDraw';
-import { journeyAt, LEG_KINDS, LEG_LABELS } from './introScene';
-import { frameAt, INTRO_MS } from './introTimeline';
-import { createJourneyWorld } from './introWorld';
+import { createCinema } from './introCinema';
+import { playIntroSound } from './introSound';
+import { CONVERGE_AT, frameAt, INTRO_MS, LOGO_AT, SHORT_MS, shortFrameAt, STILL_MS, wantsStill, type IntroMode } from './introTimeline';
+import { tap } from './native';
+
+const SEEN_KEY = 'moveau.intro.seen';
+/** Whether the whole film has been seen on this phone. */
+export function introSeen(): boolean {
+  try {
+    return localStorage.getItem(SEEN_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+function rememberSeen(): void {
+  try {
+    localStorage.setItem(SEEN_KEY, '1');
+  } catch {
+    // Not kept; the film plays again next time.
+  }
+}
 
 /**
- * The MoveAU opening. First the journey, a lit and shadowed 3D world drawn
- * in WebGL at the screen's own pixel density (`introWorld.ts`; a flat
- * drawing, `introDraw.ts`, stands in where WebGL is not available): a
- * traveller gets into a car, boards a train, a metro, a light rail and a
- * ferry, and steps off at a suburb by the water in the rain. Then the Quantari
- * Signature card as TheatreSync plays it (a breathing gold glow, the mark
- * with a light sweeping across it, the title blooming in, the line, the
- * tagline, one swell, a fade) with embers rising. Driven by the screen's own
- * clock (requestAnimationFrame, so 60 frames a second on a 60 Hz screen and
- * more on faster ones), not CSS animations, so it plays in full with battery
- * saver or "remove animations" on. A tap ends it.
+ * The MoveAU opening. The whole film ("full") is one shot of about seven and
+ * a half seconds, drawn live in 3D (`introCinema.ts`): the Earth at night
+ * closing on Australia, Sydney Harbour with everything moving through it,
+ * gold routes lighting up and running together into the emblem. It plays
+ * once, the first time the app opens; later launches get a moment under a
+ * second ("short"). Tilting the phone or dragging a finger moves the camera a
+ * little. A tap, or Skip, ends it at once. With reduced motion on, on a slight
+ * phone, or without WebGL, a still card shows instead. Sound is off unless
+ * turned on in Profile. The app loads underneath the whole time.
  */
-export function Intro({ onDone }: { onDone: () => void }) {
+export function Intro({ mode, sound = false, onDone }: { mode: IntroMode; sound?: boolean; onDone: () => void }) {
   const root = useRef<HTMLDivElement>(null);
   const done = useRef(false);
 
   useEffect(() => {
     const el = root.current;
     if (!el) return;
+    done.current = false;
     const q = <T extends HTMLElement>(name: string) => el.querySelector<T>(`[data-i="${name}"]`)!;
-    const glow = q('glow');
-    const halo = q('halo');
-    const journey = q<HTMLCanvasElement>('journey');
-    const caption = q('caption');
-    const captionLabel = q('caption-label');
-    const dots = Array.from(caption.querySelectorAll<HTMLElement>('.intro-dot'));
-    const world = createJourneyWorld(journey);
-    // The flat stand-in draws its own fade, so its canvas stays visible.
-    if (!world) journey.style.opacity = '1';
+    const scene = q<HTMLCanvasElement>('scene');
+    const lines = q<HTMLCanvasElement>('lines');
     const mark = q('mark');
     const sheen = q('sheen');
-    const eyebrow = q('eyebrow');
     const title = q('title');
-    const bloom = q('bloom');
     const line = q('line');
     const tag = q('tag');
+    const by = q('by');
     const veil = q('veil');
     const column = q('column');
-    const fx = q<HTMLCanvasElement>('fx');
-    const ctx = fx.getContext('2d');
+    const skip = q('skip');
+    const pen = lines.getContext('2d');
 
-    // Embers: one soft sprite drawn many times (cheap).
-    const sprite = document.createElement('canvas');
-    sprite.width = sprite.height = 64;
-    const sc = sprite.getContext('2d');
-    if (sc) {
-      const g = sc.createRadialGradient(32, 32, 0, 32, 32, 32);
-      g.addColorStop(0, 'rgba(255,246,214,1)');
-      g.addColorStop(0.09, 'rgba(255,222,150,1)');
-      g.addColorStop(0.16, 'rgba(255,170,70,.55)');
-      g.addColorStop(0.4, 'rgba(255,140,40,.16)');
-      g.addColorStop(1, 'rgba(255,120,30,0)');
-      sc.fillStyle = g;
-      sc.fillRect(0, 0, 64, 64);
-    }
-    let seed = 20261208;
-    const rnd = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296;
-    const embers = Array.from({ length: 70 }, () => ({ x: rnd(), life: 2_500 + rnd() * 4_000, phase: rnd(), rise: 0.35 + rnd() * 0.5, sway: 10 + rnd() * 50, r: 1.4 + rnd() * 2.6, flicker: 3 + rnd() * 9, fp: rnd() * Math.PI * 2 }));
+    const still = mode === 'full' && wantsStill({
+      reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches,
+      cores: navigator.hardwareConcurrency,
+      memoryGb: (navigator as Navigator & { deviceMemory?: number }).deviceMemory,
+    });
+    const cinema = mode === 'full' && !still ? createCinema(scene) : null;
+    const film = cinema !== null;
+    const length = film ? INTRO_MS : mode === 'short' ? SHORT_MS : STILL_MS;
+    el.dataset.kind = film ? 'film' : 'card';
+    skip.style.display = film ? '' : 'none';
+    const audio = film && sound ? playIntroSound() : null;
 
     const size = () => {
-      // Full pixel density (up to 3×), so the journey is as sharp as the screen.
-      const scale = Math.min(3, window.devicePixelRatio || 1);
-      fx.width = Math.round(el.clientWidth * scale);
-      fx.height = Math.round(el.clientHeight * scale);
-      if (world) world.resize(el.clientWidth, el.clientHeight);
-      else {
-        journey.width = fx.width;
-        journey.height = fx.height;
-      }
+      const scale = Math.min(2, window.devicePixelRatio || 1);
+      lines.width = Math.round(el.clientWidth * scale);
+      lines.height = Math.round(el.clientHeight * scale);
+      cinema?.resize(el.clientWidth, el.clientHeight);
     };
     size();
     addEventListener('resize', size);
 
-    const rise = (node: HTMLElement, p: number) => {
-      node.style.opacity = p.toFixed(3);
-      node.style.transform = `translateY(${((1 - p) * 24).toFixed(1)}px)`;
+    // The viewer's tilt or drag, eased so the camera never jumps.
+    const want = { x: 0, y: 0 };
+    const look = { x: 0, y: 0 };
+    const clamp = (value: number) => Math.max(-1, Math.min(1, value));
+    let firstTilt: { beta: number; gamma: number } | null = null;
+    const onTilt = (event: DeviceOrientationEvent) => {
+      if (event.beta === null || event.gamma === null) return;
+      firstTilt ??= { beta: event.beta, gamma: event.gamma };
+      want.x = clamp((event.gamma - firstTilt.gamma) / 22);
+      want.y = clamp((event.beta - firstTilt.beta) / 22);
     };
+    const onMove = (event: PointerEvent) => {
+      if (event.pointerType === 'mouse' || event.buttons || event.pressure > 0) {
+        want.x = clamp((event.clientX / Math.max(1, el.clientWidth)) * 2 - 1);
+        want.y = clamp(1 - (event.clientY / Math.max(1, el.clientHeight)) * 2);
+      }
+    };
+    if (film) {
+      // Tilt is used only where the phone gives it without asking (no permission prompt during the opening).
+      addEventListener('deviceorientation', onTilt);
+      el.addEventListener('pointermove', onMove);
+    }
 
+    const rise = (node: HTMLElement, p: number, by = 18) => {
+      node.style.opacity = p.toFixed(3);
+      node.style.transform = `translateY(${((1 - p) * by).toFixed(1)}px)`;
+    };
     let raf = 0;
     let started = 0;
+    let last = 0;
+    let slow = 0;
+    let frames = 0;
+    let buzzed = 0;
+    let anchors: Array<[number, number]> | null = null;
+    const cleanup = () => {
+      cancelAnimationFrame(raf);
+      removeEventListener('resize', size);
+      removeEventListener('deviceorientation', onTilt);
+      el.removeEventListener('pointermove', onMove);
+      audio?.stop();
+      cinema?.dispose();
+    };
     const finish = () => {
       if (done.current) return;
       done.current = true;
-      cancelAnimationFrame(raf);
-      removeEventListener('resize', size);
-      world?.dispose();
+      if (mode === 'full') rememberSeen();
+      cleanup();
       onDone();
     };
-    const loop = (now: number) => {
-      if (!started) started = now;
-      const t = now - started;
-      const f = frameAt(t);
-      const w = (2 * Math.PI * t) / 8_000;
-      const breath = 0.5 + 0.5 * Math.sin(w * 2 - 1.2);
-      glow.style.opacity = Math.min(1, f.glow * (0.7 + 0.3 * breath) * f.out).toFixed(3);
-      glow.style.transform = `translate(${(30 * Math.sin(w)).toFixed(1)}px,${(12 * Math.sin(w * 2 + 0.7)).toFixed(1)}px) scale(${(0.97 + 0.06 * breath + 0.1 * f.swell).toFixed(3)})`;
-      halo.style.opacity = Math.min(1, f.bloom * (0.6 + 0.4 * breath) * (1 + 0.8 * f.swell) * f.out).toFixed(3);
-      // The journey, then the card over it.
-      if (world) world.render(t, f.scene);
-      else drawJourney(journey, t, f.scene);
-      const j = journeyAt(t);
-      const legIndex = j.phase === 'leg' ? j.index : j.phase === 'arrival' ? LEG_KINDS.length : -1;
-      caption.style.opacity = legIndex >= 0 ? Math.min(1, f.scene * (j.phase === 'leg' || j.phase === 'arrival' ? j.wipe : 0) * 1.4).toFixed(3) : '0';
-      if (legIndex >= 0) {
-        const label = j.phase === 'leg' ? LEG_LABELS[j.kind].toUpperCase() : 'ARRIVED';
-        if (captionLabel.textContent !== label) captionLabel.textContent = label;
-        dots.forEach((dot, i) => dot.classList.toggle('is-on', i <= legIndex));
-      }
-      // The mark turns into place in three dimensions, then a light sweeps across it.
-      mark.style.opacity = (f.mark * f.out).toFixed(3);
-      mark.style.transform = `perspective(700px) rotateY(${(-55 * (1 - f.mark)).toFixed(2)}deg) rotateX(${(18 * (1 - f.mark)).toFixed(2)}deg) translateZ(${(-120 * (1 - f.mark)).toFixed(1)}px) scale(${(0.9 + 0.1 * f.mark + 0.04 * f.swell).toFixed(3)})`;
-      const s = f.sheen;
-      sheen.style.opacity = s > 0 && s < 1 ? Math.sin(Math.PI * s).toFixed(3) : '0';
-      sheen.style.transform = `translateX(${(-60 + 220 * s).toFixed(1)}%) skewX(-18deg)`;
-      rise(eyebrow, f.eyebrow * f.out);
-      rise(title, f.title * f.out);
-      title.style.textShadow = `0 0 ${(12 + 44 * f.bloom + 24 * f.swell).toFixed(0)}px rgba(232,184,74,${Math.min(1, 0.25 + 0.45 * f.bloom + 0.25 * f.swell).toFixed(3)})`;
-      bloom.style.opacity = (f.bloom * f.out).toFixed(3);
-      line.style.transform = `scaleX(${f.line.toFixed(3)})`;
-      line.style.opacity = f.out.toFixed(3);
-      rise(tag, f.tag * f.out);
+    (el as HTMLDivElement & { finishIntro?: () => void }).finishIntro = finish;
+
+    const card = (t: number) => {
+      const f = shortFrameAt(t, length);
+      veil.style.opacity = '0';
       column.style.opacity = f.out.toFixed(3);
-      veil.style.opacity = f.veil.toFixed(3);
-      if (ctx) {
-        const W = fx.width;
-        const H = fx.height;
-        const px = W / Math.max(1, el.clientWidth);
-        ctx.clearRect(0, 0, W, H);
-        for (const e of embers) {
-          const u = ((t / e.life) + e.phase) % 1;
-          const a = Math.pow(Math.sin(Math.PI * u), 1.4) * (0.7 + 0.3 * Math.sin(w * e.flicker + e.fp)) * f.glow * f.out;
-          if (a < 0.01) continue;
-          const r = e.r * 5 * (1 - 0.35 * u) * px;
-          const x = e.x * W + (e.sway * Math.sin(2 * Math.PI * u * 2 + e.fp) + 20 * u * Math.sin(e.fp)) * px;
-          const y = H * (1.02 - e.rise * u);
-          ctx.globalAlpha = Math.min(1, a);
-          ctx.drawImage(sprite, x - r, y - r, r * 2, r * 2);
+      mark.style.opacity = f.mark.toFixed(3);
+      mark.style.transform = `scale(${(0.94 + 0.06 * f.mark).toFixed(3)})`;
+      rise(title, f.title, 10);
+      line.style.transform = `scaleX(${f.title.toFixed(3)})`;
+      rise(tag, mode === 'short' ? 0 : f.title, 8);
+      rise(by, mode === 'short' ? 0 : f.title, 8);
+      el.style.opacity = f.out.toFixed(3);
+    };
+    const loop = (now: number) => {
+      if (!started) started = last = now;
+      const t = now - started;
+      if (!cinema) {
+        card(t);
+      } else {
+        const f = frameAt(t);
+        // A phone that cannot keep up gives up sharpness, then glow, before it gives up smoothness.
+        frames += 1;
+        if (now - last > 34) slow += 1;
+        last = now;
+        if (frames >= 24) {
+          if (slow >= 12) cinema.lower();
+          frames = slow = 0;
         }
-        ctx.globalAlpha = 1;
+        look.x += (want.x - look.x) * 0.06;
+        look.y += (want.y - look.y) * 0.06;
+        cinema.render(t, f, look);
+        scene.style.opacity = '1';
+        veil.style.opacity = f.veil.toFixed(3);
+        // The routes run together into the emblem.
+        if (pen) {
+          const W = lines.width;
+          const H = lines.height;
+          pen.clearRect(0, 0, W, H);
+          if (f.converge > 0 && f.out > 0) {
+            anchors ??= cinema.anchors();
+            const cx = W / 2;
+            const cy = H * 0.4;
+            const fade = Math.min(1, (1 - f.mark * 0.85) * f.out);
+            pen.lineCap = 'round';
+            for (const [ax, ay] of anchors) {
+              const x0 = ax * W;
+              const y0 = ay * H;
+              const mx = (x0 + cx) / 2 + (y0 - cy) * 0.18;
+              const my = (y0 + cy) / 2 - (x0 - cx) * 0.18;
+              const head = f.converge;
+              const tail = Math.max(0, head - 0.55);
+              pen.beginPath();
+              for (let step = 0; step <= 14; step += 1) {
+                const s = tail + ((head - tail) * step) / 14;
+                const x = (1 - s) * (1 - s) * x0 + 2 * (1 - s) * s * mx + s * s * cx;
+                const y = (1 - s) * (1 - s) * y0 + 2 * (1 - s) * s * my + s * s * cy;
+                if (step) pen.lineTo(x, y);
+                else pen.moveTo(x, y);
+              }
+              const glow = pen.createLinearGradient(x0, y0, cx, cy);
+              glow.addColorStop(0, 'rgba(255,206,120,0)');
+              glow.addColorStop(1, `rgba(255,226,160,${(0.9 * fade).toFixed(3)})`);
+              pen.strokeStyle = glow;
+              pen.lineWidth = Math.max(1.5, W / 420);
+              pen.shadowColor = 'rgba(255,196,96,0.9)';
+              pen.shadowBlur = W / 90;
+              pen.stroke();
+            }
+            pen.shadowBlur = 0;
+          }
+        }
+        column.style.opacity = f.out.toFixed(3);
+        mark.style.opacity = f.mark.toFixed(3);
+        mark.style.transform = `perspective(800px) rotateX(${(22 * (1 - f.mark)).toFixed(2)}deg) scale(${(0.82 + 0.18 * f.mark).toFixed(3)})`;
+        const s = f.sheen;
+        sheen.style.opacity = s > 0 && s < 1 ? Math.sin(Math.PI * s).toFixed(3) : '0';
+        sheen.style.transform = `translateX(${(-80 + 260 * s).toFixed(1)}%) skewX(-18deg)`;
+        rise(title, f.title);
+        line.style.transform = `scaleX(${f.line.toFixed(3)})`;
+        rise(tag, f.tag, 10);
+        rise(by, f.by, 8);
+        skip.style.opacity = (Math.min(1, t / 600) * (1 - f.mark) * 0.9).toFixed(3);
+        // A light touch as the routes gather, and again as the emblem lands.
+        if (buzzed === 0 && t >= CONVERGE_AT) { buzzed = 1; tap(); }
+        if (buzzed === 1 && t >= LOGO_AT + 250) { buzzed = 2; tap(); }
       }
-      if (t >= INTRO_MS) finish();
+      if (t >= length) finish();
       else raf = requestAnimationFrame(loop);
     };
     raf = requestAnimationFrame(loop);
-    return () => {
-      cancelAnimationFrame(raf);
-      removeEventListener('resize', size);
-      world?.dispose();
-    };
-  }, [onDone]);
+    return cleanup;
+  }, [mode, sound, onDone]);
 
+  // A tap ends it; a drag only moves the camera.
+  const press = useRef<{ x: number; y: number; at: number } | null>(null);
+  const end = () => (root.current as (HTMLDivElement & { finishIntro?: () => void }) | null)?.finishIntro?.();
   return (
     <div
       className="intro"
       ref={root}
       role="img"
-      aria-label="MoveAU, by Quantari Solutions"
-      onPointerDown={() => {
-        if (done.current) return;
-        done.current = true;
-        onDone();
+      aria-label="MoveAU. Australia. Connected. By Quantari Solutions"
+      onPointerDown={(event) => { press.current = { x: event.clientX, y: event.clientY, at: Date.now() }; }}
+      onPointerUp={(event) => {
+        const from = press.current;
+        press.current = null;
+        if (!from || (Math.hypot(event.clientX - from.x, event.clientY - from.y) < 12 && Date.now() - from.at < 450)) end();
       }}
     >
-      <div className="intro-glow" data-i="glow" />
-      <canvas className="intro-journey" data-i="journey" aria-hidden="true" />
-      <canvas className="intro-fx" data-i="fx" aria-hidden="true" />
-      <div className="intro-caption" data-i="caption" aria-hidden="true">
-        <span className="intro-caption-label" data-i="caption-label" />
-        <span className="intro-dots">
-          {[...LEG_KINDS, 'arrival'].map((k) => <span key={k} className="intro-dot" />)}
-        </span>
-      </div>
+      <canvas className="intro-scene" data-i="scene" aria-hidden="true" />
+      <canvas className="intro-lines" data-i="lines" aria-hidden="true" />
+      <div className="intro-veil" data-i="veil" />
       <div className="intro-column" data-i="column">
         <div className="intro-mark" data-i="mark">
-          <img src={`${import.meta.env.BASE_URL}moveau-mark.png`} alt="" width={150} height={150} draggable={false} />
+          <img src={`${import.meta.env.BASE_URL}moveau-mark.png`} alt="" width={132} height={132} draggable={false} />
           <span className="intro-sheen" data-i="sheen" />
         </div>
-        <div className="intro-eyebrow" data-i="eyebrow">QUANTARI SOLUTIONS PRESENTS</div>
-        <div className="intro-title-wrap">
-          <span className="intro-halo" data-i="halo" />
-          <span className="intro-bloom" data-i="bloom" />
-          <div className="intro-title" data-i="title">MoveAU</div>
-        </div>
+        <div className="intro-title" data-i="title">MoveAU</div>
         <div className="intro-line" data-i="line" />
-        <div className="intro-tag" data-i="tag">Every way to move across Australia</div>
+        <div className="intro-tag" data-i="tag">Australia. Connected.</div>
+        <div className="intro-by" data-i="by">by Quantari Solutions</div>
       </div>
-      <div className="intro-veil" data-i="veil" />
+      <button type="button" className="intro-skip" data-i="skip" onClick={(event) => { event.stopPropagation(); end(); }}>Skip</button>
     </div>
   );
 }

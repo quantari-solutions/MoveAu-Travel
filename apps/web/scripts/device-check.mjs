@@ -68,12 +68,16 @@ async function checkProfile(name, deviceName) {
   const fail = (what) => failures.push(`${name}: ${what}`);
   try {
     await page.goto(WEB_URL, { waitUntil: 'domcontentloaded', timeout: 30_000 });
-    // The opening plays on every device; a tap ends it.
+    // The opening film plays on a first launch; a tap ends it.
     const intro = page.locator('.intro');
     if (await intro.count()) {
-      // The 3D opening renders in software on CI, which can keep the page busy: allow the tap time to land,
-      // and if Playwright still cannot click, send the same pointerdown the opening listens for.
-      await intro.click({ timeout: 10_000 }).catch(() => page.evaluate(() => document.querySelector('.intro')?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))).catch(() => undefined));
+      // The 3D film renders in software on CI, which can keep the page busy: allow the tap time to land,
+      // and if Playwright still cannot click, send the same press and release the opening listens for.
+      await intro.click({ position: { x: 40, y: 40 }, timeout: 10_000 }).catch(() => page.evaluate(() => {
+        const el = document.querySelector('.intro');
+        el?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: 40, clientY: 40 }));
+        el?.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, clientX: 40, clientY: 40 }));
+      }).catch(() => undefined));
       await page.waitForFunction(() => !document.querySelector('.intro'), null, { timeout: 15_000 }).catch(() => fail('the opening did not end after a tap'));
     }
     await page.waitForSelector('.tabbar', { timeout: 30_000 });

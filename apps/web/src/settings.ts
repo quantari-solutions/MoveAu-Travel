@@ -62,6 +62,8 @@ export interface Settings {
   dashboard: DashboardLayout;
   /** The welcome questions were answered or skipped. */
   onboarded: boolean;
+  /** Play the opening film's sound. Off until the traveller turns it on. */
+  introSound: boolean;
 }
 
 export type TravelStyle = 'mixed' | 'drive' | 'transit' | 'active';
@@ -133,6 +135,7 @@ const DEFAULTS: Settings = {
   weeklyBudget: null,
   dashboard: DEFAULT_DASHBOARD,
   onboarded: false,
+  introSound: false,
 };
 
 /** The Opal card to send with a trip or a question: nothing for Adult, which the server assumes. */
