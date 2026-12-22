@@ -34,7 +34,7 @@ How it works: each build also publishes `android-version.json` (version, build n
 
 **By hand:** download and open the new APK; it installs over the old one and keeps its settings. The first build with in-app updates has to be installed this way.
 
-The test key is kept in GitHub's build cache, never in the repository. GitHub drops a cache that goes unused for 7 days. If that happens, the next build makes a new key, its run summary says so, and Android refuses the update ("App not installed" or "package conflicts"): uninstall MoveAU Test once, then install the new APK. Builds on `main` use their own cache, so the first one after merging also needs that one uninstall.
+The test key is kept in GitHub's build cache, never in the repository. GitHub drops a cache that goes unused for 7 days. If that happens, the next build makes a new key, its run summary says so, and Android refuses the update ("App not installed" or "package conflicts"): uninstall MoveAU Test once, then install the new APK. GitHub keeps a cache per branch, so the app is built from the working branch only (`claude/zen-hopper-ijicfx`), where the key is; from 20 to 22 Dec 2026 it was also built from `main`, which made a second key and published updates that phones refused. The build now compares its key with the installed one (`INSTALLED_KEY_SHA256` in the workflow, a public fingerprint) and publishes nothing if they differ. **The key still exists only in that cache.** To make it permanent, the owner can save a keystore as a repository secret and have the workflow read it; that needs the owner's GitHub access.
 
 ## Version numbers
 

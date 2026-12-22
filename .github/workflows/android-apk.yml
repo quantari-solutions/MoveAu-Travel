@@ -12,9 +12,16 @@ name: Android test APK
 # server reads so the app can offer the update itself (Profile, App updates).
 # The version number is shared with the iPhone build of the same commit.
 
+# It builds from the working branch only, not from main. GitHub keeps a cache
+# per branch, and the test signing key lives in the working branch's cache:
+# builds from main could not see it, made a second key, and published updates
+# that phones refused ("App not installed as package conflicts with an
+# existing package"). Changes reach the working branch before they are merged,
+# so the published app is the same code.
+
 on:
   push:
-    branches: [main, claude/zen-hopper-ijicfx]
+    branches: [claude/zen-hopper-ijicfx]
     paths:
       - 'apps/web/**'
       - 'packages/**'
@@ -40,6 +47,8 @@ jobs:
     env:
       RELEASE_TAG: android-test
       APK: MoveAU-Test.apk
+      # The public fingerprint of the key that installed MoveAU Test apps were signed with (not a secret).
+      INSTALLED_KEY_SHA256: B4:D6:68:60:8B:39:A7:43:84:F3:02:21:0A:36:94:E6:B1:56:1C:54:4A:72:E7:64:43:F9:F8:11:3D:1C:C0:8F
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
@@ -93,7 +102,13 @@ jobs:
               -dname "CN=MoveAU Test, O=Quantari Solutions, C=AU"
             echo "Made a new test signing key: uninstall MoveAU Test once before installing this build." >> "$GITHUB_STEP_SUMMARY"
           fi
-          keytool -list -keystore ~/.android/debug.keystore -storepass android -alias androiddebugkey | grep -i "fingerprint" || true
+          found=$(keytool -list -keystore ~/.android/debug.keystore -storepass android -alias androiddebugkey | grep -i "fingerprint" | sed 's/.*: //' | tr -d ' \r')
+          echo "Signing key: $found"
+          # Never publish an update that installed phones would refuse.
+          if [ "$found" != "$INSTALLED_KEY_SHA256" ]; then
+            echo "::error::This build's signing key is not the one installed MoveAU Test apps were signed with, so phones would refuse it as an update. Nothing was published. Build from the branch whose cache holds the key, or, if the key is lost for good, set INSTALLED_KEY_SHA256 to the new key and tell testers to uninstall MoveAU Test once."
+            exit 1
+          fi
 
       - name: Build the web layer and copy it into the Android project
         working-directory: apps/web
