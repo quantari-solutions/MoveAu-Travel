@@ -1,18 +1,31 @@
 /**
- * The opening: timing for the MoveAU intro (the Quantari Signature card,
- * as TheatreSync plays it, with MoveAU's own 3D scene), and the rule for
- * when it plays. Pure functions, so the timeline can be tested.
+ * The opening's timing, and the rule for when it plays. Pure functions, so
+ * the timeline can be tested without a screen.
+ *
+ * One continuous shot, about seven and a half seconds: the Earth turns out of
+ * the dark and the camera closes on Australia as gold lines join its cities;
+ * it passes through cloud into Sydney Harbour at night, where cars, trains and
+ * ferries move; gold routes light up across the roads, rails and water; they
+ * run together into the MoveAU emblem; the app is underneath.
  */
 
-/**
- * Total length, ms: the journey (car, train, metro, light rail, ferry, the
- * suburb by the water) runs first, then the Signature card blooms over it.
- * A tap ends it at any time.
- */
-export const INTRO_MS = 15_200;
-/** When the Signature card begins, after the ferry has docked. */
-export const BRAND_AT = 8_600;
-/** Away from the app this long and the opening plays again when it comes back (TheatreSync's rule). */
+/** The whole opening, ms. A tap or Skip ends it at any time. */
+export const INTRO_MS = 7_600;
+/** The cut from the Earth to the harbour, hidden inside a pass through cloud. */
+export const CITY_AT = 2_100;
+/** The gold routes start to light. */
+export const ROUTES_AT = 3_900;
+/** The routes run together toward the emblem. */
+export const CONVERGE_AT = 5_500;
+/** The emblem arrives. */
+export const LOGO_AT = 5_950;
+/** The last fade to the app. */
+export const FADE_AT = 6_950;
+/** The short branded moment on later launches, ms. */
+export const SHORT_MS = 900;
+/** The still card shown instead when motion is reduced or the phone cannot draw the scene, ms. */
+export const STILL_MS = 1_500;
+/** Away from the app this long and the short moment plays again when it comes back. */
 export const REPLAY_AFTER_MS = 30 * 60_000;
 
 /** 0 before `start`, 1 after `start + length`, eased in between. */
@@ -32,69 +45,87 @@ export const gentle = (x: number): number => 0.5 - 0.5 * Math.cos(Math.PI * Math
 export const soft = (x: number): number => 1 - (1 - Math.min(1, Math.max(0, x))) ** 3;
 
 export interface IntroFrame {
-  /** Overall glow strength behind everything. */
-  glow: number;
-  /** The Quantari mark: 0 hidden to 1 in place. */
+  /** Which world is on screen. */
+  world: 'earth' | 'city';
+  /** The approach to Australia, 0 far to 1 close. */
+  earth: number;
+  /** The gold lines between the cities on the globe, 0 to 1 drawn. */
+  arcs: number;
+  /** The glide over the harbour, 0 to 1. */
+  city: number;
+  /** The gold routes over the harbour, 0 to 1 drawn. */
+  routes: number;
+  /** The routes running together toward the emblem, 0 to 1. */
+  converge: number;
+  /** How bright the 3D scene is: it dims behind the emblem. */
+  scene: number;
+  /** The emblem: 0 hidden to 1 in place. */
   mark: number;
-  /** The light sweeping across the mark, 0 to 1 across; outside that range it is not drawn. */
+  /** The light sweeping across the emblem, 0 to 1 across; outside that range it is not drawn. */
   sheen: number;
-  eyebrow: number;
   title: number;
-  /** The title's own halo. */
-  bloom: number;
   line: number;
   tag: number;
-  /** One slow swell of the whole glow. */
-  swell: number;
-  /** The journey scene's own visibility, 0 to 1 (it gives way to the card at the end). */
-  scene: number;
+  by: number;
+  /** The veil: 1 is black. It closes for the pass through cloud and at the end. */
+  veil: number;
   /** 1 while visible, falling to 0 at the end. */
   out: number;
-  /** The veil: 1 is black. */
-  veil: number;
 }
 
-/**
- * Where everything is at time `t` (ms). The journey plays from 0.4 s to
- * 10 s. The card follows TheatreSync's Signature timing from BRAND_AT: glow
- * +0–1.8 s, mark +0.3–1.8 s, sheen +1.4–3.3 s, eyebrow +2.3 s, title
- * +2.7–3.9 s, bloom +2.9–4.6 s, line +3.5–4.9 s, tagline +3.9 s, swell
- * peaking at +5.05 s, fade +5.7–6.6 s.
- */
+/** Where everything is at time `t` (ms). */
 export function frameAt(t: number): IntroFrame {
-  const b = t - BRAND_AT;
-  const swell = bell(b, 4_300, 1_500);
-  const out = 1 - seg(b, 5_700, 900);
+  const out = 1 - seg(t, FADE_AT, INTRO_MS - FADE_AT);
+  const cloud = bell(t, CITY_AT - 320, 640);
+  const logo = t - LOGO_AT;
   return {
-    glow: seg(b, 0, 1_800) * (1 + 0.6 * swell),
-    mark: seg(b, 300, 1_500, soft),
-    sheen: (b - 1_400) / 1_900,
-    eyebrow: seg(b, 2_300, 900, soft),
-    title: seg(b, 2_700, 1_200, soft),
-    bloom: seg(b, 2_900, 1_700),
-    line: seg(b, 3_500, 1_400),
-    tag: seg(b, 3_900, 900, soft),
-    swell,
-    scene: Math.min(seg(t, 0, 900), 1 - 0.55 * seg(b, 300, 1_500)) * out,
+    world: t < CITY_AT ? 'earth' : 'city',
+    earth: seg(t, 0, CITY_AT + 200, gentle),
+    arcs: seg(t, 500, 1_400),
+    city: seg(t, CITY_AT - 100, CONVERGE_AT + 600 - CITY_AT, gentle),
+    routes: seg(t, ROUTES_AT, 1_500),
+    converge: seg(t, CONVERGE_AT, 650, soft),
+    scene: 1 - 0.86 * seg(t, CONVERGE_AT + 150, 700),
+    mark: seg(logo, 0, 650, soft),
+    sheen: (logo - 350) / 900,
+    title: seg(logo, 200, 550, soft),
+    line: seg(logo, 380, 500),
+    tag: seg(logo, 480, 450, soft),
+    by: seg(logo, 550, 400, soft),
+    veil: Math.max(1 - seg(t, 0, 700), cloud * 0.92, 0.5 * seg(logo, -200, 700), 1 - out),
     out,
-    veil: Math.max(1 - seg(t, 0, 900), seg(b, 5_700, 900)),
   };
 }
 
+/** The short moment on later launches: the emblem and the name, in and out. */
+export function shortFrameAt(t: number, length = SHORT_MS): { mark: number; title: number; out: number } {
+  const out = 1 - seg(t, length * 0.62, length * 0.38);
+  return { mark: seg(t, 0, length * 0.4, soft), title: seg(t, length * 0.12, length * 0.4, soft), out };
+}
+
 export interface IntroGate {
-  /** Whether the opening has played since the app was started. */
+  /** Whether an opening has played since the app was started. */
   played: boolean;
   /** When the app last left the screen, or null while it is on screen. */
   hiddenAt: number | null;
 }
 
+export type IntroMode = 'full' | 'short';
+
 /**
- * Plays when the app starts fresh, and again when it comes back after 30+
- * minutes away. Never on a quick switch. It plays whatever the device's
- * motion setting says: the opening is the app's signature, it runs on its own
- * clock rather than system animations, and a tap ends it at once.
+ * The whole film plays once, the first time MoveAU is opened on this phone.
+ * After that a start, or a return after 30+ minutes away, gets only the short
+ * branded moment, and a quick switch gets nothing. The film can be played
+ * again from Profile, About MoveAU.
  */
-export function shouldPlay(gate: IntroGate, now: number): boolean {
-  if (!gate.played) return true;
-  return gate.hiddenAt !== null && now - gate.hiddenAt >= REPLAY_AFTER_MS;
+export function introMode(gate: IntroGate, now: number, seenBefore: boolean): IntroMode | null {
+  if (!gate.played) return seenBefore ? 'short' : 'full';
+  return gate.hiddenAt !== null && now - gate.hiddenAt >= REPLAY_AFTER_MS ? 'short' : null;
+}
+
+/** Whether the phone should get the still card instead of the 3D film: reduced motion asked for, or a phone too slight to draw it smoothly. */
+export function wantsStill(device: { reducedMotion: boolean; cores: number | undefined; memoryGb: number | undefined }): boolean {
+  if (device.reducedMotion) return true;
+  if (device.memoryGb !== undefined && device.memoryGb <= 2) return true;
+  return device.cores !== undefined && device.cores <= 2;
 }

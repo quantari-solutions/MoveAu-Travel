@@ -907,7 +907,14 @@ export function Profile({ settings, update, go }: { settings: Settings; update: 
                 <p className="faint">Contact: 0413 799 594</p>
               </div>
             </div>
-            <button type="button" className="btn-outline" style={{ margin: '12px 0' }} onClick={() => { tap(); dispatchEvent(new CustomEvent('moveau:intro')); }}>Play the opening</button>
+            <button type="button" className="btn-outline" style={{ margin: '12px 0' }} onClick={() => { tap(); dispatchEvent(new CustomEvent('moveau:intro')); }}>Replay the opening film</button>
+            <label className="switch-row" style={{ marginBottom: 12 }}>
+              <span>
+                <strong>Opening sound</strong>
+                <span className="faint">Quiet music with the opening film. Off unless you turn it on; it follows your phone's media volume.</span>
+              </span>
+              <input type="checkbox" role="switch" className="switch" checked={settings.introSound === true} onChange={(event) => patch({ introSound: event.target.checked })} />
+            </label>
             <details className="fold">
               <summary>Map and data credits</summary>
               <p className="faint">

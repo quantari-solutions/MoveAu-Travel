@@ -3120,169 +3120,118 @@ button.row:active {
 }
 .intro > * {
   position: absolute;
-  will-change: transform, opacity;
 }
-.intro-glow {
-  left: -30%;
-  top: -10%;
-  width: 160%;
-  height: 110%;
-  opacity: 0;
-  background: radial-gradient(ellipse 42% 38% at 50% 46%, rgba(232, 184, 74, 0.34), rgba(232, 184, 74, 0.12) 45%, transparent 75%);
-}
-.intro-caption {
-  position: absolute;
-  top: calc(env(safe-area-inset-top, 0px) + 44px);
-  left: 0;
-  right: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 10px;
-  opacity: 0;
-  pointer-events: none;
-  z-index: 2;
-}
-.intro-caption-label {
-  font-size: 15px;
-  font-weight: 600;
-  letter-spacing: 0.32em;
-  color: #e8b84a;
-  text-shadow: 0 1px 12px rgba(0, 0, 0, 0.8);
-}
-.intro-dots {
-  display: flex;
-  gap: 12px;
-}
-.intro-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: rgba(232, 184, 74, 0.3);
-  transition: background 300ms, transform 300ms;
-}
-.intro-dot.is-on {
-  background: #e8b84a;
-  transform: scale(1.35);
-}
-.intro-journey {
+.intro-scene,
+.intro-lines {
   inset: 0;
   width: 100%;
   height: 100%;
+  display: block;
   pointer-events: none;
-  opacity: 0;
 }
-.intro-fx {
+.intro-scene { opacity: 0; }
+.intro[data-kind='card'] .intro-scene,
+.intro[data-kind='card'] .intro-lines { display: none; }
+.intro[data-kind='card'] { background: radial-gradient(ellipse 70% 50% at 50% 42%, #17120a 0%, #050508 62%, #000 100%); }
+.intro-veil {
   inset: 0;
-  width: 100%;
-  height: 100%;
+  background: radial-gradient(ellipse 80% 60% at 50% 50%, #0b0d14 0%, #000 100%);
+  opacity: 1;
   pointer-events: none;
 }
 .intro-column {
-  left: 50%;
-  top: 50%;
-  width: min(92vw, 480px);
-  transform: translate(-50%, -62%);
-  display: grid;
-  justify-items: center;
+  left: 0;
+  right: 0;
+  top: 40%;
+  transform: translateY(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
   text-align: center;
   padding: 0 24px;
+  pointer-events: none;
 }
+.intro-column > * { opacity: 0; will-change: transform, opacity; }
+/* The emblem: the mark under a moving light, on a soft pool of gold. */
 .intro-mark {
   position: relative;
-  width: min(26vw, 110px);
-  opacity: 0;
-  transform-style: preserve-3d;
-  filter: drop-shadow(0 0 18px rgba(232, 184, 74, 0.45));
+  width: 132px;
+  height: 132px;
+  border-radius: 30px;
+  overflow: hidden;
+  box-shadow: 0 0 0 1px rgba(255, 220, 150, 0.35), 0 18px 60px rgba(212, 160, 23, 0.35), 0 0 120px rgba(240, 196, 76, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.35);
 }
-.intro-mark img {
-  display: block;
-  width: 100%;
-  height: auto;
+.intro-mark img { display: block; width: 100%; height: 100%; }
+.intro-mark::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.28) 0%, rgba(255, 255, 255, 0) 38%, rgba(0, 0, 0, 0.22) 100%);
+  mix-blend-mode: soft-light;
 }
 .intro-sheen {
   position: absolute;
-  inset: 0 auto 0 0;
-  width: 45%;
+  top: -20%;
+  left: 0;
+  width: 46%;
+  height: 140%;
   opacity: 0;
-  background: linear-gradient(90deg, transparent, rgba(255, 248, 214, 0.9), transparent);
-  -webkit-mask-image: url('/moveau-mark.png');
-  mask-image: url('/moveau-mark.png');
-  -webkit-mask-size: 222% 100%;
-  mask-size: 222% 100%;
+  z-index: 1;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0), rgba(255, 246, 214, 0.85), rgba(255, 255, 255, 0));
   mix-blend-mode: screen;
-  pointer-events: none;
-}
-.intro-eyebrow {
-  margin-top: 28px;
-  font-size: clamp(11px, 3vw, 14px);
-  font-weight: 700;
-  letter-spacing: 0.42em;
-  text-indent: 0.42em;
-  color: #e8b84a;
-  white-space: nowrap;
-  opacity: 0;
-}
-.intro-title-wrap {
-  position: relative;
-  margin-top: 10px;
-  display: grid;
-  place-items: center;
-}
-.intro-halo,
-.intro-bloom {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  pointer-events: none;
-  opacity: 0;
-}
-.intro-halo {
-  width: 170%;
-  height: 260%;
-  transform: translate(-50%, -50%);
-  background: radial-gradient(ellipse 50% 50% at 50% 50%, rgba(232, 184, 74, 0.26), rgba(232, 184, 74, 0.1) 45%, transparent 75%);
-}
-.intro-bloom {
-  width: 120%;
-  height: 160%;
-  transform: translate(-50%, -50%);
-  background: radial-gradient(ellipse 50% 50% at 50% 50%, rgba(255, 231, 163, 0.22), transparent 70%);
 }
 .intro-title {
-  position: relative;
-  font-size: clamp(44px, 15vw, 72px);
+  margin-top: 26px;
+  font-size: clamp(40px, 11vw, 64px);
   font-weight: 800;
   letter-spacing: -0.02em;
-  line-height: 1.05;
-  background: linear-gradient(90deg, #e8b84a, #ffe7a3 50%, #e8b84a);
+  line-height: 1;
+  background: linear-gradient(180deg, #fff3cf 0%, #f0c44c 42%, #b8860b 62%, #f6dc8f 100%);
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;
-  white-space: nowrap;
-  opacity: 0;
+  color: transparent;
+  filter: drop-shadow(0 2px 18px rgba(232, 184, 74, 0.35));
 }
 .intro-line {
-  margin-top: 14px;
-  width: 62%;
-  height: 2px;
-  background: linear-gradient(90deg, transparent, #e8b84a, transparent);
+  width: min(220px, 52vw);
+  height: 1px;
+  margin: 18px 0 16px;
+  opacity: 1 !important;
   transform: scaleX(0);
+  background: linear-gradient(90deg, transparent, #f0c44c, transparent);
 }
 .intro-tag {
-  margin-top: 14px;
-  font-size: clamp(13px, 4vw, 17px);
+  font-size: clamp(15px, 4.2vw, 19px);
   font-weight: 500;
-  letter-spacing: 0.06em;
-  color: #a9a39a;
-  white-space: nowrap;
-  opacity: 0;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: #f3e6c4;
 }
-.intro-veil {
-  inset: 0;
-  background: #000;
-  opacity: 1;
-  pointer-events: none;
+.intro-by {
+  margin-top: 14px;
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  color: rgba(243, 230, 196, 0.62);
+}
+.intro-skip {
+  right: calc(env(safe-area-inset-right, 0px) + 16px);
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 20px);
+  min-width: 72px;
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 226, 160, 0.4);
+  background: rgba(5, 5, 8, 0.45);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  color: #f3e6c4;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  opacity: 0;
+  cursor: pointer;
 }
 
 /* Every way to go: the strip of ways with their cost, the Transit tab, food on the way */

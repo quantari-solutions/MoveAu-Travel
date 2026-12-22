@@ -3,10 +3,10 @@ import { useNow } from './clock';
 import { clockTime, welcome } from './format';
 import { api } from './api';
 import { AskBar } from './AskBar';
-import { Intro } from './Intro';
+import { Intro, introSeen } from './Intro';
 import { Onboarding } from './views/Onboarding';
 import { setTripRecording } from './tripLog';
-import { shouldPlay, type IntroGate } from './introTimeline';
+import { introMode, type IntroGate, type IntroMode } from './introTimeline';
 import { Icon } from './components';
 import { addCheck, setAutomaticReports, startDiagnostics } from './diagnostics';
 import { getLocation, pauseLocation, startLocation, useLocation } from './location';
@@ -93,23 +93,24 @@ export function App() {
   const main = useRef<HTMLElement>(null);
   const updates = useUpdates();
   const [updateHidden, setUpdateHidden] = useState(false);
-  const [intro, setIntro] = useState(() => shouldPlay(introGate, Date.now()));
-  const welcomeShown = useWelcome(intro);
+  const [intro, setIntro] = useState<IntroMode | null>(() => introMode(introGate, Date.now(), introSeen()));
+  const welcomeShown = useWelcome(intro !== null);
   const now = useNow(15_000);
   const endIntro = useCallback(() => {
     introGate.played = true;
-    setIntro(false);
+    setIntro(null);
   }, []);
   useUpdateChecks();
   useEffect(() => {
     const onVisible = () => {
       if (document.visibilityState === 'visible') {
-        if (shouldPlay(introGate, Date.now())) setIntro(true);
+        const mode = introMode(introGate, Date.now(), introSeen());
+        if (mode) setIntro(mode);
         introGate.hiddenAt = null;
       } else introGate.hiddenAt = Date.now();
     };
     // Profile, About: "Play the opening".
-    const onReplay = () => setIntro(true);
+    const onReplay = () => setIntro('full');
     document.addEventListener('visibilitychange', onVisible);
     addEventListener('moveau:intro', onReplay);
     return () => {
@@ -200,7 +201,7 @@ export function App() {
 
   return (
     <div className={`app on-${tab}`}>
-      {intro ? <Intro onDone={endIntro} /> : null}
+      {intro ? <Intro key={intro} mode={intro} sound={settings.introSound === true} onDone={endIntro} /> : null}
       {!intro && !settings.onboarded ? <Onboarding settings={settings} update={update} go={go} /> : null}
       <header className="topbar">
         <a className="topbar-logo" href="#go" aria-label="MoveAU: where to?">
