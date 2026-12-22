@@ -98,7 +98,14 @@ export function onTripLogChange(listener: () => void): () => void {
 }
 const changed = () => listeners.forEach((listener) => listener());
 
+let recording = true;
+/** Profile's "Record my trips": when off, finished trips are not kept. */
+export function setTripRecording(on: boolean): void {
+  recording = on;
+}
+
 export function logTrip(trip: LoggedTrip, storage: Store | null = local()): LoggedTrip[] {
+  if (!recording) return readTripLog(storage);
   const list = [trip, ...readTripLog(storage)].sort((a, b) => b.startedAt - a.startedAt).slice(0, TRIP_LOG_MAX);
   try {
     storage?.setItem(TRIP_LOG_KEY, JSON.stringify(list));

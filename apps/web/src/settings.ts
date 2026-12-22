@@ -52,6 +52,33 @@ export interface Settings {
   vehicleKind: VehicleKind;
   /** What the car needs from a charger, for filtering chargers on the phone. Kept on this device, never sent. */
   ev: EvNeeds;
+  /** How the traveller usually gets about, from the welcome questions: puts the matching insights first. Kept on this device, never sent. */
+  travelStyle: TravelStyle;
+  /** Whether finished trips go into the trip log on this phone (the Dashboard's figures). */
+  recordTrips: boolean;
+  /** The most to spend on travel in a week, dollars, or null for no budget. Kept on this device, never sent. */
+  weeklyBudget: number | null;
+  /** The Dashboard's sections in the order chosen, and the ones turned off. */
+  dashboard: DashboardLayout;
+  /** The welcome questions were answered or skipped. */
+  onboarded: boolean;
+}
+
+export type TravelStyle = 'mixed' | 'drive' | 'transit' | 'active';
+export type DashSection = 'today' | 'numbers' | 'tip' | 'modes' | 'safety' | 'details' | 'nearby' | 'places';
+export const DASH_SECTIONS: DashSection[] = ['today', 'numbers', 'tip', 'modes', 'safety', 'details', 'nearby', 'places'];
+export interface DashboardLayout {
+  order: DashSection[];
+  hidden: DashSection[];
+}
+export const DEFAULT_DASHBOARD: DashboardLayout = { order: DASH_SECTIONS, hidden: [] };
+
+/** The saved layout made whole: unknown names dropped, sections added since put back in their usual place. */
+export function dashboardLayout(saved: Partial<DashboardLayout> | null | undefined): DashboardLayout {
+  const order = (saved?.order ?? []).filter((section, index, all) => DASH_SECTIONS.includes(section) && all.indexOf(section) === index);
+  for (const section of DASH_SECTIONS) if (!order.includes(section)) order.splice(Math.min(DASH_SECTIONS.indexOf(section), order.length), 0, section);
+  const hidden = (saved?.hidden ?? []).filter((section) => DASH_SECTIONS.includes(section));
+  return { order, hidden: [...new Set(hidden)] };
 }
 
 export type VehicleKind = 'fuel' | 'electric' | 'hybrid';
@@ -101,6 +128,11 @@ const DEFAULTS: Settings = {
   accessibleParking: false,
   vehicleKind: 'fuel',
   ev: DEFAULT_EV_NEEDS,
+  travelStyle: 'mixed',
+  recordTrips: true,
+  weeklyBudget: null,
+  dashboard: DEFAULT_DASHBOARD,
+  onboarded: false,
 };
 
 /** The Opal card to send with a trip or a question: nothing for Adult, which the server assumes. */
@@ -190,9 +222,15 @@ function writeDurable(settings: Settings): void {
     .catch(() => undefined);
 }
 
+/** Someone who set up a profile before the welcome questions existed is not asked them. */
+export function settled(settings: Settings): Settings {
+  const before = !settings.onboarded && (settings.name.trim() !== '' || settings.routine !== null || settings.car.trim() !== '');
+  return before ? { ...settings, onboarded: true } : settings;
+}
+
 /** Preferences live on this device only, until changed and saved again. Nothing is sent to the server. */
 export function useSettings(): [Settings, (patch: Partial<Settings>) => void] {
-  const [settings, setSettings] = useState<Settings>(() => read(KEY, DEFAULTS));
+  const [settings, setSettings] = useState<Settings>(() => settled(read(KEY, DEFAULTS)));
   const update = useCallback((patch: Partial<Settings>) => {
     setSettings((current) => {
       const next = { ...current, ...patch };
@@ -206,7 +244,7 @@ export function useSettings(): [Settings, (patch: Partial<Settings>) => void] {
     void readDurable().then((durable) => {
       if (cancelled || !durable) return;
       setSettings((current) => {
-        const next = { ...current, ...durable };
+        const next = settled({ ...current, ...durable });
         write(KEY, next);
         return next;
       });
