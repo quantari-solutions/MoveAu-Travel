@@ -12,7 +12,24 @@
 
 export type TripMode = 'drive' | 'walk' | 'cycle' | 'transit';
 
+/** What a public transport ride was mostly on. The kind only: no line, station or place is kept. */
+export type RideVehicle = 'train' | 'metro' | 'bus' | 'coach' | 'ferry' | 'light_rail';
+export const RIDE_VEHICLES: readonly RideVehicle[] = ['train', 'metro', 'bus', 'coach', 'ferry', 'light_rail'];
+
+/** The vehicle a journey spent longest on, from its legs; null when it has no leg on a known kind. */
+export function mainVehicle(legs: Array<{ mode: string; durationMinutes: number }>): RideVehicle | null {
+  const minutes = new Map<RideVehicle, number>();
+  for (const leg of legs) {
+    if ((RIDE_VEHICLES as readonly string[]).includes(leg.mode)) minutes.set(leg.mode as RideVehicle, (minutes.get(leg.mode as RideVehicle) ?? 0) + Math.max(0, leg.durationMinutes || 0));
+  }
+  let best: RideVehicle | null = null;
+  for (const [vehicle, total] of minutes) if (best === null || total > minutes.get(best)!) best = vehicle;
+  return best;
+}
+
 export interface LoggedTrip {
+  /** What a public transport ride was mostly on. Absent on older entries and when not known. */
+  vehicle?: RideVehicle;
   /** When the trip began and ended (epoch ms). */
   startedAt: number;
   endedAt: number;
@@ -73,6 +90,7 @@ function isTrip(item: unknown): item is LoggedTrip {
     typeof trip.arrived === 'boolean' &&
     (trip.fareCents === undefined || isNumberOrNull(trip.fareCents)) &&
     (trip.tollCents === undefined || isNumberOrNull(trip.tollCents)) &&
+    (trip.vehicle === undefined || RIDE_VEHICLES.includes(trip.vehicle)) &&
     (trip.speedWarnings === undefined || typeof trip.speedWarnings === 'number') &&
     (trip.longestStintSeconds === undefined || typeof trip.longestStintSeconds === 'number') &&
     (trip.breakReminders === undefined || typeof trip.breakReminders === 'number')
@@ -129,6 +147,7 @@ export function clearTripLog(storage: Store | null = local()): void {
 
 export interface TripRecorder {
   mode: TripMode;
+  vehicle: RideVehicle | null;
   startedAt: number;
   plannedSeconds: number | null;
   trafficDelaySeconds: number | null;
@@ -146,12 +165,13 @@ export interface TripRecorder {
 }
 
 export function startRecording(
-  start: { mode: TripMode; plannedSeconds?: number | null; trafficDelaySeconds?: number | null; centsPerLitre?: number | null; litresPer100km?: number | null; fareCents?: number | null; tollCents?: number | null },
+  start: { mode: TripMode; plannedSeconds?: number | null; trafficDelaySeconds?: number | null; centsPerLitre?: number | null; litresPer100km?: number | null; fareCents?: number | null; tollCents?: number | null; vehicle?: RideVehicle | null },
   now = Date.now(),
 ): TripRecorder {
   const known = (value: number | null | undefined) => (typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null);
   return {
     mode: start.mode,
+    vehicle: start.mode === 'transit' ? start.vehicle ?? null : null,
     startedAt: now,
     plannedSeconds: known(start.plannedSeconds),
     trafficDelaySeconds: start.mode === 'drive' ? known(start.trafficDelaySeconds) : null,
@@ -206,7 +226,7 @@ export function finishRecording(recorder: TripRecorder, arrived: boolean, now = 
     trafficDelaySeconds: recorder.trafficDelaySeconds,
     fuelCents,
     arrived,
-    ...(recorder.mode === 'transit' ? { fareCents: recorder.fareCents } : {}),
+    ...(recorder.mode === 'transit' ? { fareCents: recorder.fareCents, ...(recorder.vehicle ? { vehicle: recorder.vehicle } : {}) } : {}),
     ...(recorder.mode === 'drive'
       ? { tollCents: recorder.tollCents, speedWarnings: recorder.speedWarnings, longestStintSeconds: Math.round(recorder.longestStintSeconds), breakReminders: recorder.breakReminders }
       : {}),
@@ -249,6 +269,8 @@ export interface WeekSummary {
   planKnown: number;
   /** Public transport rides, and the Opal fares summed over those with a known fare (null when none). */
   rides: number;
+  /** What most of the week's rides were on; null when no ride recorded its kind. */
+  rideVehicle: RideVehicle | null;
   fareCents: number | null;
   fareKnown: number;
   /** Tolls summed over the drives that knew them (null when none). */
@@ -266,9 +288,10 @@ export interface WeekSummary {
 
 export function summariseWeek(log: LoggedTrip[], from: number, to: number): WeekSummary {
   const byMode = Object.fromEntries(MODES.map((mode) => [mode, { trips: 0, seconds: 0, metres: 0 }])) as WeekSummary['byMode'];
+  const vehicles = new Map<RideVehicle, number>();
   const summary: WeekSummary = {
     trips: 0, metres: 0, seconds: 0, byMode, drives: 0, trafficDelaySeconds: null, trafficKnown: 0, fuelCents: null, fuelKnown: 0, overPlanSeconds: null, planKnown: 0,
-    rides: 0, fareCents: null, fareKnown: 0, tollCents: null, tollKnown: 0, spendCents: null, unpriced: 0, speedWarnings: 0, longestStintSeconds: 0, breakReminders: 0,
+    rides: 0, rideVehicle: null, fareCents: null, fareKnown: 0, tollCents: null, tollKnown: 0, spendCents: null, unpriced: 0, speedWarnings: 0, longestStintSeconds: 0, breakReminders: 0,
   };
   const add = (total: number | null, cents: number) => (total ?? 0) + cents;
   let overPlan = 0;
@@ -292,6 +315,7 @@ export function summariseWeek(log: LoggedTrip[], from: number, to: number): Week
     }
     if (trip.mode === 'transit') {
       summary.rides += 1;
+      if (trip.vehicle) vehicles.set(trip.vehicle, (vehicles.get(trip.vehicle) ?? 0) + 1);
       if (typeof trip.fareCents === 'number') {
         summary.fareCents = add(summary.fareCents, trip.fareCents);
         summary.fareKnown += 1;
@@ -313,6 +337,7 @@ export function summariseWeek(log: LoggedTrip[], from: number, to: number): Week
     }
   }
   if (summary.planKnown) summary.overPlanSeconds = Math.round(overPlan / summary.planKnown);
+  for (const [vehicle, count] of vehicles) if (summary.rideVehicle === null || count > vehicles.get(summary.rideVehicle)!) summary.rideVehicle = vehicle;
   if (summary.fuelCents !== null || summary.fareCents !== null || summary.tollCents !== null) summary.spendCents = (summary.fuelCents ?? 0) + (summary.fareCents ?? 0) + (summary.tollCents ?? 0);
   return summary;
 }
@@ -388,6 +413,19 @@ export function tollCentsOf(toll: { kind: 'none' } | { kind: 'estimated'; aud: n
   if (toll.kind === 'none') return 0;
   if (toll.kind === 'estimated' && Number.isFinite(toll.aud) && toll.aud >= 0) return Math.round(toll.aud * 100);
   return null;
+}
+
+/** The sign for the week's rides: the kind most ridden, or the general public transport sign when none is known. */
+export const rideIcon = (week: Pick<WeekSummary, 'rideVehicle'>): string => week.rideVehicle ?? 'public_transport';
+
+/** The sign for what the week's money went on: the rides' own sign for fares, a fuel pump for fuel, a car for tolls. */
+export function spendIcon(week: Pick<WeekSummary, 'fuelCents' | 'fareCents' | 'tollCents' | 'rideVehicle' | 'rides' | 'drives'>): string {
+  const fuel = week.fuelCents ?? 0;
+  const fare = week.fareCents ?? 0;
+  const toll = week.tollCents ?? 0;
+  if (fuel + fare + toll === 0) return week.rides && !week.drives ? rideIcon(week) : week.drives && !week.rides ? 'drive' : 'saved';
+  if (fare >= fuel && fare >= toll) return rideIcon(week);
+  return fuel >= toll ? 'fuel' : 'drive';
 }
 
 /** A journey's fare from its cost items: null when any fare item is unknown (an unknown fare is never free). */

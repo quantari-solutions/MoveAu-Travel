@@ -5,6 +5,9 @@ import {
   clearTripLog,
   daysOfWeek,
   fareCentsOf,
+  mainVehicle,
+  rideIcon,
+  spendIcon,
   rideMode,
   tollCentsOf,
   distanceWords,
@@ -221,6 +224,47 @@ describe('spend and safety', () => {
     expect(readTripLog(store)).toHaveLength(1);
     store.setItem(TRIP_LOG_KEY, JSON.stringify([trip({ fareCents: 'x' as never })]));
     expect(readTripLog(store)).toHaveLength(0);
+  });
+});
+
+describe('what a ride was on', () => {
+  const from = new Date(2026, 11, 14).getTime();
+  const to = from + 7 * 86_400_000;
+  const ride = (over: Partial<LoggedTrip> = {}) => trip({ mode: 'transit', fuelCents: null, trafficDelaySeconds: null, fareCents: 620, ...over });
+
+  it('names the vehicle a journey spent longest on, and nothing else about it', () => {
+    expect(mainVehicle([{ mode: 'walk', durationMinutes: 30 }, { mode: 'bus', durationMinutes: 8 }, { mode: 'train', durationMinutes: 40 }])).toBe('train');
+    expect(mainVehicle([{ mode: 'metro', durationMinutes: 12 }, { mode: 'walk', durationMinutes: 5 }])).toBe('metro');
+    expect(mainVehicle([{ mode: 'walk', durationMinutes: 5 }])).toBeNull();
+    const recorder = startRecording({ mode: 'transit', fareCents: 620, vehicle: 'metro' }, 0);
+    for (let index = 0; index <= 5; index += 1) addFix(recorder, north(index));
+    expect(finishRecording(recorder, true, 1000)).toMatchObject({ mode: 'transit', vehicle: 'metro', fareCents: 620 });
+    // A drive never carries one.
+    expect(startRecording({ mode: 'drive', vehicle: 'train' }, 0).vehicle).toBeNull();
+  });
+
+  it('shows the sign of what was ridden for fares, never a fuel pump', () => {
+    const trains = summariseWeek([ride({ vehicle: 'train' }), ride({ vehicle: 'train' }), ride({ vehicle: 'metro' })], from, to);
+    expect(trains.rideVehicle).toBe('train');
+    expect(spendIcon(trains)).toBe('train');
+    expect(spendIcon(summariseWeek([ride({ vehicle: 'metro' })], from, to))).toBe('metro');
+    // Rides logged before the vehicle was kept get the general public transport sign.
+    const older = summariseWeek([ride(), ride()], from, to);
+    expect(older.rideVehicle).toBeNull();
+    expect(rideIcon(older)).toBe('public_transport');
+    expect(spendIcon(older)).toBe('public_transport');
+  });
+
+  it('keeps the fuel pump for a week that went mostly on fuel', () => {
+    expect(spendIcon(summariseWeek([trip({ fuelCents: 2400 }), ride({ vehicle: 'train', fareCents: 400 })], from, to))).toBe('fuel');
+    expect(spendIcon(summariseWeek([trip({ fuelCents: 300, tollCents: 1000 })], from, to))).toBe('drive');
+    expect(spendIcon(summariseWeek([ride({ vehicle: 'ferry', fareCents: 900 }), trip({ fuelCents: 300 })], from, to))).toBe('ferry');
+  });
+
+  it('drops an entry whose vehicle is not one it knows', () => {
+    const store = memory();
+    store.setItem(TRIP_LOG_KEY, JSON.stringify([ride({ vehicle: 'train' }), { ...ride(), vehicle: 'rocket' }]));
+    expect(readTripLog(store)).toHaveLength(1);
   });
 });
 

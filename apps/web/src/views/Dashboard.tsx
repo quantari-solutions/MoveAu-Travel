@@ -20,6 +20,8 @@ import {
   type LoggedTrip,
   type TripMode,
   type WeekSummary,
+  rideIcon,
+  spendIcon,
 } from '../tripLog';
 
 /** Stacking and legend order; each way of travel keeps its colour everywhere (see .mode-* in styles.css). */
@@ -123,7 +125,7 @@ function ModeBar({ week }: { week: WeekSummary }) {
       <ul className="mode-bar-list">
         {used.map((mode) => (
           <li key={mode}>
-            <span className={`mode-badge ${mode}`} aria-hidden="true"><Icon name={MODE_ICON[mode]} /></span>
+            <span className={`mode-badge ${mode}`} aria-hidden="true"><Icon name={mode === 'transit' ? rideIcon(week) : MODE_ICON[mode]} /></span>
             <span className="mode-bar-name">{MODE_WORDS[mode]}</span>
             <span className="mode-bar-share">{share(mode)}%</span>
             <span className="mode-bar-figures">{trips(week.byMode[mode].trips)} · {durationWords(week.byMode[mode].seconds)}</span>
@@ -242,7 +244,7 @@ export function spendParts(thisWeek: WeekSummary, lastWeek: WeekSummary, electri
     parts.push({
       key: 'fare',
       label: 'Public transport',
-      icon: 'public_transport',
+      icon: rideIcon(thisWeek),
       now: thisWeek.fareCents,
       before: lastWeek.fareCents,
       note: thisWeek.fareCents === null ? 'The fares were not known' : `${thisWeek.fareKnown === thisWeek.rides ? (thisWeek.rides === 1 ? 'Your ride' : `All ${thisWeek.rides} rides`) : `${thisWeek.fareKnown} of ${thisWeek.rides} rides`}, Opal fare as planned (before any daily or weekly cap)`,
@@ -259,7 +261,7 @@ function Spend({ thisWeek, lastWeek, electric }: { thisWeek: WeekSummary; lastWe
   return (
     <section className="spend" aria-label="What you spent this week">
       <div className="spend-head">
-        <span className="dash-tile-head"><span className="dash-tile-icon" aria-hidden="true"><Icon name="fuel" /></span>Spent this week</span>
+        <span className="dash-tile-head"><span className="dash-tile-icon" aria-hidden="true"><Icon name={spendIcon(thisWeek)} /></span>Spent this week</span>
         <span className="spend-total">{total === null ? 'Not known' : dollarsWords(total)}</span>
         {total !== null && lastWeek.spendCents !== null ? (
           <span className={`spend-change ${total < lastWeek.spendCents ? 'good' : total > lastWeek.spendCents ? 'bad' : ''}`}>
