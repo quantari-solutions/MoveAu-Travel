@@ -1,7 +1,7 @@
 import { api } from '../api';
 import { Card, Icon, Pin } from '../components';
 import { useLocation } from '../location';
-import { cheapestFirst, evPriceText, FAST_KW, priceTiers, showsChargers, showsFuel, suitsCar } from '../ev';
+import { cheapestFirst, evPriceText, FAST_KW, priceIsStale, priceTiers, showsChargers, showsFuel, suitsCar } from '../ev';
 import { useMapLayers } from '../mapLayers';
 import { showOnMap } from '../mapFocus';
 import { tap } from '../native';
@@ -103,7 +103,7 @@ export function MapExtras({ settings, go }: { settings: Settings; go: (tab: stri
                       <span className={`cell-icon ev-tier ${tiers.get(charger.id) ?? 'unknown'}`}><Icon name="ev" /></span>
                       <span className="cell-main">
                         <span className="cell-title">{charger.name}</span>
-                        <span className="cell-sub">{[evPriceText(charger.price), charger.maxKw !== null ? `${Math.round(charger.maxKw)} kW${charger.maxKw >= FAST_KW ? ' fast' : ''}` : null, km(charger.distanceMetres)].filter(Boolean).join(' · ')}</span>
+                        <span className="cell-sub">{[priceIsStale(charger) ? 'Price not confirmed' : evPriceText(charger.price), charger.maxKw !== null ? `${Math.round(charger.maxKw)} kW${charger.maxKw >= FAST_KW ? ' fast' : ''}` : null, km(charger.distanceMetres)].filter(Boolean).join(' · ')}</span>
                       </span>
                       <Icon name="chevron" />
                     </button>
