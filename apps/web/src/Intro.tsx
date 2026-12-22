@@ -22,6 +22,7 @@ function rememberSeen(): void {
 }
 
 const FILM_KEY = 'moveau.intro.film';
+const LAST_KEY = 'moveau.intro.last';
 function thisPhone(): StillReason | null {
   return stillReason({
     reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches,
@@ -41,7 +42,13 @@ export function introStatus(): string {
   const reason = thisPhone();
   if (reason === 'motion') return 'Your phone has animations turned off (Remove animations or Reduce Motion), so a still card shows at launch. Replay plays the film anyway.';
   if (reason === 'slight') return 'This phone is light on memory or processor, so a still card shows at launch. Replay plays the film anyway.';
-  return film === 'ok' ? 'The film plays in 3D on this phone.' : 'The film has not played on this phone yet.';
+  let last = '';
+  try {
+    last = localStorage.getItem(LAST_KEY) ?? '';
+  } catch {
+    // Unknown.
+  }
+  return (film === 'ok' ? 'The film plays in 3D on this phone.' : 'The film has not played on this phone yet.') + (last ? ` Last play: ${last}.` : '');
 }
 
 /**
@@ -78,7 +85,9 @@ export function Intro({ mode, sound = false, replay = false, onDone }: { mode: I
     const pen = lines.getContext('2d');
 
     const still = mode === 'full' && !replay && thisPhone() !== null;
+    const builtAt = performance.now();
     const cinema = mode === 'full' && !still ? createCinema(scene) : null;
+    const buildMs = Math.round(performance.now() - builtAt);
     const film = cinema !== null;
     if (mode === 'full' && !still) {
       try {
@@ -91,12 +100,19 @@ export function Intro({ mode, sound = false, replay = false, onDone }: { mode: I
     el.dataset.kind = film ? 'film' : 'card';
     skip.style.display = film ? '' : 'none';
     // Build everything before the clock starts: a phone that takes seconds over its first frame must not skip the film.
+    const warmAt = performance.now();
     try {
       cinema?.warm(frameAt(CITY_AT + 1_200), frameAt(0));
     } catch {
       // The first real frame will build it instead.
     }
+    const warmMs = Math.round(performance.now() - warmAt);
     let audio: ReturnType<typeof playIntroSound> = null;
+    let drawn = 0;
+    let lowered = 0;
+    let firstAt = 0;
+    let reached = 0;
+    let endedBy = 'ran to the end';
 
     const size = () => {
       const scale = Math.min(2, window.devicePixelRatio || 1);
@@ -153,11 +169,23 @@ export function Intro({ mode, sound = false, replay = false, onDone }: { mode: I
     const finish = () => {
       if (done.current) return;
       done.current = true;
+      if (film) {
+        // What happened, for Profile: no places, nothing personal, kept on this phone only.
+        try {
+          const wall = firstAt ? ((performance.now() - firstAt) / 1000).toFixed(1) : '0';
+          localStorage.setItem(LAST_KEY, `${endedBy} at ${(reached / 1000).toFixed(1)} s of film, ${drawn} frames in ${wall} s, set-up ${buildMs}+${warmMs} ms, quality steps ${lowered}`);
+        } catch {
+          // Not kept.
+        }
+      }
       if (mode === 'full' && (film || still)) rememberSeen();
       cleanup();
       onDone();
     };
-    (el as HTMLDivElement & { finishIntro?: () => void }).finishIntro = finish;
+    (el as HTMLDivElement & { finishIntro?: (by?: string) => void }).finishIntro = (by?: string) => {
+      if (by) endedBy = by;
+      finish();
+    };
 
     const card = (t: number) => {
       const f = shortFrameAt(t, length);
@@ -188,12 +216,17 @@ export function Intro({ mode, sound = false, replay = false, onDone }: { mode: I
         frames += 1;
         if (now - last > 34) slow += 1;
         if (frames >= 24) {
-          if (slow >= 12) cinema.lower();
+          if (slow >= 12 && cinema.lower()) lowered += 1;
           frames = slow = 0;
         }
         look.x += (want.x - look.x) * 0.06;
         look.y += (want.y - look.y) * 0.06;
         cinema.render(t, f, look);
+        drawn += 1;
+        reached = t;
+        if (!firstAt) firstAt = now;
+        // At the start, and just after the cut to the harbour, wait for the chip: nothing may be skipped while it catches up.
+        if (drawn <= 6 || (t >= CITY_AT && t < CITY_AT + 400)) cinema.settle();
         scene.style.opacity = '1';
         veil.style.opacity = f.veil.toFixed(3);
         // The routes run together into the emblem.
@@ -259,7 +292,7 @@ export function Intro({ mode, sound = false, replay = false, onDone }: { mode: I
 
   // A tap ends it; a drag only moves the camera.
   const press = useRef<{ x: number; y: number; at: number } | null>(null);
-  const end = () => (root.current as (HTMLDivElement & { finishIntro?: () => void }) | null)?.finishIntro?.();
+  const end = (by: string) => (root.current as (HTMLDivElement & { finishIntro?: (by?: string) => void }) | null)?.finishIntro?.(by);
   return (
     <div
       className="intro"
@@ -270,7 +303,7 @@ export function Intro({ mode, sound = false, replay = false, onDone }: { mode: I
       onPointerUp={(event) => {
         const from = press.current;
         press.current = null;
-        if (from && Math.hypot(event.clientX - from.x, event.clientY - from.y) < 12 && Date.now() - from.at < 450) end();
+        if (from && Math.hypot(event.clientX - from.x, event.clientY - from.y) < 12 && Date.now() - from.at < 450) end('ended by a tap');
       }}
     >
       <canvas className="intro-scene" data-i="scene" aria-hidden="true" />
@@ -286,7 +319,7 @@ export function Intro({ mode, sound = false, replay = false, onDone }: { mode: I
         <div className="intro-tag" data-i="tag">Australia. Connected.</div>
         <div className="intro-by" data-i="by">by Quantari Solutions</div>
       </div>
-      <button type="button" className="intro-skip" data-i="skip" onClick={(event) => { event.stopPropagation(); end(); }}>Skip</button>
+      <button type="button" className="intro-skip" data-i="skip" onClick={(event) => { event.stopPropagation(); end('ended by Skip'); }}>Skip</button>
     </div>
   );
 }
