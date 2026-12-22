@@ -4,7 +4,7 @@
  * figures are the traveller's own trips; nothing here is estimated or made up,
  * and a number that is not known is left off rather than shown as zero.
  */
-import { distanceWords, dollarsWords, durationWords, type WeekSummary } from './tripLog';
+import { distanceWords, dollarsWords, durationWords, type WeekSummary, spendIcon } from './tripLog';
 import type { Routine, TravelStyle, VehicleKind } from './settings';
 
 export type Tone = 'good' | 'bad' | 'neutral';
@@ -37,7 +37,7 @@ export function headlines(thisWeek: WeekSummary, lastWeek: WeekSummary, weeklyBu
     { key: 'time', label: 'Travel time', icon: 'history', value: durationWords(thisWeek.seconds), change: change(thisWeek.seconds, hasLast ? lastWeek.seconds : null, durationWords) },
   ];
   if (thisWeek.spendCents !== null) {
-    list.push({ key: 'spent', label: 'Spent', icon: 'fuel', value: dollarsWords(thisWeek.spendCents), change: change(thisWeek.spendCents, lastWeek.spendCents, dollarsWords, true) });
+    list.push({ key: 'spent', label: 'Spent', icon: spendIcon(thisWeek), value: dollarsWords(thisWeek.spendCents), change: change(thisWeek.spendCents, lastWeek.spendCents, dollarsWords, true) });
   }
   list.push({ key: 'journeys', label: 'Journeys', icon: 'directions', value: String(thisWeek.trips), change: change(thisWeek.trips, hasLast ? lastWeek.trips : null, String) });
   const budgetCents = weeklyBudget !== null && weeklyBudget > 0 ? Math.round(weeklyBudget * 100) : null;
