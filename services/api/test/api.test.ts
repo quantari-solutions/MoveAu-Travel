@@ -126,6 +126,19 @@ describe('fuel', () => {
     expect(body.meta.notices.join(' ')).toMatch(/straight-line distance x 1.3/);
   });
 
+  it('finds the cheapest in the whole radius, not the cheapest of the nearest few', async () => {
+    const query = '/api/v1/fuel/cheapest?lng=150.9541&lat=-33.7066&radius=15000&fuelType=U91&litres=50';
+    const all = (await get(`${query}&limit=200`)).body.data.stations;
+    const nearest = (await get('/api/v1/fuel/stations?lng=150.9541&lat=-33.7066&radius=15000&fuelType=U91&limit=1')).body.data[0].station.id;
+    // The sample data must make the point: the best station is not simply the nearest one.
+    expect(all[0].stationId).not.toBe(nearest);
+    const one = (await get(`${query}&limit=1`)).body.data.stations;
+    expect(one).toHaveLength(1);
+    expect(one[0].stationId).toBe(all[0].stationId);
+    const three = (await get(`${query}&limit=3`)).body.data.stations;
+    expect(three.map((station: { stationId: string }) => station.stationId)).toEqual(all.slice(0, 3).map((station: { stationId: string }) => station.stationId));
+  });
+
   it('calculates savings, and an unknown toll makes the net unknown', async () => {
     const input = { currentCentsPerLitre: 189.9, alternativeCentsPerLitre: 169.9, litres: 60, additionalDistanceKm: 8, consumptionLitresPer100Km: 8.5 };
     const known = await post('/api/v1/fuel/savings', { ...input, additionalTollsCents: 0 });

@@ -37,6 +37,9 @@ const nearbyQuery = {
   },
 } as const;
 
+/** The most stations weighed for "cheapest": more than any 50 km circle in Australia holds. */
+const CHEAPEST_POOL = 3_000;
+
 export function fuelRoutes(app: FastifyInstance, context: AppContext): void {
   app.get('/fuel/types', { schema: { tags: ['fuel'], summary: 'Fuel type codes and labels' } }, async () =>
     envelope(context, FUEL_TYPES.map((code) => ({ code, label: FUEL_TYPE_LABELS[code] }))),
@@ -72,13 +75,14 @@ export function fuelRoutes(app: FastifyInstance, context: AppContext): void {
     async (request) => {
       const { lng, lat, radius, fuelType, limit, litres, consumption } = request.query;
       const now = context.now();
-      const records = await context.store.nearbyFuel({ center: { lng, lat }, radiusMetres: radius, limit, fuelType });
+      // Every station in the radius that sells the fuel is weighed, and the cut is made after ranking: the cheapest is never a station left out for being further away than the nearest few.
+      const records = await context.store.nearbyFuel({ center: { lng, lat }, radiusMetres: radius, limit: CHEAPEST_POOL, fuelType });
       const options = records.flatMap((record) => {
         const current = effectivePrice(record.prices, now).current;
         if (!current || classifyFuelPrice(current.reportedAt ? Date.parse(current.reportedAt) : null, now) === 'STALE') return [];
         return [{ stationId: record.station.id, name: record.station.name, location: record.station.location, centsPerLitre: current.centsPerLitre, detourKm: estimatedDetourKm(record.distanceMetres ?? 0), routed: false, synthetic: current.source.synthetic }];
       });
-      const ranked = rankStations(options, litres, consumption).map((station) => ({ ...station, synthetic: options.find((o) => o.stationId === station.stationId)!.synthetic }));
+      const ranked = rankStations(options, litres, consumption).slice(0, limit).map((station) => ({ ...station, synthetic: options.find((o) => o.stationId === station.stationId)!.synthetic }));
       return envelope(context, { fuelType, litres, consumptionLitresPer100Km: consumption, stations: ranked }, [
         'Detours are estimated as straight-line distance x 1.3, there and back. No routing engine is connected.',
         'Stale prices (no report from the station for over 7 days) are left out.',
