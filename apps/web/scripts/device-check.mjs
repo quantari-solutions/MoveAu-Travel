@@ -80,6 +80,8 @@ async function checkProfile(name, deviceName) {
     // The welcome questions show on a first launch: they must fit the screen, and Skip all must close them.
     const welcome = page.locator('.onboard-sheet');
     if (await welcome.count()) {
+      // It slides up into place; measure it once it has settled.
+      await page.waitForTimeout(700);
       const sheet = await welcome.boundingBox();
       if (!sheet || !inside(sheet, width, height)) fail('the welcome questions are not fully on screen');
       await page.screenshot({ path: `${OUT}/${slug(name)}-welcome.png` });
