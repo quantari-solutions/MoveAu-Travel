@@ -65,6 +65,8 @@ export interface Route {
   steps: RouteStep[];
   /** Live incidents (crashes, closures, roadworks, hazards) on or next to this route. */
   incidents: RouteIncident[];
+  /** False when the incidents could not be read just now: an empty list then means "not checked", never "none". */
+  incidentsChecked?: boolean;
   /** Fixed speed and red-light speed cameras on this route (TfNSW list), in the order they are reached. Empty for walking and cycling. */
   cameras: RouteCamera[];
   /** Stretches of this route on roads where TfNSW says mobile speed cameras operate. */

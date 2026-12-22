@@ -11,9 +11,9 @@ import { useEffect, useState } from 'react';
 import { planNextMorning, scheduleAlerts } from '../alarms';
 import { Card, ErrorNote } from '../components';
 import { isNative, tap } from '../native';
-import { DAY_LETTERS, DAY_NAMES, daysWords, runsLate, type MorningPlan } from '../routine';
+import { DAY_LETTERS, DAY_NAMES, daysWords, planSource, runsLate, type MorningPlan } from '../routine';
 import { DEFAULT_ROUTINE, type Routine, type Settings } from '../settings';
-import { PlaceField, type Spot } from './Trips';
+import { PlaceField, type Spot } from './PlaceField';
 
 const READY_CHOICES = [20, 30, 45, 60, 90];
 const clockOf = (epochMs: number) => new Date(epochMs).toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit' });
@@ -57,7 +57,7 @@ export function RoutineCard({ settings, update }: { settings: Settings; update: 
   const setAlertsNow = async (on: boolean) => {
     tap();
     patch({ alerts: on });
-    setAlerts(await scheduleAlerts(on ? plan : null));
+    setAlerts(await scheduleAlerts(on ? plan : null, routine));
   };
 
   const toSpot = (place: Routine['home']): Spot | null => (place ? { name: place.name, location: place.location, stopId: place.stopId ?? null } : null);
@@ -66,14 +66,14 @@ export function RoutineCard({ settings, update }: { settings: Settings; update: 
   if (!routine) {
     return (
       <Card title="My routine">
-        <p className="faint">Tell MoveAU your work days, what time you need to be there and where home and work are. Every working morning it works out when to wake you and when to leave, from live trains, buses and traffic, and sets the alerts on your phone.</p>
+        <p className="faint">Tell MoveAU your work days, what time you need to be there and where home and work are. It works out when to wake up and when to leave for your next working morning, and on your phone sets alerts for the week ahead. The plan is checked again each time you open MoveAU.</p>
         <button type="button" className="btn-primary" style={{ marginTop: 10 }} onClick={() => { tap(); update({ routine: DEFAULT_ROUTINE }); }}>Set up my routine</button>
       </Card>
     );
   }
 
   return (
-    <Card title="My routine" action={<button type="button" className="link-btn" onClick={() => { tap(); update({ routine: null }); void scheduleAlerts(null); }}>Remove</button>}>
+    <Card title="My routine" action={<button type="button" className="link-btn" onClick={() => { tap(); update({ routine: null }); void scheduleAlerts(null, null); }}>Remove</button>}>
       <div className="routine-days" role="group" aria-label="Work days">
         {DAY_LETTERS.map((letter, index) => {
           const day = index + 1;
@@ -124,7 +124,7 @@ export function RoutineCard({ settings, update }: { settings: Settings; update: 
                 <li><span className="routine-time">{clockOf(plan.arriveAt)}</span><span>{runsLate(plan) ? 'Arrive — later than you asked: no earlier service was offered' : `Arrive at work · ${plan.title}`}</span></li>
               </ol>
               {plan.warnings.length ? <p className="routine-warn">{plan.warnings.join(' · ')}</p> : null}
-              <p className="faint">{plan.live ? 'From live Transport for NSW times.' : 'From timetable and route estimates.'} The plan is checked again each time you open MoveAU.</p>
+              <p className="faint">{planSource(plan)} The plan is checked again each time you open MoveAU.</p>
             </>
           ) : null}
         </div>
@@ -137,7 +137,7 @@ export function RoutineCard({ settings, update }: { settings: Settings; update: 
           <strong>Wake-up and leave alerts</strong>
           <span className="faint">
             {isNative()
-              ? 'Your phone wakes you at the planned time and tells you when to leave, even with MoveAU closed.'
+              ? 'Your phone alerts you when to wake and when to leave, even with MoveAU closed. The next morning uses its own plan; the working days after it, up to a week ahead, use the same times until you open MoveAU again.'
               : 'Alerts work in the iPhone and Android app. In a browser the plan is shown here only.'}
             {alerts === 'scheduled' ? ' Alerts are set.' : alerts === 'unavailable' && isNative() ? ' Allow notifications for MoveAU in your phone settings.' : ''}
           </span>

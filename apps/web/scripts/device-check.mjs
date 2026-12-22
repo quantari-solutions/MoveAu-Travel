@@ -69,6 +69,9 @@ async function checkProfile(name, deviceName) {
   try {
     await page.goto(WEB_URL, { waitUntil: 'domcontentloaded', timeout: 30_000 });
     // The opening film plays on a first launch; a tap ends it.
+    // Its 3D scene is fetched first, behind a plain black cover: wait for the app, and for that cover to give way to the film.
+    await page.waitForSelector('.app', { timeout: 30_000 });
+    await page.waitForFunction(() => !document.querySelector('.intro-wait'), null, { timeout: 30_000 }).catch(() => fail('the opening film never loaded'));
     const intro = page.locator('.intro');
     if (await intro.count()) {
       // The 3D film renders in software on CI, which can keep the page busy: allow the tap time to land,

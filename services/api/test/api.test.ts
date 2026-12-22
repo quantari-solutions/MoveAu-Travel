@@ -186,6 +186,20 @@ describe('traffic and transport', () => {
     await live.close();
   });
 
+  it('marks a vehicle position STALE at read time when the worker has stopped updating it', async () => {
+    const store = new MemoryStore();
+    const seen = (id: string, state: 'LIVE' | 'ESTIMATED', minutesAgo: number) => ({
+      vehicleId: id, tripId: null, routeId: null, mode: 'bus' as const, operator: null, label: null, location: { lng: 151.2, lat: -33.86 }, bearing: null, speedMetresPerSecond: null,
+      occupancy: null, positionSource: 'GPS' as const, state,
+      source: { providerId: 'tfnsw-vehicle-positions-sydney', providerName: 'TfNSW', synthetic: false, observedAt: new Date(NOW - minutesAgo * 60_000).toISOString(), ingestedAt: new Date(NOW - minutesAgo * 60_000).toISOString() },
+    });
+    await store.saveVehicles('tfnsw-vehicle-positions-sydney', [seen('now', 'LIVE', 1), seen('hours', 'LIVE', 180), seen('minutes', 'LIVE', 6), seen('feed-time', 'ESTIMATED', 180), seen('feed-now', 'ESTIMATED', 1)]);
+    const live = await buildServer({ config: loadConfig({ DATA_MODE: 'live' }), store, now: () => NOW });
+    const { data } = (await live.inject({ method: 'GET', url: '/api/v1/transport/vehicles' })).json();
+    expect(Object.fromEntries(data.map((vehicle: { vehicleId: string; state: string }) => [vehicle.vehicleId, vehicle.state]))).toEqual({ now: 'LIVE', hours: 'STALE', minutes: 'STALE', 'feed-time': 'STALE', 'feed-now': 'ESTIMATED' });
+    await live.close();
+  });
+
   it('says stops are not connected in live mode instead of inventing them', async () => {
     const live = await buildServer({ config: loadConfig({ DATA_MODE: 'live' }), store: new MemoryStore(), now: () => NOW });
     const response = await live.inject({ method: 'GET', url: `/api/v1/transport/stops?${TALLAWONG}` });

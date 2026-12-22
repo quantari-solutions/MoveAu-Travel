@@ -174,7 +174,8 @@ export function placesFromStopFinder(body: unknown, limit = 10): Place[] {
     // What stops here, so the app can tell a train station from a bus stop or a wharf. Only what Transport for NSW says; never guessed.
     const modes = type === 'stop' ? MODE_ORDER.filter((mode) => classes.some((value) => STOP_MODE_OF_CLASS[value] === mode)) : [];
     places.push({ name, address, location, kind, ...(stopId ? { stopId } : {}), ...(modes.length ? { modes } : {}) });
-    if (places.length >= limit) break;
+    // Read past the limit: a station ranked below six bus stops of the same street must still be weighed before the cut.
+    if (places.length >= limit * 4) break;
   }
   // Among the stops, stations (train, Metro, light rail) ahead of bus stops, so "Scho" offers Schofields Station before School Rd stops; suburbs, streets and places keep their slots.
   const slots = places.map((place, index) => (place.kind === 'station' || place.kind === 'stop' ? index : -1)).filter((index) => index >= 0);
@@ -182,7 +183,7 @@ export function placesFromStopFinder(body: unknown, limit = 10): Place[] {
   [...stops.filter((place) => place.kind === 'station'), ...stops.filter((place) => place.kind !== 'station')].forEach((place, at) => {
     places[slots[at]!] = place;
   });
-  return places;
+  return places.slice(0, limit);
 }
 
 const stopIdCache = new Map<string, Promise<string | null>>();

@@ -1,7 +1,8 @@
 import type { AppConfig } from '@moveau/configuration';
 import { planPolling, type FeedPollSpec, type PollingPlan } from '@moveau/cost-engine';
 import type { DataStore, StoredHealth } from '@moveau/database';
-import { createAdapters, type AdapterContext, type FetchResult, type ProviderAdapter } from '@moveau/provider-adapters';
+import type { TrafficIncident } from '@moveau/shared-types';
+import { createAdapters, type AdapterContext, type FetchResult, type HazardsFetchResult, type ProviderAdapter } from '@moveau/provider-adapters';
 
 export type JobCapability = 'parking' | 'incidents' | 'flow' | 'fuel' | 'transport';
 
@@ -251,9 +252,9 @@ export class IngestionWorker {
           break;
         }
         case 'incidents': {
-          const fetched = await job.adapter.fetchIncidents!(context);
+          const fetched: HazardsFetchResult = await job.adapter.fetchIncidents!(context);
           if (fetched.ok) {
-            await this.store.saveIncidents(providerId, fetched.data);
+            await this.store.saveIncidents(providerId, [...fetched.data, ...(await this.stillOpen(providerId, fetched.unfetchedIdPrefixes ?? []))]);
             records = fetched.data.length;
           }
           result = fetched;
@@ -316,6 +317,16 @@ export class IngestionWorker {
     // Notes go to the log too (the first few): they explain rejected records, such as a provider's changed field names.
     this.log({ event: 'ingestion', ...outcome, notes: result.ok ? result.notes.slice(0, 4) : [], durationMs: finishedAt - startedAt });
     return outcome;
+  }
+
+  /**
+   * Stored open incidents of the types a fetch could not read. Saved again as
+   * they were, so the store does not take their absence to mean they are over.
+   */
+  private async stillOpen(providerId: string, idPrefixes: string[]): Promise<TrafficIncident[]> {
+    if (idPrefixes.length === 0) return [];
+    const stored = await this.store.incidents({ bbox: null, limit: 100_000 });
+    return stored.filter((incident) => incident.sources.some((source) => source.providerId === providerId) && idPrefixes.some((prefix) => incident.id.startsWith(prefix)));
   }
 
   /** Runs every job once, in order. Used at start-up and in tests. */

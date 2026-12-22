@@ -7,20 +7,38 @@ export interface SpokenTrip {
   travel: 'drive' | 'transit' | null;
 }
 
-const DRIVE = /\b(?:by car|drive|driving|in the car|take the car)\b/i;
-const TRANSIT = /\b(?:by (?:train|metro|bus|ferry|light rail|public transport|tram)|on the (?:train|metro|bus|ferry)|public transport|catch(?:ing)? (?:a|the) (?:train|metro|bus|ferry))\b/i;
+const RIDES = '(?:train|metro|bus|ferry|light rail|tram|public transport)';
+/** How to go, said as a phrase of its own. Never one word alone, which may be part of a name: Aerodrome Drive, the Metro Hotel. */
+const HOW = `(?:(?:by|via|using)\\s+(?:${RIDES}|car)|on\\s+(?:the\\s+)?${RIDES}|in\\s+(?:the|my)\\s+car)`;
+const HERE = '(?:from\\s+(?:here|my location))';
+
+/** What comes before the place: "please take me by train to", "I want to drive to", "how do I get to". */
+const LEAD = new RegExp(
+  '^(?:(?:hey|ok|okay)\\s+moveau[,\\s]*|hey\\s+)?(?:please\\s+)?(?:(?:can|could)\\s+you\\s+)?(?:please\\s+)?' +
+    "(?:(?:i\\s+(?:want|need|would like)|i'd like)\\s+to\\s+|let'?s\\s+|how\\s+do\\s+i\\s+)?" +
+    '(?:' +
+    "(?:i'm\\s+)?(?:going|travelling|traveling|heading|driving)" +
+    '|(?:take|get|drive|navigate|direct|guide)(?:\\s+(?:me|us))?|go|travel|head|directions|route' +
+    `|(?:take|catch|get|catching)\\s+(?:a|the|my)\\s+(?:${RIDES}|car)|${RIDES}` +
+    `)(?:\\s+(?:${HOW}|${HERE}))*\\s+to\\s+`,
+  'i',
+);
+/** What comes after it: "by train", "please", "now". */
+const TAIL = new RegExp(`[\\s,]+(?:please|now|driving|${HOW}|${HERE})$`, 'i');
 
 export function spokenTrip(heard: string): SpokenTrip {
-  const travel = DRIVE.test(heard) ? 'drive' : TRANSIT.test(heard) ? 'transit' : null;
-  const query = heard
-    .replace(DRIVE, ' ')
-    .replace(TRANSIT, ' ')
-    .replace(/^\s+/, '')
-    .replace(/^\s*(?:hey\s+moveau[,\s]*)?(?:please\s+)?(?:i\s+(?:want|need|would like|'d like)\s+to\s+(?:go|get|travel)\s+to|i'm\s+(?:going|travelling|traveling|heading)\s+to|(?:can you\s+)?(?:take|get)\s+me\s+to|(?:navigate|directions|go|head|travel|drive)\s+to|how do i get to|route to)\s+/i, '')
-    .replace(/^\s*to\s+/i, '')
-    .replace(/\b(?:please|now|from here|from my location)\b/gi, ' ')
-    .replace(/[.?!]+$/, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-  return { query, travel };
+  let query = heard.trim().replace(/[.?!]+$/, '');
+  let how = '';
+  const lead = LEAD.exec(query);
+  if (lead) {
+    how = lead[0];
+    query = query.slice(lead[0].length);
+  } else query = query.replace(/^(?:please\s+)?to\s+/i, '');
+  for (let tail = TAIL.exec(query); tail; tail = TAIL.exec(query)) {
+    how += ` ${tail[0]}`;
+    query = query.slice(0, tail.index);
+  }
+  // Public transport first: "drive me to the station by train" is a train trip. The words of the place itself never count.
+  const travel = new RegExp(`\\b${RIDES}\\b`, 'i').test(how) ? 'transit' : /\b(?:drive|driving|car)\b/i.test(how) ? 'drive' : null;
+  return { query: query.replace(/\s+/g, ' ').trim(), travel };
 }

@@ -1,9 +1,24 @@
 import type { FastifyInstance } from 'fastify';
 import { demoDepartures, demoStops } from '@moveau/provider-adapters';
-import { TRANSPORT_MODES, type TransportMode } from '@moveau/shared-types';
+import { TRANSPORT_MODES, type TransportMode, type VehiclePosition } from '@moveau/shared-types';
 import { ApiError, bboxSchema, envelope, latSchema, lngSchema, parseBbox, type AppContext } from '../http';
 
 const NOT_CONNECTED = 'Stops and departures need TfNSW GTFS static and the Trip Planner API, which are planned for Phase 2 and not connected yet.';
+
+/**
+ * A position older than this is shown as stale, whatever the worker last
+ * stored: up to 2 minutes old when fetched, plus the 3 minutes between fetches
+ * of the regional feeds.
+ */
+export const VEHICLE_READ_FRESHNESS_MS = 5 * 60_000;
+
+/** Re-checks a stored position's age: the worker may have stopped since it was stored. */
+export function freshenVehicle(vehicle: VehiclePosition, now: number): VehiclePosition {
+  if (vehicle.state !== 'LIVE' && vehicle.state !== 'ESTIMATED') return vehicle;
+  // With no report time, it is at least as old as when it was received.
+  const age = now - Date.parse(vehicle.source.observedAt ?? vehicle.source.ingestedAt);
+  return age <= VEHICLE_READ_FRESHNESS_MS ? vehicle : { ...vehicle, state: 'STALE' };
+}
 
 const haversine = (a: { lng: number; lat: number }, b: { lng: number; lat: number }) => {
   const rad = Math.PI / 180;
@@ -63,7 +78,8 @@ export function transportRoutes(app: FastifyInstance, context: AppContext): void
     async (request) => {
       const modes = request.query.modes ? (request.query.modes.split(',') as TransportMode[]) : undefined;
       const limit = request.query.limit ?? 1500;
-      const vehicles = await context.store.vehicles({ bbox: parseBbox(request.query.bbox), modes, limit });
+      const now = context.now();
+      const vehicles = (await context.store.vehicles({ bbox: parseBbox(request.query.bbox), modes, limit })).map((vehicle) => freshenVehicle(vehicle, now));
       // A full answer means more were in the box: the app says to zoom in.
       return envelope(context, vehicles, vehicles.length >= limit ? [`Showing the nearest ${limit} services. Zoom in to see all of them.`] : []);
     },

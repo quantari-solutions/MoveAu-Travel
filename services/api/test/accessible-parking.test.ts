@@ -58,6 +58,17 @@ describe('accessible bays from OpenStreetMap', () => {
     for (const call of log.mock.calls) expect(JSON.stringify(call[0])).not.toMatch(/Tallawong|150\.9/);
   });
 
+  it('treats an answer with a time-out remark as a failure: the next server is asked and nothing is kept', async () => {
+    const failed = { elements: [], remark: 'runtime error: Query timed out in "query" at line 1 after 16 seconds.' };
+    const answers: unknown[] = [failed, failed, failed, { elements: [CAR_PARK] }];
+    const fetch = vi.fn(async () => Response.json(answers.shift()));
+    const lookup = createAccessibleParking({ fetch: fetch as unknown as typeof globalThis.fetch, url: 'https://a.example/api, https://b.example/api', now: () => NOW, userAgent: 'test', log: () => undefined });
+    expect(await lookup.near(TALLAWONG, 2000)).toBeNull();
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect((await lookup.near(TALLAWONG, 2000))!.map((spot) => spot.id)).toEqual(['osm:way/1']);
+    expect(fetch).toHaveBeenCalledTimes(4);
+  });
+
   it('returns null when every server fails, so the route can say OpenStreetMap did not answer', async () => {
     const fetch = vi.fn().mockRejectedValue(new TypeError('fetch failed'));
     const lookup = createAccessibleParking({ fetch: fetch as unknown as typeof globalThis.fetch, url: 'https://a.example/api', now: () => NOW, userAgent: 'test', log: () => undefined });

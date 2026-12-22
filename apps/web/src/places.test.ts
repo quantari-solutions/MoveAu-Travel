@@ -133,3 +133,57 @@ describe('rankPlaces', () => {
     expect(rankPlaces([results[2]!, results[1]!], 'Koala', near, 'drive')[0]!.name).toBe('Koala Living Marsden Park');
   });
 });
+
+describe('stations the server has named before show at once', () => {
+  const station: Place = { name: 'Schofields Station', address: 'Schofields, NSW 2762', location: { lng: 150.87, lat: -33.7 }, kind: 'station', stopId: '276210', modes: ['train'] };
+  const shop: Place = { name: 'Schofields Village', address: 'NSW', location: { lng: 150.87, lat: -33.7 }, kind: 'place' };
+
+  it('remembers stations and stops only, and finds them however the name is typed', async () => {
+    const { forgetStops, knownStopsMatching, rememberStops } = await import('./places');
+    forgetStops();
+    rememberStops([station, shop]);
+    expect(knownStopsMatching('sch', null).map((place) => place.name)).toEqual(['Schofields Station']);
+    expect(knownStopsMatching('Schofield station', null).map((place) => place.name)).toEqual(['Schofields Station']);
+    expect(knownStopsMatching('schofields stn', null).map((place) => place.name)).toEqual(['Schofields Station']);
+    expect(knownStopsMatching('parramatta', null)).toEqual([]);
+    // Told of again, a station is kept once.
+    rememberStops([station]);
+    expect(knownStopsMatching('schofields', null)).toHaveLength(1);
+    forgetStops();
+  });
+
+  it('shows "Schofield station" as the station, never the suburb alone', async () => {
+    const { forgetStops, instantPlaces, rankPlaces, rememberStops } = await import('./places');
+    forgetStops();
+    rememberStops([station]);
+    const shown = rankPlaces(instantPlaces('Schofield station', { lng: 150.9, lat: -33.7 }), 'Schofield station', null, 'transit');
+    expect(shown.map((place) => place.name)).toEqual(['Schofields Station']);
+    const typing = rankPlaces(instantPlaces('schofield', { lng: 150.9, lat: -33.7 }), 'schofield', null, 'transit');
+    expect(typing[0]!.name).toBe('Schofields Station');
+    expect(typing.map((place) => place.kind)).toContain('suburb');
+    forgetStops();
+  });
+});
+
+describe('the one place a spoken request acts on', () => {
+  const at = (name: string, kind: string, address = 'NSW'): Place => ({ name, address, location: { lng: 151, lat: -33.8 }, kind });
+  const found = [at('Pizza Hut', 'restaurant', '12 Parramatta Road'), at('Parramatta Park', 'park'), at('Parramatta Station', 'station'), at('Parramatta', 'suburb', 'NSW 2150')];
+  it('drives to the place named exactly, and rides to the station', async () => {
+    const { bestPlace } = await import('./places');
+    expect(bestPlace(found, 'parramatta', null, 'drive')!.name).toBe('Parramatta');
+    expect(bestPlace(found, 'parramatta', null, 'transit')!.name).toBe('Parramatta Station');
+    expect(bestPlace(found, 'parramatta park', null, 'drive')!.name).toBe('Parramatta Park');
+    expect(bestPlace([], 'parramatta', null, 'drive')).toBeNull();
+  });
+});
+
+describe('typing a station the app has not been told of yet', () => {
+  it('still offers the suburb it is in, with or without the last letter', async () => {
+    const { forgetStops, instantPlaces } = await import('./places');
+    forgetStops();
+    const near = { lng: 150.9, lat: -33.7 };
+    expect(instantPlaces('Schofield station', near).map((place) => place.name)).toContain('Schofields');
+    expect(instantPlaces('schofields train station', near).map((place) => place.name)).toContain('Schofields');
+    expect(instantPlaces('station', near)).toBeDefined();
+  });
+});

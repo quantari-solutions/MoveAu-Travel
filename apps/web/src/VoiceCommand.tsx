@@ -7,7 +7,7 @@ import { recordProblem } from './diagnostics';
 import { useLocation } from './location';
 import { openTrips, requestDirections } from './mapFocus';
 import { tap } from './native';
-import { farWords, searchPlaces } from './places';
+import { farWords, bestPlace, searchPlaces } from './places';
 import { foodToSend, opalCardToSend, type Settings } from './settings';
 import type { Travel } from './ways';
 import { morningPlan, routineAnswer } from './morning';
@@ -41,13 +41,13 @@ export function VoiceCommand({ settings, update, navigating }: { settings: Setti
     [speech],
   );
 
-  /** Finds the place that was named and starts directions to it. */
+  /** Finds the place that was named and starts directions to it; `nearest` when a kind of place was asked for, not one by name. */
   const goTo = useCallback(
-    async (query: string, heard: string, travel?: Travel) => {
+    async (query: string, heard: string, travel?: Travel, nearest = false) => {
       setToast({ heard, said: null, busy: true });
       try {
         const places = await searchPlaces(query, fixRef.current);
-        const place = places[0];
+        const place = nearest ? places[0] : bestPlace(places, query, fixRef.current, travel === 'transit' ? 'transit' : 'drive');
         if (!place) {
           say(`I couldn't find ${query}. Try the name of a suburb, a station or a street.`, heard);
           return;
@@ -136,7 +136,7 @@ export function VoiceCommand({ settings, update, navigating }: { settings: Setti
         return;
       }
       // "Find an Indian restaurant" with no trip on screen: directions to the nearest one.
-      if (command.type === 'along' && result === null) return void goTo(command.query, heard);
+      if (command.type === 'along' && result === null) return void goTo(command.query, heard, undefined, true);
       if (result === true) {
         setToast({ heard, said: null, busy: false });
         return;

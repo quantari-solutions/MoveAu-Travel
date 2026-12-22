@@ -10,9 +10,9 @@ import { useCallback, useRef, useState } from 'react';
 import { Card, ErrorNote, Icon } from '../components';
 import { useLocation } from '../location';
 import { tap } from '../native';
-import { searchPlaces } from '../places';
+import { bestPlace, searchPlaces } from '../places';
 import { applyProfileWords, profileReply, profileWordsIn } from '../profileVoice';
-import type { Settings } from '../settings';
+import { DEFAULT_ROUTINE, type Settings } from '../settings';
 import { cloudHearingReady, useServerVoiceStatus, useSpeech, useVoiceInput } from '../voice';
 
 const EXAMPLE = '“My name is Sam. I drive a white Mazda 3 on 95. Adult Opal. I’m vegetarian and love Indian. I work Monday to Friday, need to be at Parramatta by 9, home is Schofields, I catch the train and need 45 minutes to get ready.”';
@@ -36,14 +36,16 @@ export function ProfileVoiceCard({ settings, update }: { settings: Settings; upd
       setHeard(said);
       setReply(null);
       setBusy(true);
-      // Home and work: the best place for the name, near the traveller.
-      const findPlace = async (name: string) => (await searchPlaces(name, fixRef.current).catch(() => []))[0] ?? null;
-      void applyProfileWords(profileWordsIn(said), settingsRef.current, findPlace)
+      const words = profileWordsIn(said);
+      const mode = words.routine?.mode ?? (settingsRef.current.routine ?? DEFAULT_ROUTINE).mode;
+      // Home and work: the best place for the name, near the traveller; stations first unless they drive to work.
+      const findPlace = async (name: string) => bestPlace(await searchPlaces(name, fixRef.current).catch(() => []), name, fixRef.current, mode === 'drive' ? 'drive' : 'transit');
+      void applyProfileWords(words, settingsRef.current, findPlace)
         .then((result) => {
           if (Object.keys(result.patch).length) update(result.patch);
-          const words = profileReply(result, true);
-          setReply(words);
-          if (settingsRef.current.speakAnswers !== 'never') speech.speak(words);
+          const answer = profileReply(result, true);
+          setReply(answer);
+          if (settingsRef.current.speakAnswers !== 'never') speech.speak(answer);
         })
         .catch(() => setReply('Something went wrong setting that up. Try again, or fill the fields in below.'))
         .finally(() => setBusy(false));

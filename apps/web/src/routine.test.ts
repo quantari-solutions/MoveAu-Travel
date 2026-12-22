@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { TransitOption, TripBriefing, TripMode } from './api';
-import { daysWords, morningPlan, nextArrival, parseClock, pickRide, planWords, runsLate } from './routine';
+import { arrivalsAhead, daysWords, morningPlan, nextArrival, parseClock, pickRide, planSource, planWords, runsLate, saysLiveTraffic } from './routine';
 
 // Times are in the test machine's zone, so they are built with the Date constructor, as the app does.
 const at = (year: number, month: number, day: number, hours: number, minutes: number) => new Date(year, month - 1, day, hours, minutes).getTime();
@@ -38,6 +38,8 @@ describe('the next working morning', () => {
     // Monday 6 am: today.
     expect(nextArrival({ days: [1, 2, 3, 4, 5], arriveBy: '09:00' }, at(2026, 12, 14, 6, 0))).toBe(MON_0900);
     expect(nextArrival({ days: [], arriveBy: '09:00' }, SAT)).toBeNull();
+    // From Monday 6 am: the rest of this week, and next Monday.
+    expect(arrivalsAhead({ days: [1, 3], arriveBy: '09:00' }, at(2026, 12, 14, 6, 0))).toEqual([MON_0900, at(2026, 12, 16, 9, 0), at(2026, 12, 21, 9, 0)]);
   });
 
   it('says the days in a few letters', () => {
@@ -77,6 +79,32 @@ describe('the morning plan', () => {
     expect(plan.wakeAt).toBe(at(2026, 12, 14, 7, 25));
     expect(plan.ride).toBeNull();
     expect(plan.live).toBe(true);
+  });
+
+  it('never calls an estimate live', () => {
+    const typical = 'Road route from OpenStreetMap: typical travel time, not live traffic. Live incidents on the way are listed.';
+    expect(saysLiveTraffic(typical)).toBe(false);
+    expect(saysLiveTraffic('Estimated from the distance and the time of day. Not adjusted for live traffic.')).toBe(false);
+    expect(saysLiveTraffic('Live traffic from Google.')).toBe(true);
+    const drive = morningPlan({ readyMinutes: 40, mode: 'drive' }, briefing([mode('drive', { basis: typical })]), MON_0900)!;
+    expect(drive.live).toBe(false);
+    expect(planSource(drive)).toBe('Drive time is an estimate, not live traffic.');
+    expect(planSource({ mode: 'drive', live: true })).not.toMatch(/Transport for NSW/);
+    expect(planSource({ mode: 'public_transport', live: true })).toBe('From live Transport for NSW times.');
+  });
+
+  it('says only the rides, each once, from legs as the planner sends them', () => {
+    const start = at(2026, 12, 14, 7, 30);
+    const minute = 60_000;
+    const legs = [
+      { mode: 'walk', label: 'Walk to Epping Station', durationMinutes: 6, distanceKm: 0.5, state: 'ESTIMATED' },
+      { mode: 'wait', label: 'Wait for the T1', durationMinutes: 4, distanceKm: null, state: 'SCHEDULED', from: 'Epping', startAt: start + 6 * minute, endAt: start + 10 * minute },
+      { mode: 'train', label: 'T1 from Epping to Chatswood', durationMinutes: 20, distanceKm: null, state: 'LIVE', line: 'T1', from: 'Epping', to: 'Chatswood', startAt: start + 10 * minute, endAt: start + 30 * minute },
+      { mode: 'wait', label: 'Wait for the M1', durationMinutes: 3, distanceKm: null, state: 'SCHEDULED', from: 'Chatswood' },
+      { mode: 'metro', label: 'M1 from Chatswood to Martin Place', durationMinutes: 12, distanceKm: null, state: 'LIVE', line: 'M1', from: 'Chatswood', to: 'Martin Place', startAt: start + 33 * minute, endAt: start + 45 * minute },
+    ] as TransitOption['legs'];
+    const plan = morningPlan({ readyMinutes: 45, mode: 'auto' }, briefing([mode('public_transport', { options: [option(start, start + 45 * minute, { legs })] })]), MON_0900)!;
+    expect(plan.ride).toBe('T1 Train from Epping 7:40 am, change to M1 Metro at Chatswood, arrive Martin Place 8:15 am');
   });
 
   it('carries the planner\'s warnings and makes nothing up without a journey', () => {

@@ -4,7 +4,7 @@ import { bestLiveJourney, type LiveParkAndRide, type LiveRideToStation, type Liv
 import { routeFromTrip, USER_AGENT, valhallaRequest, type TravelMode, type ValhallaResponse } from './routing';
 import type { GoogleRoutes } from './google-routes';
 import type { RailDistances } from './opal-fares';
-import { journeysFromTrip, LONGER_WALK_MINUTES, shapeOf, TfnswError, tripParams, type TfnswClient, type TripEnd } from './tfnsw';
+import { fareStop, journeysFromTrip, LONGER_WALK_MINUTES, shapeOf, TfnswError, tripParams, type TfnswClient, type TripEnd } from './tfnsw';
 
 /**
  * Gathers the live parts of a trip briefing: public transport and Park&Ride
@@ -34,8 +34,10 @@ export interface LiveTripInput {
   toName?: string;
   at: number;
   timeKind: 'depart' | 'arrive';
-  /** Park&Ride car parks near the start. */
-  parkAndRide: ParkingRecordLike[];
+  /** The time now: a car park's live count only speaks for a trip that starts soon. Defaults to the clock. */
+  now?: number;
+  /** Park&Ride car parks near the start; null when they could not be read. */
+  parkAndRide: ParkingRecordLike[] | null;
 }
 
 const PARKING_MINUTES = 2;
@@ -89,11 +91,43 @@ export async function roadTime(deps: LiveTripDeps, from: LngLat, to: LngLat, mod
   }
 }
 
-/** The stop's name as the planner's legs name it: "Tallawong Station, Platform 1" and "Tallawong Station" are the same stop. */
-const sameStop = (legName: string | null | undefined, wanted: string): boolean => {
-  const clean = (text: string) => text.toLowerCase().replace(/,.*$/, '').replace(/\s+(platform|stand|wharf)\s+\S+$/i, '').trim();
-  return !!legName && clean(legName) === clean(wanted);
-};
+/** The stop ids at one end of a planner leg. `station` is false when the leg names a platform but not its station's id. */
+interface LegEnd {
+  ids: string[];
+  station: boolean;
+}
+
+/** The stop ids of the planner's legs, kept beside them: the briefing itself has no use for them. */
+const legEnds = new WeakMap<LiveTransitJourney['legs'][number], { from: LegEnd; to: LegEnd }>();
+
+type Raw = Record<string, unknown>;
+const raw = (value: unknown): Raw | null => (value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Raw) : null);
+
+/** A stop's id with its parents' (platform, station), and the other id TfNSW gives some stops. */
+function legEnd(value: unknown): LegEnd {
+  const stop = raw(value);
+  const parent = raw(stop?.parent);
+  const other = [stop, parent].map((item) => raw(item?.properties)?.stopId).filter((id): id is string => typeof id === 'string');
+  const ids = [...fareStop(stop).ids, ...other];
+  return { ids, station: ids.length > 0 && (stop?.type !== 'platform' || typeof parent?.id === 'string') };
+}
+
+/**
+ * The stop's name without what the planner, Google and OpenStreetMap write differently: "Tallawong Station, Platform 1",
+ * "Tallawong Metro Station" and "Tallawong" are the same stop.
+ */
+const plainStopName = (text: string): string =>
+  text.toLowerCase().replace(/,.*$/, '').replace(/\s+(platform|stand|wharf)\s+\S+$/, '').trim().replace(/\s+station$/, '').replace(/\s+(metro|train|railway)$/, '').trim();
+
+/**
+ * Whether a leg's end is the stop asked for: by stop id, or else by name. A different id never rules a stop out on
+ * its own: the planner and the stop finder do not always number one station the same way, and a real service must
+ * not be thrown away for that.
+ */
+function sameStop(end: LegEnd | undefined, legName: string | null | undefined, wanted: { name: string; stopId?: string | null }): boolean {
+  if (wanted.stopId && end?.ids.includes(wanted.stopId)) return true;
+  return !!legName && plainStopName(legName) === plainStopName(wanted.name);
+}
 
 /**
  * Station to station means exactly that: journeys that board at the stop
@@ -101,13 +135,13 @@ const sameStop = (legName: string | null | undefined, wanted: string): boolean =
  * stop. When a direct service runs, only direct services are kept; the next
  * three by departure are shown.
  */
-export function stopToStop(journeys: LiveTransitJourney[], fromName: string, toName: string, keep = 3): LiveTransitJourney[] {
+export function stopToStop(journeys: LiveTransitJourney[], fromName: string, toName: string, keep = 3, stopIds: { from?: string | null; to?: string | null } = {}): LiveTransitJourney[] {
   const rides = (journey: LiveTransitJourney) => journey.legs.filter((leg) => leg.mode !== 'walk' && leg.mode !== 'wait' && leg.mode !== 'cycle');
   const exact = journeys.filter((journey) => {
     const legs = rides(journey);
     const first = legs[0];
     const last = legs[legs.length - 1];
-    return !!first && !!last && sameStop(first.from, fromName) && sameStop(last.to, toName);
+    return !!first && !!last && sameStop(legEnds.get(first)?.from, first.from, { name: fromName, stopId: stopIds.from }) && sameStop(legEnds.get(last)?.to, last.to, { name: toName, stopId: stopIds.to });
   });
   const direct = exact.filter((journey) => rides(journey).length === 1);
   const chosen = (direct.length ? direct : exact).sort((a, b) => a.departAt - b.departAt);
@@ -133,11 +167,28 @@ async function planTransit(deps: LiveTripDeps, from: TripEnd, to: TripEnd, at: n
   return further.length && (!journeys.length || firstOf(further) < firstOf(journeys)) ? further : journeys;
 }
 
+/** The planner's journeys, read one at a time so each leg's stop ids can be kept with it. */
+function readJourneys(body: unknown, rail: RailDistances | null): ReturnType<typeof journeysFromTrip> {
+  const journeys: LiveTransitJourney[] = [];
+  const skipped: Record<string, number> = {};
+  const answered = raw(body)?.journeys;
+  for (const item of Array.isArray(answered) ? answered : []) {
+    const read = journeysFromTrip({ journeys: [item] }, { rail });
+    for (const [why, count] of Object.entries(read.skipped)) skipped[why] = (skipped[why] ?? 0) + count;
+    const journey = read.journeys[0];
+    if (!journey) continue;
+    const rawLegs = ((raw(item)?.legs ?? []) as unknown[]).map(raw).filter((leg): leg is Raw => leg !== null);
+    for (const [index, leg] of journey.legs.entries()) legEnds.set(leg, { from: legEnd(rawLegs[index]?.origin), to: legEnd(rawLegs[index]?.destination) });
+    journeys.push(journey);
+  }
+  return { journeys, skipped };
+}
+
 async function askPlanner(deps: LiveTripDeps, from: TripEnd, to: TripEnd, at: number, timeKind: 'depart' | 'arrive', purpose: string, walkMinutes?: number): Promise<LiveTransitJourney[]> {
   const started = Date.now();
   try {
     const body = await deps.tfnsw!.get('/v1/tp/trip', tripParams(from, to, at, timeKind, walkMinutes));
-    const { journeys, skipped } = journeysFromTrip(body, { rail: deps.rail?.() ?? null });
+    const { journeys, skipped } = readJourneys(body, deps.rail?.() ?? null);
     // Counts only: no places or times in the log.
     // When nothing could be read, the answer's field names (never its values) show what TfNSW sent.
     deps.log({ event: 'trip-planner', purpose, ok: true, journeys: journeys.length, skipped, ms: Date.now() - started, ...(journeys.length || Object.keys(skipped).length ? {} : { shape: shapeOf(body) }) });
@@ -148,11 +199,25 @@ async function askPlanner(deps: LiveTripDeps, from: TripEnd, to: TripEnd, at: nu
   }
 }
 
-/** Park&Ride car parks worth trying: on the way, not full, and far enough from the start to be worth driving to. */
-export function parkAndRideCandidates(from: LngLat, to: LngLat, records: ParkingRecordLike[], limit = 2): ParkingRecordLike[] {
+/** A car park's count now says something about a trip that starts within about this long. */
+const COUNT_HOLDS_MS = 60 * 60_000;
+
+/** Whether the trip starts soon enough for live car park counts to matter. For "arrive by", the start is worked back by the drive. */
+export function startsSoon(from: LngLat, to: LngLat, at: number, timeKind: 'depart' | 'arrive', now: number): boolean {
+  const start = timeKind === 'arrive' ? at - estimateDrive(from, to, at).minutes * 60_000 : at;
+  return start - now <= COUNT_HOLDS_MS;
+}
+
+/**
+ * Park&Ride car parks worth trying: on the way, and far enough from the start
+ * to be worth driving to. One is left out as full only on a fresh reading, and
+ * only when the trip starts soon: yesterday's count, or a full car park now for
+ * a trip tomorrow, says nothing about its spaces then.
+ */
+export function parkAndRideCandidates(from: LngLat, to: LngLat, records: ParkingRecordLike[], soon = true, limit = 2): ParkingRecordLike[] {
   const direct = straightMetres(from, to);
   return records
-    .filter((record) => record.facility.category === 'park_and_ride' && record.occupancy?.available !== 0)
+    .filter((record) => record.facility.category === 'park_and_ride' && !(soon && record.occupancy?.state === 'CONFIRMED_OCCUPIED'))
     .map((record) => {
       const toCarPark = straightMetres(from, record.facility.location);
       const onward = straightMetres(record.facility.location, to);
@@ -219,16 +284,18 @@ export async function gatherLiveTrip(deps: LiveTripDeps, input: LiveTripInput): 
   const stopsOnly = !!from.stopId && !!to.stopId && !!input.fromName && !!input.toName;
   const transitPromise = planTransit(deps, from, to, at, timeKind, 'public_transport').then(
     (found) => {
-      const journeys = stopsOnly ? stopToStop(found, input.fromName!, input.toName!) : found;
+      const journeys = stopsOnly ? stopToStop(found, input.fromName!, input.toName!, 3, { from: from.stopId, to: to.stopId }) : found;
       return { journeys, gap: journeys.length ? null : found.length ? `Transport for NSW found no service from ${input.fromName} to ${input.toName} at this time, only journeys through other stops.` : 'Transport for NSW found no public transport for this trip at this time.' };
     },
     (error: unknown) => ({ journeys: [] as LiveTransitJourney[], gap: plannerGap(error) }),
   );
 
   // Park&Ride: drive to a car park on the way, then public transport from it.
+  const soon = startsSoon(from, to, at, timeKind, input.now ?? Date.now());
   const parkAndRidePromise = (async (): Promise<{ site: LiveParkAndRide | null; gap: string | null }> => {
     if (direct < 3_000) return { site: null, gap: 'A short trip: driving to a Park&Ride car park would not help.' };
-    const candidates = parkAndRideCandidates(from, to, input.parkAndRide);
+    if (!input.parkAndRide) return { site: null, gap: 'Park&Ride car parks could not be read just now. Plan the trip again in a minute.' };
+    const candidates = parkAndRideCandidates(from, to, input.parkAndRide, soon);
     if (!candidates.length) {
       return { site: null, gap: input.parkAndRide.length ? 'No Park&Ride car park with spaces lies on the way.' : 'MoveAU knows no Transport Park&Ride car park near your start.' };
     }
@@ -251,7 +318,8 @@ export async function gatherLiveTrip(deps: LiveTripDeps, input: LiveTripInput): 
     const leaveHome = (item: (typeof found)[number]) => item.journey.departAt - (item.drive.minutes + PARKING_MINUTES) * 60_000;
     const best = [...found].sort((a, b) => (timeKind === 'arrive' ? leaveHome(b) - leaveHome(a) : a.journey.arriveAt - b.journey.arriveAt))[0]!;
     const occupancy = best.record.occupancy;
-    const spaces = occupancy && occupancy.state !== 'STALE' && typeof occupancy.available === 'number' ? occupancy.available : null;
+    // The count now is only given for a trip that starts soon; otherwise the spaces are unknown.
+    const spaces = soon && occupancy && (occupancy.state === 'CONFIRMED_AVAILABLE' || occupancy.state === 'CONFIRMED_OCCUPIED') && typeof occupancy.available === 'number' ? occupancy.available : null;
     return {
       site: {
         facilityId: best.record.facility.id,
@@ -269,7 +337,7 @@ export async function gatherLiveTrip(deps: LiveTripDeps, input: LiveTripInput): 
   // Taxi, rideshare or a lift to a station on the way, then public transport: the stations come from the journeys found, so it waits for them.
   const rideToStationPromise = transitPromise.then(async (transit): Promise<{ site: LiveRideToStation | null; gap: string | null }> => {
     if (direct < 3_000) return { site: null, gap: 'A short trip: a taxi to a station would not help.' };
-    const candidates = rideToStationCandidates(from, to, transit.journeys, input.parkAndRide);
+    const candidates = rideToStationCandidates(from, to, transit.journeys, input.parkAndRide ?? []);
     if (!candidates.length) return { site: null, gap: 'No station worth a taxi or lift lies on the way: the journeys found start with a short walk, or no station is between here and there.' };
     const tried = await Promise.all(
       candidates.map(async (station) => {

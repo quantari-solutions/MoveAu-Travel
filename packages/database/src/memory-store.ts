@@ -128,6 +128,8 @@ export class MemoryStore implements DataStore {
 
   async nearbyFuel(query: NearbyQuery & { fuelType?: FuelPrice['fuelType'] }): Promise<FuelRecord[]> {
     return [...this.stations.values()]
+      // Before the limit, so the nearest stations are the nearest that sell this fuel.
+      .filter((station) => query.fuelType === undefined || (this.prices.get(`${station.id}|${query.fuelType}`)?.length ?? 0) > 0)
       .map((station) => ({ station, distanceMetres: haversineMetres(query.center, station.location) }))
       .filter((item) => item.distanceMetres <= query.radiusMetres)
       .sort((a, b) => a.distanceMetres - b.distanceMetres)

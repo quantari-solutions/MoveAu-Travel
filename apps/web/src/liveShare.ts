@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
 import { API_BASE, apiUrl } from './apiBase';
 import type { Fix } from './location';
 import { isNative } from './native';
@@ -122,43 +122,50 @@ export function shouldSend(last: { at: number; lng: number; lat: number } | null
   return now - last.at >= SEND_EVERY_MS || metresApart(last, fix) >= SEND_WHEN_MOVED_M;
 }
 
-/** The share that is running, if any, and its sender: while a share runs, each new fix goes to the server. */
-export function useLiveShare(fix: Fix | null): ActiveShare | null {
-  const share = useSyncExternalStore(
+/** The last position sent, and for which share. */
+let lastSent: { id: string; at: number; lng: number; lat: number } | null = null;
+
+/** Sends a fix to the running share, if there is one and it is time to. There is one record of what was sent, so however often this is called nothing goes twice. */
+export function sendFix(fix: Fix | null): void {
+  const share = activeShare();
+  if (!share) {
+    lastSent = null;
+    return;
+  }
+  const now = Date.now();
+  if (!fix || !shouldSend(lastSent?.id === share.id ? lastSent : null, fix, now)) return;
+  const sent = { id: share.id, at: now, lng: fix.lng, lat: fix.lat };
+  lastSent = sent;
+  const body = { lng: fix.lng, lat: fix.lat, accuracy: Math.min(fix.accuracy, 100_000), heading: fix.heading === null ? null : ((fix.heading % 360) + 360) % 360, speed: fix.speed === null ? null : Math.max(0, Math.min(fix.speed, 150)) };
+  void fetch(apiUrl(`/share/${share.id}`), { method: 'PUT', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${share.token}` }, body: JSON.stringify(body) })
+    .then((response) => {
+      // The server no longer knows the share (ended, stopped elsewhere, or restarted). A newer share is left alone.
+      if (response.status === 404 && current?.id === share.id) set(null);
+    })
+    .catch(() => {
+      // Offline for a moment: the next fix tries again.
+      if (lastSent === sent) lastSent = null;
+    });
+}
+
+/** The share that is running, if any. Screens only read it; the app itself does the sending (useShareSender), so the fix is not used here. */
+export function useLiveShare(_fix?: Fix | null): ActiveShare | null {
+  return useSyncExternalStore(
     (listener) => {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
     activeShare,
   );
-  const last = useRef<{ at: number; lng: number; lat: number } | null>(null);
-  const [, tick] = useState(0);
-  // A share ends by itself when its time is up.
+}
+
+/** Sends each new fix while a share runs, and ends the share when its time is up. Used once, by the app shell, so it runs on every tab. */
+export function useShareSender(fix: Fix | null): void {
+  const share = useLiveShare();
   useEffect(() => {
     if (!share) return;
-    const timer = setTimeout(() => {
-      set(null);
-      tick((n) => n + 1);
-    }, Math.max(0, share.endsAt - Date.now()));
+    const timer = setTimeout(() => set(null), Math.max(0, share.endsAt - Date.now()));
     return () => clearTimeout(timer);
   }, [share]);
-  useEffect(() => {
-    if (!share) {
-      last.current = null;
-      return;
-    }
-    if (!fix || !shouldSend(last.current, fix, Date.now())) return;
-    last.current = { at: Date.now(), lng: fix.lng, lat: fix.lat };
-    const body = { lng: fix.lng, lat: fix.lat, accuracy: Math.min(fix.accuracy, 100_000), heading: fix.heading === null ? null : ((fix.heading % 360) + 360) % 360, speed: fix.speed === null ? null : Math.max(0, Math.min(fix.speed, 150)) };
-    void fetch(apiUrl(`/share/${share.id}`), { method: 'PUT', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${share.token}` }, body: JSON.stringify(body) })
-      .then((response) => {
-        // The server no longer knows the share (ended, stopped elsewhere, or restarted).
-        if (response.status === 404) set(null);
-      })
-      .catch(() => {
-        // Offline for a moment: the next fix tries again.
-        last.current = null;
-      });
-  }, [share, fix]);
-  return share;
+  useEffect(() => sendFix(fix), [share, fix]);
 }

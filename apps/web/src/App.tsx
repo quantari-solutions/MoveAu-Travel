@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useNow } from './clock';
 import { clockTime, welcome } from './format';
 import { api } from './api';
 import { AskBar } from './AskBar';
-import { Intro, introSeen } from './Intro';
+import { Intro, introSeen, type CinemaMaker } from './Intro';
 import { Onboarding } from './views/Onboarding';
 import { setTripRecording } from './tripLog';
 import { introMode, type IntroGate, type IntroMode } from './introTimeline';
@@ -12,6 +12,7 @@ import { addCheck, setAutomaticReports, startDiagnostics } from './diagnostics';
 import { getLocation, pauseLocation, startLocation, useLocation } from './location';
 import { useOnBoard } from './onboard';
 import { modeName } from './transitLines';
+import { useShareSender } from './liveShare';
 import { startNative, tap } from './native';
 import { useApi, useSaved, useSettings } from './settings';
 import { refreshMorning } from './alarms';
@@ -19,11 +20,22 @@ import { planLine, reminderDue, useMorningPlan } from './morning';
 import { useSpeech } from './voice';
 import { beforeRefresh, onRefresh, refreshAll, useJustRefreshed, useRefresh } from './refresh';
 import { checkForUpdate, installUpdate, useUpdateChecks, useUpdates } from './updates';
-import { LiveMap } from './views/LiveMap';
 import { Go } from './views/Go';
-import { Profile } from './views/Profile';
-import { Saved } from './views/Saved';
-import { Trips } from './views/Trips';
+
+// The first screen ("Where to") is in the app's first file; the map, the planner, the Dashboard and Profile are each
+// fetched when first opened, and all of them quietly a moment after the app is up, so a tab never waits on the network.
+const screens = {
+  map: () => import('./views/LiveMap'),
+  trips: () => import('./views/Trips'),
+  extras: () => import('./views/Saved'),
+  profile: () => import('./views/Profile'),
+};
+const LiveMap = lazy(() => screens.map().then((module) => ({ default: module.LiveMap })));
+const Trips = lazy(() => screens.trips().then((module) => ({ default: module.Trips })));
+const Saved = lazy(() => screens.extras().then((module) => ({ default: module.Saved })));
+const Profile = lazy(() => screens.profile().then((module) => ({ default: module.Profile })));
+/** The film's 3D scene (and three.js with it): fetched only when the whole film is about to play. */
+const loadFilm = (): Promise<CinemaMaker | null> => import('./introCinema').then((module) => module.createCinema, () => null);
 
 const TABS = [
   { id: 'go', label: 'Where to', icon: 'search' },
@@ -95,6 +107,23 @@ export function App() {
   const [updateHidden, setUpdateHidden] = useState(false);
   const [intro, setIntro] = useState<IntroMode | null>(() => introMode(introGate, Date.now(), introSeen()));
   const [replay, setReplay] = useState(0);
+  // The film's scene, once fetched; `false` when it could not be, and the still card shows instead. The short opening needs none.
+  const [film, setFilm] = useState<CinemaMaker | false | null>(null);
+  useEffect(() => {
+    if (intro !== 'full' || film !== null) return;
+    let live = true;
+    // Given as a function: React would otherwise call the scene builder itself, taking it for a state updater.
+    void loadFilm().then((maker) => live && setFilm(() => maker ?? false));
+    return () => {
+      live = false;
+    };
+  }, [intro, film]);
+  // The other screens are fetched once the app is up and idle, so the first tap on a tab shows it at once.
+  useEffect(() => {
+    if (intro) return;
+    const timer = setTimeout(() => Object.values(screens).forEach((load) => void load().catch(() => undefined)), 1_500);
+    return () => clearTimeout(timer);
+  }, [intro]);
   const welcomeShown = useWelcome(intro !== null);
   const now = useNow(15_000);
   const endIntro = useCallback(() => {
@@ -151,12 +180,14 @@ export function App() {
   const morningLine = planLine(morning, now);
   // MoveAU is the traveller's reminder: around wake-up and leaving time it says the plan out loud, once.
   const reminderVoice = useSpeech(settings.voice);
-  const speakAnswers = settings.speakAnswers;
+  // Read when the reminder is due, so a change in settings (speaking turned off, another voice) counts at once.
+  const reminder = useRef({ settings, voice: reminderVoice });
+  reminder.current = { settings, voice: reminderVoice };
   useEffect(() => {
-    const plan = () => void refreshMorning(settings).then((planned) => {
-      if (speakAnswers === 'never' || document.visibilityState !== 'visible') return;
+    const plan = () => void refreshMorning(reminder.current.settings).then((planned) => {
+      if (reminder.current.settings.speakAnswers === 'never' || document.visibilityState !== 'visible') return;
       const words = reminderDue(planned, Date.now());
-      if (words) reminderVoice.speak(words);
+      if (words) reminder.current.voice.speak(words);
     }).catch(() => undefined);
     plan();
     const onVisible = () => {
@@ -202,11 +233,17 @@ export function App() {
   const live = mode === 'live';
   // On board a train, metro, bus, ferry or light rail: the phone's speed and direction against the live positions.
   const { fix } = useLocation();
+  // A live location share keeps sending on every tab, for as long as it runs.
+  useShareSender(fix);
   const onBoard = useOnBoard(fix, !intro && live);
 
   return (
     <div className={`app on-${tab}`}>
-      {intro ? <Intro key={`${intro}${replay}`} mode={intro} replay={replay > 0} sound={settings.introSound === true} onDone={endIntro} /> : null}
+      {intro === 'full' && film === null ? (
+        <div className="intro-wait" aria-hidden="true" />
+      ) : intro ? (
+        <Intro key={`${intro}${replay}`} mode={intro} replay={replay > 0} sound={settings.introSound === true} cinema={film || null} onDone={endIntro} />
+      ) : null}
       {!intro && !settings.onboarded ? <Onboarding settings={settings} update={update} go={go} /> : null}
       <header className="topbar">
         <a className="topbar-logo" href="#go" aria-label="MoveAU: where to?">
@@ -281,11 +318,13 @@ export function App() {
       </div>
 
       <main className="main" id="main" ref={main}>
+        <Suspense fallback={<div className="screen-wait" role="status" aria-label="Loading" />}>
         {tab === 'map' ? <LiveMap settings={settings} onSettings={update} theme={settings.mapStyle === 'dark' ? theme : 'light'} savedToggle={toggleSaved} isSaved={isSaved} onBoard={onBoard} /> : null}
         {tab === 'go' ? <Go /> : null}
         {tab === 'trips' ? <Trips settings={settings} live={mode !== 'demo'} theme={settings.mapStyle === 'dark' ? theme : 'light'} /> : null}
         {tab === 'extras' ? <Saved saved={saved} toggle={toggleSaved} isSaved={isSaved} go={go} settings={settings} update={update} /> : null}
         {tab === 'profile' ? <Profile settings={settings} update={update} go={go} /> : null}
+        </Suspense>
       </main>
 
       <nav className="tabbar" aria-label="Main">

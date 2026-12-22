@@ -8,19 +8,19 @@ const km = (metres: number) => (metres / 1000).toFixed(1);
  * The drive simulator's controls, floating on the map while the SIM button has it switched on. For testing only:
  * the car it drives stands in for the GPS, so everything on the Map tab reacts as it would on the road.
  */
-export function SimulatorPanel() {
+export function SimulatorPanel({ low = false, hidden = false }: { /** Sits at the bottom of the map, clear of the chip rows. */ low?: boolean; /** Out of the way while the map key is open. */ hidden?: boolean }) {
   const sim = useSimulator();
   const [open, setOpen] = useState(true);
-  if (!sim.on) return null;
+  if (!sim.on || hidden) return null;
   if (!open) {
     return (
-      <button type="button" className={`sim-pill glass${sim.on ? ' on' : ''}`} aria-label="Open the drive simulator" onClick={() => { tap(); setOpen(true); }}>
+      <button type="button" className={`sim-pill glass${sim.on ? ' on' : ''}${low ? ' low' : ''}`} aria-label="Open the drive simulator" onClick={() => { tap(); setOpen(true); }}>
         SIM ON · {sim.kmh} km/h
       </button>
     );
   }
   return (
-    <section className="sim-panel glass" aria-label="Drive simulator">
+    <section className={`sim-panel glass${low ? ' low' : ''}`} aria-label="Drive simulator">
       <div className="sim-head">
         <strong>Drive simulator</strong>
         <label className="sim-switch">

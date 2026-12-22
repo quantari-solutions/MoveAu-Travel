@@ -31,7 +31,17 @@ describe('congestionLevel', () => {
 describe('activeIncidents', () => {
   const now = Date.parse('2026-12-07T08:00:00Z');
   it('drops ended incidents', () => expect(activeIncidents([incident({ ended: true })], now)).toHaveLength(0));
-  it('drops incidents silent for more than a day', () => expect(activeIncidents([incident({ lastUpdatedAt: '2026-12-05T08:00:00Z' })], now)).toHaveLength(0));
+  it('drops incidents the provider has not listed for more than a day', () => {
+    const unseen = { ...gov, ingestedAt: '2026-12-06T07:59:00Z' };
+    expect(activeIncidents([incident({ sources: [unseen] })], now)).toHaveLength(0);
+    expect(activeIncidents([incident({ sources: [unseen, gov] })], now)).toHaveLength(1); // one provider still lists it
+  });
+  it('keeps a week-long closure the provider still lists but has not edited', () =>
+    expect(activeIncidents([incident({ category: 'roadworks', isClosure: true, startedAt: '2026-11-30T08:00:00Z', lastUpdatedAt: '2026-11-30T08:00:00Z' })], now)).toHaveLength(1));
+  it('honours an expected clearance time', () => {
+    expect(activeIncidents([incident({ expectedClearanceAt: '2026-12-07T07:59:00Z' })], now)).toHaveLength(0);
+    expect(activeIncidents([incident({ expectedClearanceAt: '2026-12-07T09:00:00Z' })], now)).toHaveLength(1);
+  });
   it('keeps current incidents', () => expect(activeIncidents([incident({})], now)).toHaveLength(1));
 });
 

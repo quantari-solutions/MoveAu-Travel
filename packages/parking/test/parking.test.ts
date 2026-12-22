@@ -111,6 +111,21 @@ describe('predictAvailability', () => {
     expect(result.probabilityAtLeastOne).toBe(0.13);
   });
 
+  it('counts separate days, not readings: one day polled every minute is not enough', () => {
+    const history = Array.from({ length: 31 }, (_, minute) => ({ observedAt: monday0745(1) + (minute - 15) * 60_000, available: 40 }));
+    expect(predictAvailability({ history, arriveAt: monday0745(0), timeZone: zone })).toMatchObject({ status: 'INSUFFICIENT_DATA', sampleSize: 1 });
+  });
+
+  it('takes the reading nearest the arrival time from each day, so a day polled often weighs no more', () => {
+    const history = [1, 2, 3, 4].flatMap((week) =>
+      Array.from({ length: week === 1 ? 31 : 3 }, (_, index) => (week === 1 ? index - 15 : (index - 1) * 5)).map((offset) => ({ observedAt: monday0745(week) + offset * 60_000, available: offset === 0 ? week * 10 : 999 })),
+    );
+    const result = predictAvailability({ history, arriveAt: monday0745(0), timeZone: zone });
+    if (result.status !== 'OK') throw new Error('expected a prediction');
+    expect(result).toMatchObject({ sampleSize: 4, expectedAvailable: 25, confidence: 'low' });
+    expect(result.upperAvailable).toBeLessThanOrEqual(40);
+  });
+
   it('never uses samples from after the arrival time', () => {
     const history = [1, 2, 3, 4, 5, 6].map((week) => ({ observedAt: monday0745(-week), available: 10 }));
     expect(predictAvailability({ history, arriveAt: monday0745(0), timeZone: zone }).status).toBe('INSUFFICIENT_DATA');

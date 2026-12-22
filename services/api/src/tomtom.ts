@@ -28,6 +28,10 @@ export const TOMTOM_INCIDENTS_SKU = 'tomtom-traffic-incidents';
 export const MAX_INCIDENT_KM2 = 10_000;
 /** How long one box's incidents are reused. */
 export const INCIDENT_TTL_MS = 5 * 60_000;
+/** How old a box's incidents may be when they stand in for an answer TomTom can't give (cap reached, or a failed call). */
+export const INCIDENT_STALE_MS = 15 * 60_000;
+/** After a failed incidents call, TomTom is not asked again for this long, so requests don't each wait for it. */
+export const INCIDENT_FAILURE_MS = 60_000;
 /** Incident boxes are snapped to this grid (degrees), so panning nearby reuses the same answer. */
 export const INCIDENT_GRID = 0.05;
 
@@ -394,6 +398,8 @@ export function allowedByDay(monthly: number, dayOfMonth: number, daysInMonth: n
   return Math.floor((monthly * dayOfMonth) / daysInMonth);
 }
 
+const ANY_BOX = 'any';
+
 export class TomTom {
   private month = '';
   private day = '';
@@ -403,6 +409,8 @@ export class TomTom {
   private lastSuccessAt: string | null = null;
   private readonly incidentCache = new Map<string, { at: number; incidents: TrafficIncident[] }>();
   private readonly pending = new Map<string, Promise<TrafficIncident[]>>();
+  /** When the last incidents call failed: for one box when TomTom refused that request (HTTP 400), under ANY_BOX otherwise. */
+  private readonly incidentFailures = new Map<string, number>();
 
   constructor(private readonly options: TomTomOptions) {}
 
@@ -535,9 +543,21 @@ export class TomTom {
     return routesFromTomTom(body, options.preference);
   }
 
+  /** Kept incidents no older than `maxAge`, without those past their expected clearance time. */
+  private keptIncidents(entry: { at: number; incidents: TrafficIncident[] } | undefined, maxAge: number): TrafficIncident[] {
+    const now = this.now();
+    if (!entry || now - entry.at > maxAge) return [];
+    return entry.incidents.filter((incident) => !incident.expectedClearanceAt || Date.parse(incident.expectedClearanceAt) > now);
+  }
+
+  private incidentsFailedLately(key: string): boolean {
+    return [key, ANY_BOX].some((box) => this.now() - (this.incidentFailures.get(box) ?? -Infinity) < INCIDENT_FAILURE_MS);
+  }
+
   /**
    * Live incidents in a box ([west, south, east, north]). Cached per snapped box; empty (never an error) when the box
    * is too big, today's share of the incident allowance is used, or TomTom could not answer: the NSW feed still stands.
+   * In the last two cases incidents read up to 15 minutes ago stand in.
    */
   async incidents(box: [number, number, number, number]): Promise<TrafficIncident[]> {
     const snapped = snapBox(box);
@@ -545,21 +565,24 @@ export class TomTom {
     const key = snapped.join(',');
     const now = this.now();
     const hit = this.incidentCache.get(key);
-    if (hit && now - hit.at < INCIDENT_TTL_MS) return hit.incidents;
+    if (hit && now - hit.at < INCIDENT_TTL_MS) return this.keptIncidents(hit, INCIDENT_TTL_MS);
     const inFlight = this.pending.get(key);
     if (inFlight) return inFlight;
+    if (this.incidentsFailedLately(key)) return this.keptIncidents(hit, INCIDENT_STALE_MS);
     const run = (async () => {
       await this.roll();
-      if (!this.allowed(TOMTOM_INCIDENTS_SKU)) return hit?.incidents ?? [];
+      if (!this.allowed(TOMTOM_INCIDENTS_SKU)) return this.keptIncidents(hit, INCIDENT_STALE_MS);
       const query = new URLSearchParams({ key: this.options.apiKey.trim(), bbox: key, fields: INCIDENT_FIELDS, language: 'en-GB', timeValidityFilter: 'present' });
       try {
         const body = await this.request<TomTomIncidentsResponse>(TOMTOM_INCIDENTS_SKU, 'incidents', `https://api.tomtom.com/traffic/services/5/incidentDetails?${query.toString()}`, { method: 'GET' });
-        const incidents = incidentsFromTomTom(body, this.now());
-        this.incidentCache.set(key, { at: this.now(), incidents });
+        const entry = { at: this.now(), incidents: incidentsFromTomTom(body, this.now()) };
+        this.incidentCache.set(key, entry);
         if (this.incidentCache.size > 300) this.incidentCache.delete(this.incidentCache.keys().next().value!);
-        return incidents;
-      } catch {
-        return hit?.incidents ?? [];
+        return this.keptIncidents(entry, INCIDENT_TTL_MS);
+      } catch (error) {
+        if (this.incidentFailures.size > 300) this.incidentFailures.clear();
+        this.incidentFailures.set(error instanceof TomTomError && error.status === 400 ? key : ANY_BOX, this.now());
+        return this.keptIncidents(hit, INCIDENT_STALE_MS);
       }
     })();
     this.pending.set(key, run);

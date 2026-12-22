@@ -14,6 +14,13 @@ import { statusFromConfig, type AdapterContext, type FetchResult, type ProviderA
 export const HAZARD_TYPES = ['incident', 'roadwork', 'fire', 'flood', 'majorevent', 'alpine'] as const;
 export type HazardType = (typeof HAZARD_TYPES)[number];
 
+/**
+ * A hazards fetch where some types may not have answered. Incidents whose ID
+ * starts with one of `unfetchedIdPrefixes` are unknown, not over: they are
+ * missing from the data only because their type could not be read.
+ */
+export type HazardsFetchResult = FetchResult<TrafficIncident[]> & { unfetchedIdPrefixes?: string[] };
+
 export const tfnswHazardsDescriptor: ProviderDescriptor = {
   id: 'tfnsw-hazards',
   name: 'Live Traffic NSW hazards (TfNSW)',
@@ -131,7 +138,7 @@ export function createTfnswHazardsAdapter(options: { types?: HazardType[]; daily
   return {
     descriptor: tfnswHazardsDescriptor,
     configuredStatus: (config) => statusFromConfig(config, config.ENABLE_TFNSW_HAZARDS, [config.TFNSW_API_KEY], 'Live Traffic NSW hazards'),
-    async fetchIncidents(context: AdapterContext): Promise<FetchResult<TrafficIncident[]>> {
+    async fetchIncidents(context: AdapterContext): Promise<HazardsFetchResult> {
       const now = context.now();
       const { status, reason } = this.configuredStatus(context.config);
       if (status !== 'CONNECTED') return { ok: false, error: reason, fetchedAt: now, retryAfterMs: null };
@@ -139,6 +146,7 @@ export function createTfnswHazardsAdapter(options: { types?: HazardType[]; daily
       budget ??= options.budget && options.dailyLimit === undefined ? options.budget.get(context) : new RequestBudget(options.dailyLimit ?? context.config.TFNSW_DAILY_REQUEST_LIMIT, 24 * 3600_000, now);
       const incidents: TrafficIncident[] = [];
       const notes: string[] = [];
+      const fetched = new Set<HazardType>();
       let rejected = 0;
       for (const type of types) {
         if (!budget.tryConsume(context.now())) {
@@ -153,6 +161,7 @@ export function createTfnswHazardsAdapter(options: { types?: HazardType[]; daily
           const result = normaliseHazards(document, context.now(), type);
           incidents.push(...result.incidents);
           rejected += result.rejected;
+          fetched.add(type);
         } catch (error) {
           if (error instanceof ProviderHttpError && error.retryAfterMs) {
             backoffUntil = context.now() + error.retryAfterMs;
@@ -161,7 +170,10 @@ export function createTfnswHazardsAdapter(options: { types?: HazardType[]; daily
           notes.push(`${type}: ${(error as Error).message}`);
         }
       }
-      return { ok: true, data: incidents, fetchedAt: now, rejected, notes };
+      // Every type failed: keep the last good incidents rather than ending them all.
+      if (fetched.size === 0 && types.length > 0) return { ok: false, error: notes[0] ?? 'No hazard feed answered.', fetchedAt: now, retryAfterMs: null };
+      const unfetchedIdPrefixes = types.filter((type) => !fetched.has(type)).map((type) => `tfnsw:${type}:`);
+      return { ok: true, data: incidents, fetchedAt: now, rejected, notes, unfetchedIdPrefixes };
     },
   };
 }

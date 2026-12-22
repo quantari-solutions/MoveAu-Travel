@@ -26,6 +26,8 @@ type DirectionsPurpose = (typeof DIRECTIONS_PURPOSES)[number];
 export const STOP_LIMIT = 8;
 const PLACES_NOTICE = 'Places: Transport for NSW, © OpenStreetMap contributors (Photon), and the Australian Postcodes table (matthewproctor.com).';
 const GOOGLE_PLACES_NOTICE = 'Places: Powered by Google, Transport for NSW, © OpenStreetMap contributors (Photon), and the Australian Postcodes table (matthewproctor.com).';
+/** Said when the answer went back before every source had answered: the app asks once more a moment later. The same text as apps/web/src/places.ts. */
+export const PLACES_PARTIAL_NOTICE = 'More places are still loading.';
 /** Google is asked once the words are long enough to name a business; two letters would spend the allowance on nothing. */
 const GOOGLE_MIN_CHARS = 3;
 const EATERIES_NOTICE = 'Places to eat: © OpenStreetMap contributors (Photon). No ratings or prices.';
@@ -34,6 +36,8 @@ const GOOGLE_PLACES_SKU = 'google-places-text-search-pro';
 const utcDate = (now: number) => new Date(now).toISOString().slice(0, 10);
 /** How long place search waits for the outside services before answering with what it has (suburbs answer at once). */
 const PLACES_BUDGET_MS = 2_500;
+/** How long a finished route waits for TomTom's incidents; NSW's own incidents come from the server's store at once. */
+const INCIDENTS_BUDGET_MS = 2_500;
 const sleep = (ms: number) => new Promise<null>((resolve) => setTimeout(() => resolve(null), ms));
 
 const point = { type: 'object', required: ['lng', 'lat'], additionalProperties: false, properties: { lng: lngSchema, lat: latSchema } } as const;
@@ -174,9 +178,46 @@ export function bestMatchFirst(places: Place[], q: string, near: { lng: number; 
   const cosLat = near ? Math.cos((near.lat * Math.PI) / 180) : 1;
   const km = (place: Place) => (near ? Math.hypot((place.location.lat - near.lat) * 111, (place.location.lng - near.lng) * 111 * cosLat) : 0);
   return places
-    .map((place, index) => ({ place, index, matched: matchScore(place, q) > 0, km: km(place) }))
-    .sort((a, b) => Number(b.matched) - Number(a.matched) || (a.matched && near ? a.km - b.km : 0) || a.index - b.index)
+    // A place named for the words typed (band 2) comes before one that only has them in its address (band 1): "Town Hall" the station before cafes on Town Hall Rd.
+    .map((place, index) => ({ place, index, band: Math.min(2, matchScore(place, q)), km: km(place) }))
+    .sort((a, b) => b.band - a.band || (a.band > 0 && near ? a.km - b.km : 0) || a.index - b.index)
     .map(({ place }) => place);
+}
+
+/**
+ * What to ask the stations-and-stops finder: the words typed without "station",
+ * "stn", "train" or "railway", which every station has and none is named by, so
+ * "Schofield station" is looked up as "Schofield" and finds Schofields Station.
+ * The words stay when nothing else was typed.
+ */
+export function stopWords(q: string): string {
+  // Only at the end of what was typed: "Station St" is a street and keeps its name.
+  const rest = q.replace(/\s+(?:(?:train|railway|rail)\s+)?(?:station|stn)\s*$/i, '').trim();
+  return rest.length >= 2 ? rest : q;
+}
+
+/**
+ * The first `limit` places of a ranked list, with room kept for the stations
+ * and stops named for the words typed: when one would fall below the cut, it
+ * takes the place of the last result that is not one (two at most).
+ */
+export function topPlaces(ranked: Place[], q: string, limit = 12): Place[] {
+  const top = ranked.slice(0, limit);
+  const isStop = (place: Place) => Boolean(place.stopId) || place.kind === 'station';
+  const missed = ranked.slice(limit).filter((place) => isStop(place) && matchScore(place, q) > 0).slice(0, 2);
+  for (const station of missed) {
+    let at = -1;
+    for (let i = top.length - 1; i >= 0; i--) {
+      if (!isStop(top[i]!)) {
+        at = i;
+        break;
+      }
+    }
+    if (at < 0) break;
+    top.splice(at, 1);
+    top.push(station);
+  }
+  return top;
 }
 
 export function nearFirst(places: Place[], near: { lng: number; lat: number } | null, reachKm = 60): Place[] {
@@ -223,6 +264,10 @@ export function directionsRoutes(app: FastifyInstance, context: AppContext, deps
     }
   };
   const placeCache = new TtlCache<ReturnType<typeof placesFromPhoton>>(10 * 60_000, 500);
+  // An answer with a source missing (it failed or timed out) is kept only briefly, and always says so: the station it lacks must not stay lost for ten minutes.
+  const partialCache = new TtlCache<ReturnType<typeof placesFromPhoton>>(45_000, 200);
+  // The same words asked again while the sources are still answering share the one question.
+  const placesInFlight = new Map<string, { outcomes: Array<Promise<{ value: Place[] | null; complete: boolean; error: Error | null }>>; settled: Promise<{ places: Place[]; complete: boolean } | null> }>();
   const eateryCache = new TtlCache<ReturnType<typeof eateriesFromPhoton>>(10 * 60_000, 500);
   // A day, because each Google answer costs: the same name typed again that day is free.
   const googleCache = new TtlCache<Eatery[]>(24 * 60 * 60_000, 2000);
@@ -441,7 +486,18 @@ export function directionsRoutes(app: FastifyInstance, context: AppContext, deps
       const all = routes.flatMap((route) => route.geometry);
       const box = boundsOf(all, 0.01);
       // TomTom's incidents too, for drivers in any state (cached per box, and only for boxes TomTom accepts); NSW's wording wins.
-      const [stored, extra] = await Promise.all([context.store.incidents({ bbox: box }), mode === 'drive' && deps.tomtom ? deps.tomtom.incidents([box.west, box.south, box.east, box.north]) : Promise.resolve([])]);
+      // Neither read may cost the traveller the route: a failed or slow one leaves the incidents unchecked, and the answer says so.
+      let incidentsChecked = true;
+      const unchecked = <T,>(fallback: T) => () => {
+        incidentsChecked = false;
+        return fallback;
+      };
+      const [stored, extra] = await Promise.all([
+        context.store.incidents({ bbox: box }).catch(unchecked([] as Awaited<ReturnType<typeof context.store.incidents>>)),
+        mode === 'drive' && deps.tomtom
+          ? Promise.race([deps.tomtom.incidents([box.west, box.south, box.east, box.north]).catch(() => []), sleep(INCIDENTS_BUDGET_MS).then(() => [])])
+          : Promise.resolve([]),
+      ]);
       const incidents = extra.length ? dedupeIncidents([...stored, ...extra]) : stored;
       // Cameras matter to drivers only; the lists are NSW's, so other states' routes simply have none.
       const cameras = mode === 'drive' ? (deps.cameras?.cameras() ?? []) : [];
@@ -449,6 +505,7 @@ export function directionsRoutes(app: FastifyInstance, context: AppContext, deps
       const full: Route[] = routes.map((route) => ({
         ...route,
         incidents: incidentsAlong(route.geometry, incidents, mode === 'drive' ? 150 : 60),
+        incidentsChecked,
         cameras: camerasAlong(route.geometry, cameras),
         cameraRoads: mobileRoadsAlong(route.steps, cumulativeAlong(route.geometry), mobileRoads),
       }));
@@ -505,6 +562,11 @@ export function directionsRoutes(app: FastifyInstance, context: AppContext, deps
       // Suburbs come from the server's own table, at once and nearest first.
       const suburbs = deps.suburbs?.search(q, near, 4) ?? [];
       let places = placeCache.get(key, now);
+      let partial = false;
+      if (!places) {
+        places = partialCache.get(key, now);
+        partial = places !== undefined && places !== null;
+      }
       if (!places) {
         // Transport for NSW's place finder (suburbs, stations, streets, landmarks in NSW) and
         // Photon (OpenStreetMap, all of Australia) are asked together; either one is enough.
@@ -512,11 +574,17 @@ export function directionsRoutes(app: FastifyInstance, context: AppContext, deps
         // Two stop finder questions: everything (suburbs, streets, places, stops) in its own order, then stations and stops only, so
         // "Scho" always carries Schofields Station even when streets and places named School outrank it. Each tab ranks the kinds itself.
         const fromTfnsw = tfnsw
-          ? Promise.all([
+          ? Promise.allSettled([
               tfnsw.get('/v1/tp/stop_finder', stopFinderParams(q)).then((body) => placesFromStopFinder(body, 7)),
-              tfnsw.get('/v1/tp/stop_finder', stopFinderParams(q, 'stop')).then((body) => placesFromStopFinder(body, 5), () => [] as Place[]),
-            ]).then(([everything, stops]) => mergePlaces(everything, stops, 9))
-          : Promise.resolve<Place[]>([]);
+              tfnsw.get('/v1/tp/stop_finder', stopFinderParams(stopWords(q), 'stop')).then((body) => placesFromStopFinder(body, 5)),
+            ]).then(([everything, stops]) => {
+              // Either question alone still answers: the stations found are kept when the other one failed.
+              if (everything.status === 'rejected' && stops.status === 'rejected') throw everything.reason;
+              const stations = stops.status === 'fulfilled' ? stops.value : [];
+              // The stations asked for by name go first, so none is cut off behind streets and bus stops.
+              return { places: mergePlaces(stations, everything.status === 'fulfilled' ? everything.value : [], 12), complete: everything.status === 'fulfilled' && stops.status === 'fulfilled' };
+            })
+          : Promise.resolve({ places: [] as Place[], complete: true });
         const params = new URLSearchParams({ q, limit: '8', lang: 'en', bbox: '112,-44.5,154.5,-9' });
         if (near) {
           params.set('lon', String(near.lng));
@@ -533,26 +601,38 @@ export function directionsRoutes(app: FastifyInstance, context: AppContext, deps
         // Google Places knows practically every business in Australia; it runs only when switched on, keyed, paid for and within its monthly cap.
         const google = deps.googlePlaces && q.length >= GOOGLE_MIN_CHARS && paidApiAllowed(context.config, context.config.ENABLE_GOOGLE_PLACES).allowed ? deps.googlePlaces : null;
         // Google is a source only when it is asked, so "every source failed" still means what it says without it.
-        const sources = [
-          { source: 'tfnsw-stop-finder', promise: fromTfnsw },
-          { source: 'photon', promise: fromPhoton },
-          ...(google ? [{ source: 'google-places', promise: google.places(q, near) }] : []),
-        ];
-        const outcomes = sources.map(({ source, promise }) => promise.then((value) => ({ value, error: null as Error | null }), (error: Error) => (logFailure(source, error), { value: null, error })));
-        const combine = (results: Array<{ value: Place[] | null; error: Error | null } | null>) => {
+        type Outcome = { value: Place[] | null; complete: boolean; error: Error | null };
+        const combine = (results: Array<Outcome | null>) => {
           // Google Places is the default source: its places come first and win over the same place from the others.
-          // TfNSW (at most 7, which can be all stations and stops) and OpenStreetMap fill in behind it, and answer alone when Google is off or down.
+          // TfNSW and OpenStreetMap fill in behind it, and answer alone when Google is off or down. Nothing is cut here:
+          // the one cut is made at the end, after the places are ranked, so a station is never dropped before it is weighed.
           const [tfnswResult, photonResult, googleResult] = results;
-          const others = mergePlaces((tfnswResult?.value ?? []).map((place) => withPostcode(place, deps.suburbs)), photonResult?.value ?? [], 12);
-          return googleFirst(googleResult?.value ?? [], others, 16);
+          const others = mergePlaces((tfnswResult?.value ?? []).map((place) => withPostcode(place, deps.suburbs)), photonResult?.value ?? [], 40);
+          return googleFirst(googleResult?.value ?? [], others, 40);
         };
-        // Both answers, however late, fill the cache for the next request.
-        const settled = Promise.all(outcomes).then((results) => {
-          if (results.every((result) => result.error)) return null;
-          const merged = combine(results);
-          placeCache.set(key, merged, context.now());
-          return merged;
-        });
+        let asking = placesInFlight.get(key);
+        if (!asking) {
+          const sources: Array<{ source: string; promise: Promise<{ places: Place[]; complete: boolean }> }> = [
+            { source: 'tfnsw-stop-finder', promise: fromTfnsw },
+            { source: 'photon', promise: fromPhoton.then((found) => ({ places: found, complete: true })) },
+            ...(google ? [{ source: 'google-places', promise: google.places(q, near).then((found) => ({ places: found, complete: true })) }] : []),
+          ];
+          const outcomes = sources.map(({ source, promise }) =>
+            promise.then((found): Outcome => ({ value: found.places, complete: found.complete, error: null }), (error: Error): Outcome => (logFailure(source, error), { value: null, complete: false, error })),
+          );
+          // Every answer, however late, fills a cache for the next request: the long one only when every source answered in full.
+          const settled = Promise.all(outcomes).then((results) => {
+            placesInFlight.delete(key);
+            if (results.every((result) => result.error)) return null;
+            const merged = combine(results);
+            const complete = results.every((result) => result.complete);
+            (complete ? placeCache : partialCache).set(key, merged, context.now());
+            return { places: merged, complete };
+          });
+          asking = { outcomes, settled };
+          placesInFlight.set(key, asking);
+        }
+        const { outcomes, settled } = asking;
         // The answer goes back within the budget with whatever has arrived: a source that is slow
         // or down never holds back the places the other one found.
         const deadline = sleep(PLACES_BUDGET_MS);
@@ -561,12 +641,17 @@ export function directionsRoutes(app: FastifyInstance, context: AppContext, deps
         if (!anyAnswered && suburbs.length === 0) {
           const final = await settled.catch(() => null);
           if (final === null) throw new ApiError(502, 'UPSTREAM_UNREACHABLE', 'Place search is not answering just now. Try again in a moment.');
-          places = final;
-        } else places = combine(arrived);
+          places = final.places;
+          partial = !final.complete;
+        } else {
+          places = combine(arrived);
+          // A source that has not answered yet, or failed, may have held the station or shop typed: the app is told, and asks again.
+          partial = arrived.some((result) => result === null || !result.complete);
+        }
       }
       const googleOn = Boolean(deps.googlePlaces && paidApiAllowed(context.config, context.config.ENABLE_GOOGLE_PLACES).allowed);
       // The suburbs' own order (nearest first) is kept; a business named for the words typed comes before a suburb that only sounds like them.
-      return envelope(context, bestMatchFirst(nearFirst(mergePlaces(suburbs, places, 16), near), q, near).slice(0, 12), [googleOn ? GOOGLE_PLACES_NOTICE : PLACES_NOTICE]);
+      return envelope(context, topPlaces(bestMatchFirst(nearFirst(mergePlaces(suburbs, places, 60), near), q, near), q, 12), [googleOn ? GOOGLE_PLACES_NOTICE : PLACES_NOTICE, ...(partial ? [PLACES_PARTIAL_NOTICE] : [])]);
     },
   );
 }

@@ -10,7 +10,7 @@ import { TripView } from './TripView';
 import { useSpeech, useVoiceInput } from './voice';
 import { localCommand, sendCommand } from './commands';
 import { requestDirections } from './mapFocus';
-import { farWords, searchPlaces } from './places';
+import { farWords, bestPlace, searchPlaces } from './places';
 
 const EXAMPLES = ['From Kellyville to Parramatta', 'Where can I park at Tallawong at 8am tomorrow?', 'Cheapest E10 near Castle Hill', 'Any traffic near Glenhaven?', "I'm vegetarian and I love Thai"];
 const MAX_LENGTH = 300;
@@ -153,9 +153,11 @@ export function AskBar({ settings, update, go }: { settings: Settings; update: (
         speech.cancel();
         setText(heard);
         setOpen(false);
+        // An answer still on its way is dropped by the new ticket, so it can't clear this itself.
+        setLoading(false);
         void searchPlaces(command.query, near)
           .then((places) => {
-            const place = places[0];
+            const place = bestPlace(places, command.query, near, command.travel === 'transit' ? 'transit' : 'drive');
             if (!place) {
               setOpen(true);
               setError(`MoveAU doesn't know "${command.query}". Try the name of a suburb, a station or a street.`);
@@ -297,7 +299,7 @@ export function AskBar({ settings, update, go }: { settings: Settings; update: (
   const others = data ? data.options.filter((option) => !option.best) : [];
   const understood = data?.understood;
   const wantsLocation = data !== null && !near && (data.status === 'NEEDS_PLACE' || understood?.placeSource === 'demo_home' || understood?.originSource === 'demo_home');
-  const placeholder = voice.listening ? 'Listening…' : 'Ask MoveAU: a trip, parking, fuel…';
+  const placeholder = voice.listening ? 'Listening…' : 'Ask MoveAU';
 
   return (
     <div className={`ask${open ? ' open' : ''}`} ref={root}>

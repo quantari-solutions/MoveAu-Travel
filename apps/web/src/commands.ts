@@ -95,6 +95,18 @@ export function isItinerary(said: string): boolean {
   return /\b(?:and then|then|after that|afterwards|after which|from there|next (?:i|we))\b/.test(text) || /\b(?:plan (?:my|the|a) (?:trip|day|journey|route)|plan (?:it|this)|my itinerary)\b/.test(text);
 }
 
+/** Ends guidance: the asking verb first, then what to end. "The next stop on this route" is a question, not a request to stop. */
+const END = /^(?:(?:please|hey|ok|okay|moveau|can you|could you|i want to|i'd like to|let'?s)\s+)*(?:(?:end|stop|cancel|finish|exit|quit)\s+(?:(?:giving|the|this|my|our|me|current)\s+)*(?:navigation|navigating|directions|guidance|trip|route|journey|drive)(?:\s+to\s+.+)?|(?:stop|end|cancel)(?:\s+(?:it|this))?)(?:\s+(?:please|now|thanks|thank you|for me))*$/;
+
+const STATUS = /\b(how long|how far|how much longer|eta|when (?:do|will) (?:i|we) (?:get there|arrive)|arrival time|time left)\b/;
+const LEAVING = /\bwhen (?:do|should|must) i (?:need to |have to )?(?:leave|wake|get up|be up|head off)\b|\bwhat time (?:do|should) i (?:need to |have to )?(?:leave|wake|get up)\b/;
+
+/** The words such a question is made of when it is about the trip on screen, or the morning routine. Anything else names a place or a different trip. */
+const COMMON_WORDS = "please hey ok okay moveau can could you tell me what what's whats is the when how do does will should must i we i'm we're are am it this that there my our us to go going get getting got have need be until till before by at in on for and or of from here now about time long far much more longer left still away arrive arrival arriving";
+const ABOUT_TRIP = new Set(`${COMMON_WORDS} eta take trip drive ride route journey way destination end next stop turn remaining minutes hours km kilometres expected estimated current`.split(' '));
+const ABOUT_ROUTINE = new Set(`${COMMON_WORDS} leave wake up head off out work office job morning today tomorrow monday tuesday wednesday thursday friday saturday sunday am pm o'clock`.split(' '));
+const onlyWords = (text: string, known: Set<string>) => text.split(' ').every((word) => known.has(word) || /^\d[\d:]*(?:am|pm)?$/.test(word));
+
 export function localCommand(said: string): Command | null {
   const text = said.toLowerCase().replace(/[.,!?]+/g, ' ').replace(/\s+/g, ' ').trim();
   if (!text) return null;
@@ -113,12 +125,15 @@ export function localCommand(said: string): Command | null {
   const wanted = alongQuery(text);
   if (wanted) return { type: 'along', query: wanted };
   // "What's my routine", "when do I need to leave", "when should I wake up": answered from the remembered morning plan.
-  if (/\b(?:my routine|what(?:'s| is) (?:my|the) (?:routine|plan for (?:tomorrow|the morning)))\b|\bwhen (?:do|should|must) i (?:need to |have to )?(?:leave|wake|get up|be up|head off)\b|\bwhat time (?:do|should) i (?:need to |have to )?(?:leave|wake|get up)\b/.test(text)) return { type: 'routine' };
-  if (/\b(end|stop|cancel|finish|exit)\b.*\b(navigation|navigating|directions|guidance|the trip|the route|route)\b|^(?:stop|end|cancel) ?(?:it|now|please)?$/.test(text)) return { type: 'end' };
+  if (/\b(?:my routine|what(?:'s| is) (?:my|the) (?:routine|plan for (?:tomorrow|the morning)))\b/.test(text)) return { type: 'routine' };
+  // "When do I need to leave to get to the airport by 9" is about another trip: Ask MoveAU plans it.
+  if (LEAVING.test(text)) return onlyWords(text.replace(/\bleave (?:home|the house)\b/, 'leave'), ABOUT_ROUTINE) ? { type: 'routine' } : null;
+  if (END.test(text)) return { type: 'end' };
   if (/\b(mute|be quiet|stop talking|quiet please|silence)\b/.test(text)) return { type: 'mute' };
   if (/\b(unmute|talk to me|speak to me|voice on|start talking)\b/.test(text)) return { type: 'unmute' };
   if (/\b(repeat|say (?:that |it )?again|what was that|what did you say|next turn|what'?s next)\b/.test(text)) return { type: 'repeat' };
-  if (/\b(how long|how far|how much longer|eta|when (?:do|will) (?:i|we) (?:get there|arrive)|arrival time|time left)\b/.test(text)) return { type: 'status' };
+  // "How far is Katoomba" names a place, so it is not about the trip on screen.
+  if (STATUS.test(text)) return onlyWords(text, ABOUT_TRIP) ? { type: 'status' } : null;
   if (/\b(?:switch|take|use|yes take|go with) (?:to )?(?:the )?(?:new|faster|better|other|that) (?:route|way)\b|^(?:switch|yes switch)$/.test(text)) return { type: 'switch' };
   if (/\b(?:keep|stay on) (?:this|my|the|the current) (?:route|way)\b|^(?:keep|no keep|keep it)$/.test(text)) return { type: 'keep' };
   if (/\b(fastest|quickest) (?:route|way)\b/.test(text)) return { type: 'preference', preference: 'fastest' };

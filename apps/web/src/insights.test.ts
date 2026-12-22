@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { headlines, pickTip, relevantSections, type TipInput } from './insights';
+import { headlines, lastWeekToDate, pickTip, relevantSections, type TipInput } from './insights';
 import { dashboardLayout, DASH_SECTIONS, DEFAULT_ROUTINE, settled, type Settings } from './settings';
 import { summariseWeek, type LoggedTrip, type WeekSummary } from './tripLog';
 
@@ -30,8 +30,29 @@ describe('headline numbers', () => {
   it('with no budget, shows a saving only when this week really cost less', () => {
     const cheap = week([trip({ fuelCents: 500, tollCents: 0 })]);
     const dear = week([trip({ fuelCents: 2_500, tollCents: 0 })]);
-    expect(headlines(cheap, dear, null).find((item) => item.key === 'savings')?.value).toBe('$20.00');
-    expect(headlines(dear, cheap, null).find((item) => item.key === 'savings')).toBeUndefined();
+    expect(headlines(cheap, dear, null, dear).find((item) => item.key === 'savings')?.value).toBe('$20.00');
+    expect(headlines(dear, cheap, null, cheap).find((item) => item.key === 'savings')).toBeUndefined();
+  });
+
+  it('compares a week under way with last week up to the same weekday and time', () => {
+    // Monday 21 December 2026, 10 am: one $5 trip, after a $60 week with $4 spent by Monday 10 am.
+    const day = (date: number, hour: number) => new Date(2026, 11, date, hour).getTime();
+    const cost = (startedAt: number, fuelCents: number) => trip({ startedAt, endedAt: startedAt + HOUR / 2, fuelCents, tollCents: 0 });
+    const now = day(21, 10);
+    const log = [cost(day(21, 8), 500), cost(day(18, 8), 5_600), cost(day(14, 8), 400), cost(day(7, 8), 9_000)];
+    const thisWeek = summariseWeek(log, day(21, 0), Infinity);
+    const lastWeek = summariseWeek(log, day(14, 0), day(21, 0));
+    const toDate = lastWeekToDate(log, now);
+    expect([lastWeek.spendCents, toDate.spendCents]).toEqual([6_000, 400]);
+    const fair = headlines(thisWeek, lastWeek, null, toDate);
+    expect(fair.find((item) => item.key === 'savings')).toBeUndefined();
+    expect(fair.find((item) => item.key === 'spent')?.change).toEqual({ text: '▲ $1.00 on this time last week', tone: 'bad' });
+    // Given only the whole week, nothing is called a saving or a fall.
+    const whole = headlines(thisWeek, lastWeek, null);
+    expect(whole.find((item) => item.key === 'savings')).toBeUndefined();
+    expect(whole.map((item) => item.change)).toEqual([null, null, null, null]);
+    expect(pickTip(input({ thisWeek, lastWeek, weeklyBudget: 500 }))?.id).not.toBe('saved');
+    expect(pickTip(input({ thisWeek, lastWeek, toDate: lastWeek, weeklyBudget: 500 }))?.id).toBe('saved');
   });
 
   it('compares with last week only when last week had trips', () => {

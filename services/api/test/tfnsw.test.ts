@@ -5,11 +5,11 @@ import { MemoryStore } from '@moveau/database';
 import { normaliseCarpark, parseCarparkHistory } from '@moveau/provider-adapters';
 import { bestLiveJourney, liveDisruptions, liveLegs, type LiveTransitJourney, type ParkingRecordLike } from '@moveau/trips';
 import { buildServer } from '../src/index';
-import { LATE_FIRST_MS, parkAndRideCandidates, plannerGap, rideToStationCandidates, stopToStop, wantsLongerWalk } from '../src/live-trips';
+import { gatherLiveTrip, LATE_FIRST_MS, type LiveTripInput, parkAndRideCandidates, plannerGap, rideToStationCandidates, stopToStop, wantsLongerWalk } from '../src/live-trips';
 import { checkProviders, summariseVehicles } from '../src/provider-check';
 import { mergePlaces } from '../src/routes/directions';
 import { sydneyDate, thinReadings } from '../src/routes/parking';
-import { createTfnswClient, findStopId, journeysFromTrip, lngLatOf, placesFromStopFinder, shapeOf, sydneyDateTime, TfnswError, tripParams } from '../src/tfnsw';
+import { createTfnswClient, findStopId, journeysFromTrip, lngLatOf, placesFromStopFinder, shapeOf, sydneyDateTime, type TfnswClient, TfnswError, tripParams } from '../src/tfnsw';
 
 const NOW = Date.parse('2026-12-07T22:00:00.000Z'); // Tuesday 8 Dec, 9 am in Sydney
 const CASTLE_HILL = { name: 'Castle Hill', location: { lng: 151.004, lat: -33.7297 } };
@@ -249,7 +249,7 @@ describe('live journeys in a trip briefing', () => {
 
   it('tries Park&Ride car parks that lie on the way and have spaces', () => {
     const site = (id: string, lng: number, lat: number, available: number | null, category = 'park_and_ride') =>
-      ({ facility: { id, name: id, category, location: { lng, lat } }, occupancy: available === null ? null : { available } }) as unknown as ParkingRecordLike;
+      ({ facility: { id, name: id, category, location: { lng, lat } }, occupancy: available === null ? null : { available, state: available ? 'CONFIRMED_AVAILABLE' : 'CONFIRMED_OCCUPIED' } }) as unknown as ParkingRecordLike;
     const from = { lng: 150.9244, lat: -33.6913 }; // Rouse Hill
     const to = { lng: 151.2108, lat: -33.8679 }; // Martin Place
     const records = [
@@ -261,6 +261,65 @@ describe('live journeys in a trip briefing', () => {
       site('unknown count', 151.02, -33.745, null),
     ];
     expect(parkAndRideCandidates(from, to, records).map((record) => record.facility.id)).toEqual(['on the way', 'unknown count']);
+    // Full now says nothing about a trip tomorrow, and a stale zero says nothing at all.
+    const fullOnly = [site('full', 150.99, -33.731, 0)];
+    expect(parkAndRideCandidates(from, to, fullOnly)).toEqual([]);
+    expect(parkAndRideCandidates(from, to, fullOnly, false)).toHaveLength(1);
+    const stale = [{ ...fullOnly[0]!, occupancy: { available: 0, state: 'STALE' } } as unknown as ParkingRecordLike];
+    expect(parkAndRideCandidates(from, to, stale)).toHaveLength(1);
+  });
+
+  describe('gathered from the Trip Planner', () => {
+    const from = { lng: 150.9244, lat: -33.6913 };
+    const to = { lng: 151.2108, lat: -33.8679 };
+    const HOUR = 3_600_000;
+    const service = (origin: object, destination: object, at: number) => ({
+      legs: [{
+        origin: { ...origin, departureTimePlanned: new Date(at).toISOString() },
+        destination: { ...destination, arrivalTimePlanned: new Date(at + HOUR / 2).toISOString() },
+        transportation: { disassembledName: 'M1', product: { class: 2 } },
+      }],
+    });
+    const platform = (id: string, station: string, stationId: string | null) => ({ id, name: `${station}, Platform 1`, disassembledName: 'Platform 1', type: 'platform', parent: { ...(stationId ? { id: stationId } : {}), disassembledName: station, type: 'stop' } });
+    const gather = (journeys: unknown[], input: Partial<LiveTripInput>) =>
+      gatherLiveTrip(
+        { fetch: (async () => new Response('down', { status: 503 })) as typeof fetch, tfnsw: { get: async () => ({ journeys }) } as unknown as TfnswClient, valhallaUrl: null, log: () => undefined },
+        { from, to, at: NOW, now: NOW, timeKind: 'depart', parkAndRide: [], ...input },
+      );
+
+    it('keeps station-to-station journeys by stop id, whatever Google calls the station', async () => {
+      const asked = { from: { ...from, stopId: '215530' }, to: { ...to, stopId: '200070' } };
+      const right = service(platform('2155301', 'Rouse Hill Station', '215530'), platform('2000701', 'Martin Place Station', '200070'), NOW + 600_000);
+      for (const [fromName, toName] of [['Rouse Hill Metro Station', 'Martin Place'], ['Rouse Hill', 'Somewhere Google named differently']]) {
+        const { live } = await gather([right], { ...asked, fromName, toName });
+        expect(live!.transit).toMatchObject({ gap: null, journeys: [{ departAt: NOW + 600_000 }] });
+      }
+      // A different id alone never rules a service out: the planner and the stop finder do not always number a station alike, so the name still counts.
+      const other = service(platform('9', 'Rouse Hill Station', '99'), platform('2000701', 'Martin Place Station', '200070'), NOW + 600_000);
+      expect((await gather([other], { ...asked, fromName: 'Rouse Hill Station', toName: 'Martin Place Station' })).live!.transit.journeys).toHaveLength(1);
+    });
+
+    it('compares names, tolerantly, when the planner gives no station id', async () => {
+      const asked = { from: { ...from, stopId: '215530' }, to: { ...to, stopId: '200070' } };
+      const noIds = service(platform('2155301', 'Rouse Hill Station', null), { name: 'Martin Place Station', type: 'stop' }, NOW + 600_000);
+      expect((await gather([noIds], { ...asked, fromName: 'Rouse Hill Metro Station', toName: 'Martin Place' })).live!.transit.journeys).toHaveLength(1);
+      expect((await gather([noIds], { ...asked, fromName: 'Rouse Hill Metro Station', toName: 'Wynyard Station' })).live!.transit.journeys).toEqual([]);
+    });
+
+    it('keeps a Park&Ride with a stale or far-off "full", its spaces unknown; leaves out one full now for a trip now', async () => {
+      const record = (available: number, state: string) => ({ facility: { id: 'p', name: 'Park&Ride – Somewhere', category: 'park_and_ride', location: { lng: 150.99, lat: -33.73 } }, occupancy: { available, state } }) as unknown as ParkingRecordLike;
+      const site = async (item: ParkingRecordLike, at: number, timeKind: 'depart' | 'arrive' = 'depart') => {
+        const end = timeKind === 'arrive' ? at - HOUR : at + HOUR;
+        return (await gather([service({ name: 'A', type: 'stop' }, { name: 'B', type: 'stop' }, end)], { at, timeKind, parkAndRide: [item] })).live!.parkAndRide;
+      };
+      const unknown = { facilityId: 'p', availableSpaces: null, state: 'UNKNOWN' };
+      expect(await site(record(0, 'STALE'), NOW)).toMatchObject(unknown);
+      expect(await site(record(0, 'CONFIRMED_OCCUPIED'), NOW + 24 * HOUR)).toMatchObject(unknown);
+      expect(await site(record(0, 'CONFIRMED_OCCUPIED'), NOW + 24 * HOUR, 'arrive')).toMatchObject(unknown);
+      expect(await site(record(120, 'CONFIRMED_AVAILABLE'), NOW + 24 * HOUR)).toMatchObject(unknown);
+      expect(await site(record(0, 'CONFIRMED_OCCUPIED'), NOW)).toBeNull();
+      expect(await site(record(120, 'CONFIRMED_AVAILABLE'), NOW)).toMatchObject({ availableSpaces: 120, state: 'ESTIMATED' });
+    });
   });
 
   it('finds the stations worth a taxi or lift: where a found journey first boards rail after a long walk or bus, and Park&Ride stations, full or not', () => {
@@ -464,11 +523,12 @@ describe('live trips and place search on the server', () => {
     const response = await app.inject({ method: 'GET', url: '/api/v1/places/search?q=scho' });
     expect(response.statusCode).toBe(200);
     expect(response.json().data.map((place: { name: string; kind: string }) => [place.name, place.kind])).toEqual([
-      ['School Rd', 'street'],
-      ['Big School', 'place'],
+      // The stations and stops asked for by name lead, so none is cut off behind streets and places.
       ['Schofields Station', 'station'],
       ['School Rd at Galston Rd', 'stop'],
+      ['School Rd', 'street'],
       ['Schofields Park', 'park'],
+      ['Big School', 'place'],
     ]);
     const asked = calls.filter((url) => url.pathname === '/v1/tp/stop_finder' && url.searchParams.get('name_sf') === 'scho').map((url) => url.searchParams.get('type_sf'));
     expect(asked.sort()).toEqual(['any', 'stop']);
@@ -496,6 +556,31 @@ describe('live trips and place search on the server', () => {
     calls.length = 0;
     await app.inject({ method: 'GET', url: `/api/v1/parking/facilities/${encodeURIComponent(carParkId)}/prediction?arriveAt=${encodeURIComponent(arriveAt)}` });
     expect(calls.filter((url) => url.pathname === '/v1/carpark/history')).toHaveLength(0);
+  });
+
+  it('loads the past weeks when one past day alone was polled often', async () => {
+    calls.length = 0;
+    const store = new MemoryStore({ now: () => NOW });
+    const carPark = normaliseCarpark(
+      { tsn: '2171', spots: '300', ParkID: '1', facility_id: '31', facility_name: 'Park&Ride - Leppington', tfnsw_facility_id: '2171TPR001', MessageDate: '2026-12-08T08:58:00', location: { suburb: 'Leppington', address: 'Rickard Road', latitude: '-33.9547', longitude: '150.8086' }, occupancy: { total: '250' }, zones: [] },
+      NOW,
+    );
+    await store.saveParking([carPark.facility], [carPark.occupancy]);
+    const arriveAt = NOW + 30 * 60_000;
+    await store.appendOccupancyHistory(Array.from({ length: 31 }, (_, minute) => ({ facilityId: carPark.facility.id, observedAt: arriveAt - 7 * 86_400_000 + (minute - 15) * 60_000, available: 7, synthetic: false })));
+    const history = (async (input: string) => {
+      const url = new URL(input);
+      calls.push(url);
+      return url.pathname === '/v1/carpark/history'
+        ? Response.json([{ MessageDate: `${url.searchParams.get('eventdate')}T09:32:10`, spots: '300', occupancy: { total: '200' } }])
+        : new Response('down', { status: 503 });
+    }) as typeof fetch;
+    const server = await buildServer({ config: loadConfig({ DATA_MODE: 'live', TFNSW_API_KEY: 'test-key' }), store, now: () => NOW, assistantUnderstander: null, fetch: history });
+    const response = await server.inject({ method: 'GET', url: `/api/v1/parking/facilities/${encodeURIComponent(carPark.facility.id)}/prediction?arriveAt=${encodeURIComponent(new Date(arriveAt).toISOString())}` });
+    expect(calls.filter((url) => url.pathname === '/v1/carpark/history')).toHaveLength(4);
+    // Four dates: the well-polled one counts once.
+    expect(response.json().data.prediction).toMatchObject({ status: 'OK', sampleSize: 4, expectedAvailable: 100, confidence: 'low' });
+    await server.close();
   });
 
   it('fails only when both place searches fail', async () => {

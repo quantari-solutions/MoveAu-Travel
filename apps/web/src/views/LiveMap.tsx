@@ -26,7 +26,7 @@ import { headFor, LEVEL_LABEL_LAYER, LEVEL_LABEL_SOURCE, LEVEL_STACK_LAYER, LEVE
 import { vehicleKeyOf, type OnBoard } from '../onboard';
 import { applySatellite, SATELLITE_LAYER, satelliteNote } from '../satellite';
 import { CAR_LAYER, carColourHex, carScale, carShown, isDriving } from '../carBody';
-import { carLayer3d, type CarLayer } from '../carLayer3d';
+import type { CarLayer } from '../carLayer3d';
 import { Directions } from './Directions';
 import { ShareSheet } from './ShareSheet';
 import { useLiveShare } from '../liveShare';
@@ -53,6 +53,8 @@ setWorkerUrl(workerUrl);
 
 const SYDNEY = { lng: 151.2093, lat: -33.8688 };
 const VIEW_KEY = 'moveau.mapView.v1';
+/** How long "Show on map" waits for the place's details to arrive before giving up. */
+const FOCUS_WAIT_MS = 30_000;
 const LEVELS: CongestionLevel[] = ['FREE_FLOW', 'MODERATE', 'SLOW', 'HEAVY', 'SEVERE', 'UNKNOWN'];
 const INCIDENT_SYMBOL: Record<string, string> = { crash: '!', breakdown: '!', hazard: '!', roadworks: 'RW', closure: 'X', flooding: '~', fire: 'F', major_event: 'E', weather: 'W', other: '?' };
 
@@ -280,7 +282,8 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
         setRiding(false);
       }
     });
-    map.on('rotate', () => setBearing(map.getBearing()));
+    // Once a turn ends, not on every frame of it: this only turns the compass.
+    map.on('rotateend', () => setBearing(map.getBearing()));
     let moveTimer: ReturnType<typeof setTimeout> | null = null;
     const onMove = () => {
       if (moveTimer) clearTimeout(moveTimer);
@@ -551,6 +554,11 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
   useEffect(() => (view3D ? onBack(flatten) : undefined), [view3D, flatten]);
 
   // ── Map layers (re-added after every style load) ─────────────────────────
+  // The latest position, read when the accuracy circle is first added; a new position must not draw the layers again.
+  const fixRef = useRef(fix);
+  fixRef.current = fix;
+  /** The traffic answer already on the map, so the same one is not sent again. */
+  const drawnFlow = useRef<typeof flow.data>(null);
   useEffect(() => {
     const map = mapRef.current;
     if (!map || ready === 0) return;
@@ -567,20 +575,31 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
     };
     // Below the street names, so labels stay readable over traffic colours.
     const beforeLabels = map.getStyle().layers.find((layer) => layer.type === 'symbol')?.id;
-    ensure('flow', {
+    if (!map.getSource('flow') || drawnFlow.current !== flow.data) ensure('flow', {
       type: 'FeatureCollection',
       features: (flow.data?.data.segments ?? []).map((segment) => ({ type: 'Feature', properties: { id: segment.id, level: segment.level, road: segment.roadName }, geometry: { type: 'LineString', coordinates: segment.geometry.map((p) => [p.lng, p.lat]) } })),
     });
+    drawnFlow.current = flow.data;
     // The sources exist from the first draw; the animation below keeps their positions moving between reports.
     if (!map.getSource('vehicles')) ensure('vehicles', { type: 'FeatureCollection', features: [] });
     if (!map.getSource('vehicle-bodies')) ensure('vehicle-bodies', { type: 'FeatureCollection', features: [] });
     if (!map.getSource('me-accuracy')) {
       map.addSource('me-accuracy', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
       map.addLayer({ id: 'me-accuracy', type: 'fill', source: 'me-accuracy', paint: { 'fill-color': '#2f7cf6', 'fill-opacity': 0.12, 'fill-outline-color': 'rgba(47,124,246,0.45)' } });
-      if (fix) placeAccuracy(map, [fix.lng, fix.lat], fix.accuracy);
+      const at = fixRef.current;
+      if (at) placeAccuracy(map, [at.lng, at.lat], at.accuracy);
     }
     // The traveller's car, drawn in 3D while driving (see the location effect).
-    if (!map.getLayer(CAR_LAYER)) map.addLayer((carRef.current ??= carLayer3d()));
+    // Its 3D code is fetched apart from the map's, so the map is up first; the car joins it a moment later.
+    if (!map.getLayer(CAR_LAYER)) {
+      void import('../carLayer3d').then(({ carLayer3d }) => {
+        try {
+          if (mapRef.current === map && !map.getLayer(CAR_LAYER)) map.addLayer((carRef.current ??= carLayer3d()));
+        } catch {
+          // The map was closed or its style changed while the car was fetched: the next draw adds it.
+        }
+      }, () => undefined);
+    }
     const legend = flow.data?.data.legend;
     if (legend && !map.getLayer('flow-FREE_FLOW')) {
       for (const level of LEVELS) {
@@ -629,7 +648,7 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
     map.setLayoutProperty('vehicle-bodies', 'visibility', visible(layers.transport));
     map.setLayoutProperty('vehicle-selected', 'visibility', visible(layers.transport));
     }
-  }, [ready, flow.data, vehicles.data, layers.traffic, layers.transport, fix, placeAccuracy, selectedVehicleKey, modesKey]);
+  }, [ready, flow.data, vehicles.data, layers.traffic, layers.transport, placeAccuracy, selectedVehicleKey, modesKey]);
 
   // ── Road signs close up: traffic lights (official in NSW), stop and give way signs, crossings, roundabouts, humps ──
   useEffect(() => {
@@ -947,27 +966,45 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
   }, [bays]);
 
   // A place picked in Ask MoveAU or Saved: fly there, make sure its layer is on, and open its details once the data is in.
+  // The first data in is often still for the old part of the map, so the place is looked for until it is found, the
+  // traveller opens something else, or FOCUS_WAIT_MS has passed (it may be gone).
+  const flownTo = useRef<typeof focus>(null);
+  const selectedRef = useRef(selected);
+  selectedRef.current = selected;
+  useEffect(() => {
+    if (!focus) return;
+    const timer = setTimeout(clearFocus, FOCUS_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [focus, clearFocus]);
   useEffect(() => {
     if (!focus) return;
     const map = mapRef.current;
-    const layer: LayerKey = focus.kind === 'incident' ? 'traffic' : focus.kind === 'ev' ? 'fuel' : focus.kind;
-    if (!layers[layer]) setLayers((current) => ({ ...current, [layer]: true }));
-    setFollow('off');
-    map?.flyTo({ center: [focus.location.lng, focus.location.lat], zoom: Math.max(map.getZoom(), 14.5), essential: true });
+    if (flownTo.current !== focus) {
+      // Once for each place: data arriving while it waits must not pull the map back.
+      const layer: LayerKey = focus.kind === 'incident' ? 'traffic' : focus.kind === 'ev' ? 'fuel' : focus.kind;
+      if (!layers[layer]) setLayers((current) => ({ ...current, [layer]: true }));
+      setFollow('off');
+      setSelected(null);
+      map?.flyTo({ center: [focus.location.lng, focus.location.lat], zoom: Math.max(map.getZoom(), 14.5), essential: true });
+      if (map) flownTo.current = focus;
+    } else if (selectedRef.current || directionsOpenRef.current) {
+      clearFocus();
+      return;
+    }
     if (focus.kind === 'parking') {
       setSelected({ kind: 'parking', id: focus.id });
     } else if (focus.kind === 'ev') {
-      if (!evChargers.data) return;
-      const item = evChargers.data.data.chargers.find((entry) => entry.id === focus.id);
-      if (item) setSelected({ kind: 'ev', item });
+      const item = evChargers.data?.data.chargers.find((entry) => entry.id === focus.id);
+      if (!item) return;
+      setSelected({ kind: 'ev', item });
     } else if (focus.kind === 'fuel') {
-      if (!fuelStations.data) return;
-      const item = fuelStations.data.data.find((entry) => entry.station.id === focus.id);
-      if (item) setSelected({ kind: 'fuel', item });
+      const item = fuelStations.data?.data.find((entry) => entry.station.id === focus.id);
+      if (!item) return;
+      setSelected({ kind: 'fuel', item });
     } else {
-      if (!incidents.data) return;
-      const item = incidents.data.data.find((entry) => entry.id === focus.id);
-      if (item) setSelected({ kind: 'incident', item });
+      const item = incidents.data?.data.find((entry) => entry.id === focus.id);
+      if (!item) return;
+      setSelected({ kind: 'incident', item });
     }
     clearFocus();
   }, [focus, ready, fuelStations.data, evChargers.data, incidents.data, layers, clearFocus]);
@@ -1118,7 +1155,7 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
           <button type="button" className={`fab glass satellite${satellite ? ' on' : ''}`} aria-label={satellite ? 'Street map' : 'Satellite'} title={satellite ? 'Street map' : 'Satellite'} aria-pressed={satellite} onClick={() => { tap(); onSettings({ mapStyle: satellite ? 'light' : 'satellite' }); }}>
             <Icon name="layers" />
           </button>
-          <button type="button" className={`fab glass sim${simOn ? ' on' : ''}`} aria-label={simOn ? 'Turn the drive simulator off and use the GPS' : 'Turn the drive simulator on (testing)'} title={simOn ? 'Simulator on: tap to go live' : 'Simulator off: tap to test'} aria-pressed={simOn} onClick={() => { tap(); setSimulatorOn(!simOn); }}>
+          <button type="button" className={`fab glass sim${simOn ? ' on' : ''}`} aria-label={simOn ? 'Turn the drive simulator off and use the GPS' : 'Turn the drive simulator on (testing)'} title={simOn ? 'Simulator on: tap to go live' : 'Simulator off: tap to test'} aria-pressed={simOn} onClick={() => { tap(); if (!simOn) setLegendOpen(false); setSimulatorOn(!simOn); }}>
             <span className="sim-fab-text">SIM</span>
           </button>
           <button type="button" className={`fab glass locate ${follow}`} aria-label={followLabel} title={followLabel} aria-pressed={follow !== 'off'} onClick={locate}>
@@ -1190,7 +1227,7 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
         </section>
       ) : null}
 
-      {locationStatus === 'denied' && !navigating && !directionsOpen ? (
+      {locationStatus === 'denied' && !simOn && !navigating && !directionsOpen ? (
         <div className="map-note glass" role="status">
           Location is off for MoveAU, so the map can't show where you are.{' '}
           <button type="button" className="link-btn" onClick={() => void retryLocation()}>
@@ -1201,12 +1238,12 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
       ) : null}
 
       {!navigating && !directionsOpen ? (
-        <aside className="legend glass" aria-label="Map key">
+        <aside className={`legend glass${legendOpen ? ' open' : ''}`} aria-label="Map key">
           <button type="button" className="section-label" onClick={() => setLegendOpen((open) => !open)} aria-expanded={legendOpen}>
             Key {legendOpen ? '−' : '+'}
           </button>
           {legendOpen ? (
-            <div>
+            <div className="legend-body">
               <p className="legend-hint">Tap anything on the map for details.</p>
               <div className="legend-row"><span className="pin available solid">P 124</span> spaces reported free</div>
               <div className="legend-row"><span className="pin limited solid">P ~20</span> almost full (under 10%)</div>
@@ -1215,8 +1252,8 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
               <div className="legend-row"><span className="pin accessible solid"><Icon name="accessible" /> 6</span> accessible bays mapped (no live count)</div>
               <div className="legend-row"><span className="pin available solid bay">free</span> <span className="pin full solid bay">taken</span> one sensed street bay (Melbourne)</div>
               <div className="legend-row"><span className="fuel-pin legend-sample"><small>fuel</small>¢/L</span> price, cents a litre <span className="fuel-pin legend-sample cheap"><small>★</small>¢/L</span> cheapest after the detour</div>
-              <div className="legend-row"><span className="ev-pin legend-sample cheap"><small>⚡ 75 kW</small>39¢</span> cheapest charging <span className="ev-pin legend-sample mid"><small>kW</small>¢</span> <span className="ev-pin legend-sample dear"><small>kW</small>¢</span> dearer <span className="ev-pin legend-sample unknown"><small>kW</small>—</span> price not listed</div>
-              <div className="legend-row legend-signs"><img src={signImageUrl('signals')} alt="" /> lights <img src={signImageUrl('stop')} alt="" /> stop <img src={signImageUrl('give_way')} alt="" /> give way <img src={signImageUrl('crossing')} alt="" /> crossing (zoom in; lights in NSW from Transport for NSW, other signs from OpenStreetMap)</div>
+              <div className="legend-row legend-ev"><span className="legend-pair"><span className="ev-pin legend-sample cheap"><small>⚡ 75 kW</small>39¢</span> cheapest charging</span> <span className="legend-pair"><span className="ev-pin legend-sample mid"><small>kW</small>¢</span> <span className="ev-pin legend-sample dear"><small>kW</small>¢</span> dearer</span> <span className="legend-pair"><span className="ev-pin legend-sample unknown"><small>kW</small>—</span> price not listed</span></div>
+              <div className="legend-row legend-signs"><span className="legend-pair"><img src={signImageUrl('signals')} alt="" /> lights</span> <span className="legend-pair"><img src={signImageUrl('stop')} alt="" /> stop</span> <span className="legend-pair"><img src={signImageUrl('give_way')} alt="" /> give way</span> <span className="legend-pair"><img src={signImageUrl('crossing')} alt="" /> <span>crossing (zoom in; lights in NSW from Transport for NSW, other signs from OpenStreetMap)</span></span></div>
               <div className="legend-row"><span className="incident-pin small"><span>!</span></span> crash or hazard <span className="incident-pin small roadworks"><span>RW</span></span> roadworks</div>
               <div className="legend-row legend-modes">
                 {MAP_MODES.map((entry) => (
@@ -1300,7 +1337,8 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
         </div>
       ) : null}
 
-      <SimulatorPanel />
+      {/* The open map key and the simulator panel never draw over each other. */}
+      <SimulatorPanel low={!navigating && !directionsOpen} hidden={legendOpen && !navigating && !directionsOpen} />
       {directionsOpen ? <Directions key={destination ? `${destination.location.lng},${destination.location.lat}` : 'search'} map={mapRef.current} ready={ready} settings={settings} initialDestination={destination} onClose={closeDirections} onNavigating={onNavigating} onPreview={onPreview} /> : null}
     </div>
   );

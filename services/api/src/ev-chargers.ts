@@ -78,8 +78,19 @@ export function plugKind(name: string): PlugKind {
 const range = (values: number[]) => ({ min: Math.min(...values), max: Math.max(...values) });
 
 /**
+ * The whole text, not just a word in it, must say charging is free: "Not free" and "Free parking, charging fees
+ * apply" also contain "free". "Free for customers" counts, and the operator's words are shown beside it.
+ */
+const FREE_TEXT = /^(?:(?:currently|always|completely|totally) )?(?:free(?: of charge)?|free(?: ev| vehicle)? charging|free to (?:use|charge)|no (?:charge|cost)|complimentary(?: charging)?)(?: for (?:all|everyone|(?:the )?public|(?:all )?(?:evs|customers|guests|visitors)))?$/;
+
+function saysFree(text: string): boolean {
+  const words = text.toLowerCase().replace(/24\s*\/\s*7/g, ' ').replace(/\s+/g, ' ').replace(/^[^a-z0-9$]+|[^a-z0-9$]+$/g, '');
+  return FREE_TEXT.test(words);
+}
+
+/**
  * The price from the operator's words. Reads dollars or cents per kWh ("$0.60/kWh", "60c per kWh", "AUD 0.45 per kWh"),
- * per minute ("$0.30/min"), and "Free". Anything else, or a reading outside believable prices, is 'not_listed'.
+ * per minute ("$0.30/min"), and clear words for free ("Free", "No charge"). Anything else, or a reading outside believable prices, is 'not_listed'.
  */
 export function parsePrice(text: string | null | undefined): EvPrice {
   if (!text || !text.trim()) return { kind: 'not_listed' };
@@ -103,7 +114,7 @@ export function parsePrice(text: string | null | undefined): EvPrice {
   if (kwh.length) return { kind: 'per_kwh', ...range(kwh) };
   const minute = read('(?:min(?:ute)?s?)\\b').filter((value) => value > 0 && value <= 3);
   if (minute.length) return { kind: 'per_minute', ...range(minute) };
-  if (/\bfree\b/i.test(words) && !/\d/.test(words.replace(/24\s*\/\s*7/g, ''))) return { kind: 'free' };
+  if (saysFree(text)) return { kind: 'free' };
   return { kind: 'not_listed' };
 }
 

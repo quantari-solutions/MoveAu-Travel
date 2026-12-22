@@ -159,6 +159,16 @@ export function alongQuery(path: LngLat[], metres: number, limit = 160): string 
   return `[out:json][timeout:15];(nwr${PLACE_FILTER}(around:${Math.round(metres)},${line});nwr${BAKERY_FILTER}(around:${Math.round(metres)},${line}););out center ${limit};`;
 }
 
+/**
+ * Whether an Overpass answer is a failure in disguise: HTTP 200 with a remark
+ * such as "runtime error: Query timed out". Its elements are missing or cut
+ * short, so it never means "nothing here".
+ */
+export function overpassFailed(body: unknown): boolean {
+  const remark = (body as { remark?: unknown } | null)?.remark;
+  return typeof remark === 'string' && /error|time[d-]?\s?out|out of memory|too many|rate.?limit/i.test(remark);
+}
+
 export interface FoodPlacesDeps {
   fetch: typeof fetch;
   /** The Overpass server, or several separated by commas: the next is tried when one fails or is busy. */
@@ -218,6 +228,11 @@ export function createFoodPlaces(deps: FoodPlacesDeps): FoodPlaces {
             const words = text.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
             const at = words.search(/error|too many|rate limit|moved/i);
             deps.log({ event: 'food-places', purpose, server: index, ok: false, failure: 'not-json', message: words.slice(Math.max(0, at), Math.max(0, at) + 200), ms: Date.now() - started, ...(last ? {} : { next: true }) });
+            continue;
+          }
+          if (overpassFailed(body)) {
+            body = null;
+            deps.log({ event: 'food-places', purpose, server: index, ok: false, failure: 'remark', ms: Date.now() - started, ...(last ? {} : { next: true }) });
             continue;
           }
           break;
