@@ -3,6 +3,7 @@ import { combineHeard } from '@moveau/assistant';
 import { isNative } from './native';
 import { api, hearAudio, speakAudio, type VoiceStatus } from './api';
 import { pickVoice, rankVoices, sentences, useServerVoice, type RankedVoice, type VoiceInfo } from './voices';
+import { speakable } from './speakable';
 
 /**
  * Voice for Ask MoveAU. Hearing: when the server has cloud hearing switched on,
@@ -587,9 +588,11 @@ export function useSpeech(preferredVoice: string | null = null): VoiceOutput {
   }, [supported, native]);
 
   const speak = useCallback(
-    (text: string, using?: RankedVoice | null) => {
+    (written: string, using?: RankedVoice | null) => {
       // While the microphone listens, nothing is read aloud: the phone would hear itself.
-      if (!supported || !text || hushed) return;
+      if (!supported || !written || hushed) return;
+      // "Swordfish St" is said "Swordfish Street", "Mt Druitt" "Mount Druitt": road words in full for every voice.
+      const text = speakable(written);
       const chosen = using ?? voiceRef.current;
       const mine = ++turn.current;
       const done = () => {
