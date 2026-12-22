@@ -1,3 +1,4 @@
+import { introStatus } from '../Intro';
 import { useEffect, useMemo, useState, type KeyboardEvent } from 'react';
 import { CUISINES, CUISINE_LABELS, DIETS, DIET_LABELS, FUEL_TYPES, FUEL_TYPE_LABELS, OPAL_CARDS, OPAL_CARD_LABELS, type Cuisine, type Diet, type FuelType, type OpalCard } from '@moveau/shared-types';
 import { api, apiUrl } from '../api';
@@ -908,6 +909,7 @@ export function Profile({ settings, update, go }: { settings: Settings; update: 
               </div>
             </div>
             <button type="button" className="btn-outline" style={{ margin: '12px 0' }} onClick={() => { tap(); dispatchEvent(new CustomEvent('moveau:intro')); }}>Replay the opening film</button>
+            <p className="faint" style={{ margin: '0 0 12px' }}>{introStatus()}</p>
             <label className="switch-row" style={{ marginBottom: 12 }}>
               <span>
                 <strong>Opening sound</strong>

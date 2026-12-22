@@ -70,7 +70,9 @@ describe('the opening film', () => {
   it('gives a still card to reduced motion and to slight phones', () => {
     expect(wantsStill({ reducedMotion: true, cores: 8, memoryGb: 8 })).toBe(true);
     expect(wantsStill({ reducedMotion: false, cores: 2, memoryGb: 8 })).toBe(true);
-    expect(wantsStill({ reducedMotion: false, cores: 8, memoryGb: 2 })).toBe(true);
+    expect(wantsStill({ reducedMotion: false, cores: 8, memoryGb: 1 })).toBe(true);
+    // A 3 GB phone reports 2 and still gets the film.
+    expect(wantsStill({ reducedMotion: false, cores: 8, memoryGb: 2 })).toBe(false);
     expect(wantsStill({ reducedMotion: false, cores: 8, memoryGb: undefined })).toBe(false);
     expect(wantsStill({ reducedMotion: false, cores: undefined, memoryGb: undefined })).toBe(false);
   });

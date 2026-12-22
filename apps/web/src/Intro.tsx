@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { createCinema } from './introCinema';
 import { playIntroSound } from './introSound';
-import { CONVERGE_AT, frameAt, INTRO_MS, LOGO_AT, SHORT_MS, shortFrameAt, STILL_MS, wantsStill, type IntroMode } from './introTimeline';
+import { CONVERGE_AT, frameAt, INTRO_MS, LOGO_AT, SHORT_MS, shortFrameAt, STILL_MS, stillReason, type IntroMode, type StillReason } from './introTimeline';
 import { tap } from './native';
 
 const SEEN_KEY = 'moveau.intro.seen';
@@ -21,6 +21,29 @@ function rememberSeen(): void {
   }
 }
 
+const FILM_KEY = 'moveau.intro.film';
+function thisPhone(): StillReason | null {
+  return stillReason({
+    reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches,
+    cores: navigator.hardwareConcurrency,
+    memoryGb: (navigator as Navigator & { deviceMemory?: number }).deviceMemory,
+  });
+}
+/** What the opening does on this phone, in words for Profile. */
+export function introStatus(): string {
+  let film: string | null = null;
+  try {
+    film = localStorage.getItem(FILM_KEY);
+  } catch {
+    // Unknown.
+  }
+  if (film === 'failed') return 'This phone could not start 3D graphics last time, so a still card showed instead of the film.';
+  const reason = thisPhone();
+  if (reason === 'motion') return 'Your phone has animations turned off (Remove animations or Reduce Motion), so a still card shows at launch. Replay plays the film anyway.';
+  if (reason === 'slight') return 'This phone is light on memory or processor, so a still card shows at launch. Replay plays the film anyway.';
+  return film === 'ok' ? 'The film plays in 3D on this phone.' : 'The film has not played on this phone yet.';
+}
+
 /**
  * The MoveAU opening. The whole film ("full") is one shot of about seven and
  * a half seconds, drawn live in 3D (`introCinema.ts`): the Earth at night
@@ -32,7 +55,7 @@ function rememberSeen(): void {
  * phone, or without WebGL, a still card shows instead. Sound is off unless
  * turned on in Profile. The app loads underneath the whole time.
  */
-export function Intro({ mode, sound = false, onDone }: { mode: IntroMode; sound?: boolean; onDone: () => void }) {
+export function Intro({ mode, sound = false, replay = false, onDone }: { mode: IntroMode; sound?: boolean; /** Asked for from Profile: play the film whatever the phone's settings. */ replay?: boolean; onDone: () => void }) {
   const root = useRef<HTMLDivElement>(null);
   const done = useRef(false);
 
@@ -54,13 +77,16 @@ export function Intro({ mode, sound = false, onDone }: { mode: IntroMode; sound?
     const skip = q('skip');
     const pen = lines.getContext('2d');
 
-    const still = mode === 'full' && wantsStill({
-      reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches,
-      cores: navigator.hardwareConcurrency,
-      memoryGb: (navigator as Navigator & { deviceMemory?: number }).deviceMemory,
-    });
+    const still = mode === 'full' && !replay && thisPhone() !== null;
     const cinema = mode === 'full' && !still ? createCinema(scene) : null;
     const film = cinema !== null;
+    if (mode === 'full' && !still) {
+      try {
+        localStorage.setItem(FILM_KEY, film ? 'ok' : 'failed');
+      } catch {
+        // Not kept.
+      }
+    }
     const length = film ? INTRO_MS : mode === 'short' ? SHORT_MS : STILL_MS;
     el.dataset.kind = film ? 'film' : 'card';
     skip.style.display = film ? '' : 'none';
@@ -120,7 +146,7 @@ export function Intro({ mode, sound = false, onDone }: { mode: IntroMode; sound?
     const finish = () => {
       if (done.current) return;
       done.current = true;
-      if (mode === 'full') rememberSeen();
+      if (mode === 'full' && (film || still)) rememberSeen();
       cleanup();
       onDone();
     };
@@ -216,7 +242,7 @@ export function Intro({ mode, sound = false, onDone }: { mode: IntroMode; sound?
     };
     raf = requestAnimationFrame(loop);
     return cleanup;
-  }, [mode, sound, onDone]);
+  }, [mode, sound, replay, onDone]);
 
   // A tap ends it; a drag only moves the camera.
   const press = useRef<{ x: number; y: number; at: number } | null>(null);
@@ -231,7 +257,7 @@ export function Intro({ mode, sound = false, onDone }: { mode: IntroMode; sound?
       onPointerUp={(event) => {
         const from = press.current;
         press.current = null;
-        if (!from || (Math.hypot(event.clientX - from.x, event.clientY - from.y) < 12 && Date.now() - from.at < 450)) end();
+        if (from && Math.hypot(event.clientX - from.x, event.clientY - from.y) < 12 && Date.now() - from.at < 450) end();
       }}
     >
       <canvas className="intro-scene" data-i="scene" aria-hidden="true" />

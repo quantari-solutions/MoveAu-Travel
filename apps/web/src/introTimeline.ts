@@ -123,9 +123,15 @@ export function introMode(gate: IntroGate, now: number, seenBefore: boolean): In
   return gate.hiddenAt !== null && now - gate.hiddenAt >= REPLAY_AFTER_MS ? 'short' : null;
 }
 
-/** Whether the phone should get the still card instead of the 3D film: reduced motion asked for, or a phone too slight to draw it smoothly. */
+/** Why a phone gets the still card instead of the 3D film, or null when it gets the film. */
+export type StillReason = 'motion' | 'slight';
+export function stillReason(device: { reducedMotion: boolean; cores: number | undefined; memoryGb: number | undefined }): StillReason | null {
+  if (device.reducedMotion) return 'motion';
+  // Browsers round memory down to 0.25, 0.5, 1, 2, 4 or 8: "2" covers ordinary 3 GB phones, which draw the film fine.
+  if (device.memoryGb !== undefined && device.memoryGb < 2) return 'slight';
+  return device.cores !== undefined && device.cores <= 2 ? 'slight' : null;
+}
+/** Whether the phone should get the still card instead of the 3D film. */
 export function wantsStill(device: { reducedMotion: boolean; cores: number | undefined; memoryGb: number | undefined }): boolean {
-  if (device.reducedMotion) return true;
-  if (device.memoryGb !== undefined && device.memoryGb <= 2) return true;
-  return device.cores !== undefined && device.cores <= 2;
+  return stillReason(device) !== null;
 }

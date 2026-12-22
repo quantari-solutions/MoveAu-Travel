@@ -94,11 +94,13 @@ export function App() {
   const updates = useUpdates();
   const [updateHidden, setUpdateHidden] = useState(false);
   const [intro, setIntro] = useState<IntroMode | null>(() => introMode(introGate, Date.now(), introSeen()));
+  const [replay, setReplay] = useState(0);
   const welcomeShown = useWelcome(intro !== null);
   const now = useNow(15_000);
   const endIntro = useCallback(() => {
     introGate.played = true;
     setIntro(null);
+    setReplay(0);
   }, []);
   useUpdateChecks();
   useEffect(() => {
@@ -110,7 +112,10 @@ export function App() {
       } else introGate.hiddenAt = Date.now();
     };
     // Profile, About: "Play the opening".
-    const onReplay = () => setIntro('full');
+    const onReplay = () => {
+      setReplay((count) => count + 1);
+      setIntro('full');
+    };
     document.addEventListener('visibilitychange', onVisible);
     addEventListener('moveau:intro', onReplay);
     return () => {
@@ -201,7 +206,7 @@ export function App() {
 
   return (
     <div className={`app on-${tab}`}>
-      {intro ? <Intro key={intro} mode={intro} sound={settings.introSound === true} onDone={endIntro} /> : null}
+      {intro ? <Intro key={`${intro}${replay}`} mode={intro} replay={replay > 0} sound={settings.introSound === true} onDone={endIntro} /> : null}
       {!intro && !settings.onboarded ? <Onboarding settings={settings} update={update} go={go} /> : null}
       <header className="topbar">
         <a className="topbar-logo" href="#go" aria-label="MoveAU: where to?">
