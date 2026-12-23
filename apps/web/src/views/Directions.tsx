@@ -3,7 +3,8 @@ import { OpeningNotice } from './OpeningNotice';
 import { LngLatBounds, Marker, type ExpressionSpecification, type GeoJSONSource, type Map as MapLibreMap, type MapLayerMouseEvent } from 'maplibre-gl';
 import type { FeatureCollection } from 'geojson';
 import { trafficFeatures } from '../routeTraffic';
-import { api, ApiRequestError, type FoodPick, type FoodSuggestions, type Place, type Route, type RouteCamera, type RouteIncident, type RoutePreference, type RouteToll, type TollChoice, type TravelMode, type TripBriefing } from '../api';
+import { arrowPath, laneWords, lanesLabel, LANES_FROM_METRES } from '../lanes';
+import { api, ApiRequestError, type FoodPick, type FoodSuggestions, type Place, type Route, type RouteCamera, type RouteIncident, type RouteLane, type RoutePreference, type RouteToll, type TollChoice, type TravelMode, type TripBriefing } from '../api';
 import { Icon, PlaceIcon } from '../components';
 import { recordProblem } from '../diagnostics';
 import { onRefresh, trackRefresh } from '../refresh';
@@ -237,6 +238,27 @@ function zoomFor(speed: number | null, mode: TravelMode): number {
   if (mode !== 'drive') return 17.3;
   const s = speed ?? 0;
   return s < 8 ? 17 : s < 17 ? 16.4 : s < 25 ? 15.8 : 15.2;
+}
+
+/** The lanes arriving at the next manoeuvre, left to right: the ones to use are bright, with the arrow to follow picked out. */
+function LaneStrip({ lanes }: { lanes: RouteLane[] }) {
+  const words = laneWords(lanes);
+  return (
+    <div className="nav-lanes" role="img" aria-label={lanesLabel(lanes)}>
+      <div className="nav-lanes-row" aria-hidden="true">
+        {lanes.map((lane, index) => (
+          <span key={index} className={`nav-lane ${lane.use}`}>
+            <svg viewBox="0 0 24 28">
+              {(lane.arrows.length ? lane.arrows : (['through'] as const)).map((arrow) => (
+                <path key={arrow} d={arrowPath(arrow)} className={lane.use !== 'no' && (lane.go === arrow || !lane.arrows.length) ? 'go' : 'other'} />
+              ))}
+            </svg>
+          </span>
+        ))}
+      </div>
+      {words ? <span className="nav-lanes-words" aria-hidden="true">{words}</span> : null}
+    </div>
+  );
 }
 
 export function Directions({
@@ -1439,6 +1461,7 @@ export function Directions({
               </div>
             </div>
           )}
+          {!arrived && !rerouting && driving && next?.lanes && progress && !progress.offRoute && progress.metresToNext <= LANES_FROM_METRES ? <LaneStrip lanes={next.lanes} /> : null}
           {speeding && kmhNow !== null && limitHere !== null ? (
             <div className="nav-speeding" role="alert">
               <Icon name="alert" />

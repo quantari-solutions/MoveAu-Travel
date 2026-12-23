@@ -1599,6 +1599,18 @@ label.field {
   color: #fff;
   box-shadow: var(--shadow);
 }
+.nav-lanes { display: flex; align-items: center; gap: 12px; padding: 8px 12px; border-radius: 16px; background: #10151c; color: #fff; box-shadow: var(--shadow); }
+.nav-lanes-row { display: flex; gap: 2px; padding: 2px; border-radius: 10px; background: #2a323d; flex: none; }
+.nav-lane { width: 34px; height: 40px; display: grid; place-items: center; background: #10151c; }
+.nav-lane:first-child { border-radius: 8px 0 0 8px; }
+.nav-lane:last-child { border-radius: 0 8px 8px 0; }
+.nav-lane svg { width: 26px; height: 30px; }
+.nav-lane path { fill: none; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; stroke: #5b6675; }
+.nav-lane.take { background: #0f5132; }
+.nav-lane.take path.go { stroke: #fff; stroke-width: 3; }
+.nav-lane.ok path.go { stroke: #dfe5ec; }
+.nav-lane.no path { stroke: #4a5361; }
+.nav-lanes-words { font-size: 15px; font-weight: 700; line-height: 1.2; }
 .nav-arrow {
   font-size: 40px;
   line-height: 1;
@@ -5154,6 +5166,19 @@ button.row:active {
 .chart-legend { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 14px; font-size: 12px; color: var(--text-muted); }
 .chart-legend li { display: inline-flex; align-items: center; gap: 6px; }
 .chart-key { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+/* The week ahead: what is done is solid, what is expected is an outline, so an estimate never looks like a record. */
+.forecast-kpis { margin-bottom: 14px; }
+.forecast-done { fill: var(--mode-walk); }
+.forecast-more { fill: color-mix(in srgb, var(--mode-walk) 16%, transparent); stroke: var(--mode-walk); stroke-width: 1.5; stroke-dasharray: 3 3; }
+.forecast-done-key { background: var(--mode-walk); }
+.forecast-more-key { background: color-mix(in srgb, var(--mode-walk) 16%, transparent); border: 1.5px dashed var(--mode-walk); box-sizing: border-box; }
+.forecast-chart { margin-bottom: 14px; }
+.forecast-notes { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 10px; }
+.forecast-notes li { display: grid; grid-template-columns: auto 1fr; gap: 10px; align-items: start; padding: 12px 14px; border-radius: 14px; background: var(--bg-alt); border: 1px solid var(--border-accent); font-size: 14px; line-height: 1.4; color: var(--text-muted); }
+.forecast-notes strong { color: var(--text); }
+.forecast-note-icon { display: inline-flex; color: var(--accent-text); margin-top: 2px; }
+.forecast-note-icon svg { width: 18px; height: 18px; }
+.forecast-basis, .forecast-wait { margin: 0; font-size: 13px; }
 /* Live: a line that moves with the traveller. */
 .live-strip { display: flex; align-items: center; gap: 8px; margin: 0 0 14px; padding: 10px 14px; border-radius: 14px; border: 1px solid var(--border-accent); background: var(--bg-alt); font-size: 14px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .live-strip strong { color: var(--text); font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; }

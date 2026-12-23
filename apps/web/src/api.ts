@@ -259,6 +259,18 @@ export interface RouteStep {
   durationSeconds: number;
   startIndex: number;
   endIndex: number;
+  /** The lanes of the road arriving at this manoeuvre, left to right, when the map has them marked. Driving only. */
+  lanes?: RouteLane[];
+}
+
+export type LaneArrow = 'through' | 'sharp_left' | 'left' | 'slight_left' | 'slight_right' | 'right' | 'sharp_right' | 'reverse' | 'merge_left' | 'merge_right';
+
+export interface RouteLane {
+  arrows: LaneArrow[];
+  /** 'take' is the lane to be in, 'ok' also gets there, 'no' does not. */
+  use: 'take' | 'ok' | 'no';
+  /** The arrow to follow in a lane that can be used. */
+  go: LaneArrow | null;
 }
 
 export interface RouteIncident {

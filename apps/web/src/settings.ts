@@ -69,8 +69,8 @@ export interface Settings {
 }
 
 export type TravelStyle = 'mixed' | 'drive' | 'transit' | 'active';
-export type DashSection = 'today' | 'numbers' | 'tip' | 'modes' | 'safety' | 'details' | 'nearby' | 'places';
-export const DASH_SECTIONS: DashSection[] = ['today', 'numbers', 'tip', 'modes', 'safety', 'details', 'nearby', 'places'];
+export type DashSection = 'today' | 'numbers' | 'forecast' | 'tip' | 'modes' | 'safety' | 'details' | 'nearby' | 'places';
+export const DASH_SECTIONS: DashSection[] = ['today', 'numbers', 'forecast', 'tip', 'modes', 'safety', 'details', 'nearby', 'places'];
 export interface DashboardLayout {
   order: DashSection[];
   hidden: DashSection[];
