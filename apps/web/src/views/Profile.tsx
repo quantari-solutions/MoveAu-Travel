@@ -909,7 +909,14 @@ export function Profile({ settings, update, go }: { settings: Settings; update: 
               </div>
             </div>
             <button type="button" className="btn-outline" style={{ margin: '12px 0' }} onClick={() => { tap(); dispatchEvent(new CustomEvent('moveau:intro')); }}>Replay the opening film</button>
-            <p className="faint" style={{ margin: '0 0 12px' }}>{introStatus()}</p>
+            <p className="faint" style={{ margin: '0 0 12px' }}>{introStatus(settings.introAlways === true)}</p>
+            <label className="switch-row" style={{ marginBottom: 12 }}>
+              <span>
+                <strong>Always play the film</strong>
+                <span className="faint">The film plays each time MoveAU starts. Turn this on if your phone has animations turned off and you still want it.</span>
+              </span>
+              <input type="checkbox" role="switch" className="switch" checked={settings.introAlways === true} onChange={(event) => patch({ introAlways: event.target.checked })} />
+            </label>
             <label className="switch-row" style={{ marginBottom: 12 }}>
               <span>
                 <strong>Opening sound</strong>

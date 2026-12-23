@@ -3,7 +3,7 @@ import { useNow } from './clock';
 import { clockTime, welcome } from './format';
 import { api } from './api';
 import { AskBar } from './AskBar';
-import { Intro, introSeen, type CinemaMaker } from './Intro';
+import { Intro, type CinemaMaker } from './Intro';
 import { Onboarding } from './views/Onboarding';
 import { setTripRecording } from './tripLog';
 import { introMode, type IntroGate, type IntroMode } from './introTimeline';
@@ -105,7 +105,7 @@ export function App() {
   const main = useRef<HTMLElement>(null);
   const updates = useUpdates();
   const [updateHidden, setUpdateHidden] = useState(false);
-  const [intro, setIntro] = useState<IntroMode | null>(() => introMode(introGate, Date.now(), introSeen()));
+  const [intro, setIntro] = useState<IntroMode | null>(() => introMode(introGate, Date.now()));
   const [replay, setReplay] = useState(0);
   // The film's scene, once fetched; `false` when it could not be, and the still card shows instead. The short opening needs none.
   const [film, setFilm] = useState<CinemaMaker | false | null>(null);
@@ -135,7 +135,7 @@ export function App() {
   useEffect(() => {
     const onVisible = () => {
       if (document.visibilityState === 'visible') {
-        const mode = introMode(introGate, Date.now(), introSeen());
+        const mode = introMode(introGate, Date.now());
         if (mode) setIntro(mode);
         introGate.hiddenAt = null;
       } else introGate.hiddenAt = Date.now();
@@ -242,7 +242,7 @@ export function App() {
       {intro === 'full' && film === null ? (
         <div className="intro-wait" aria-hidden="true" />
       ) : intro ? (
-        <Intro key={`${intro}${replay}`} mode={intro} replay={replay > 0} sound={settings.introSound === true} cinema={film || null} onDone={endIntro} />
+        <Intro key={`${intro}${replay}`} mode={intro} replay={replay > 0} sound={settings.introSound === true} always={settings.introAlways === true} cinema={film || null} onDone={endIntro} />
       ) : null}
       {!intro && !settings.onboarded ? <Onboarding settings={settings} update={update} go={go} /> : null}
       <header className="topbar">
