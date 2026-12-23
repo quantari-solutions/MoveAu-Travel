@@ -58,7 +58,9 @@ function lineWkt(points: { lng: number; lat: number }[]): string {
 }
 
 /** Give up on a database that does not accept a connection in this long. */
-export const CONNECTION_TIMEOUT_MS = 5_000;
+export const CONNECTION_TIMEOUT_MS = 10_000;
+/** A rollback that has not answered in this long means the connection is still busy: it is closed, not reused. */
+export const ROLLBACK_TIMEOUT_MS = 5_000;
 /** Give up on a query that has not answered in this long. Migrations use their own client, so this never cuts one short. */
 export const QUERY_TIMEOUT_MS = 15_000;
 /** Clearing demonstration records scans whole tables, the history among them, once at start-up. */
@@ -113,7 +115,7 @@ export class PostgresStore implements DataStore {
       return result;
     } catch (error) {
       // A connection that cannot roll back (lost, or still busy with a query that timed out) is closed, not reused.
-      await client.query({ text: 'rollback', query_timeout: CONNECTION_TIMEOUT_MS } as pg.QueryConfig).catch((failure: Error) => { broken = failure; });
+      await client.query({ text: 'rollback', query_timeout: ROLLBACK_TIMEOUT_MS } as pg.QueryConfig).catch((failure: Error) => { broken = failure; });
       throw error;
     } finally {
       client.off('error', logLostConnection);

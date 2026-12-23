@@ -292,3 +292,13 @@ describe('providers, costs and admin', () => {
     expect(body.error.code).toBe('NOT_FOUND');
   });
 });
+
+describe('a database that is busy', () => {
+  it('is told apart from a real fault', async () => {
+    const { isDatabaseBusy } = await import('../src/server');
+    expect(isDatabaseBusy(new Error('timeout exceeded when trying to connect'))).toBe(true);
+    expect(isDatabaseBusy(Object.assign(new Error('lost'), { code: 'ECONNRESET' }))).toBe(true);
+    expect(isDatabaseBusy(new Error('insert or update on table "api_usage" violates foreign key constraint'))).toBe(false);
+    expect(isDatabaseBusy(new TypeError('x is not a function'))).toBe(false);
+  });
+});

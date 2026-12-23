@@ -421,6 +421,9 @@ export const SERVER_UNREACHABLE = "Can't reach the MoveAU server. If nobody has 
 /** Shown when the server's gateway answers but the server behind it does not (502, 503, 504). */
 export const SERVER_NOT_ANSWERING = "MoveAU's server isn't answering just now. Try again in a moment.";
 
+/** How long to wait before asking a busy server once more. */
+export const BUSY_RETRY_MS = 1_500;
+
 /** The words for a failed answer that came without a message of its own. */
 const failureWords = (status: number) => (status === 502 || status === 503 || status === 504 ? SERVER_NOT_ANSWERING : `Request failed (${status}).`);
 
@@ -428,7 +431,13 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<Envelop
   const started = Date.now();
   let response: Response;
   try {
-    response = await fetch(apiUrl(path), { ...init, headers: { Accept: 'application/json', ...(init.body ? { 'Content-Type': 'application/json' } : {}), ...init.headers } });
+    const ask = () => fetch(apiUrl(path), { ...init, headers: { Accept: 'application/json', ...(init.body ? { 'Content-Type': 'application/json' } : {}), ...init.headers } });
+    response = await ask();
+    // A server that says it is busy is asked once more, for a plain read only (asking twice changes nothing there).
+    if (response.status === 503 && (!init.method || init.method === 'GET') && !init.signal?.aborted) {
+      await new Promise((resolve) => setTimeout(resolve, BUSY_RETRY_MS));
+      response = await ask();
+    }
   } catch {
     // fetch only rejects when no answer came back at all (offline, or the server is still starting).
     recordRequest({ path, status: 0, ms: Date.now() - started, error: 'no answer' });

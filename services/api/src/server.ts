@@ -109,6 +109,11 @@ export function demandOf(url: string): DemandKind[] {
   return DEMAND.find(([pattern]) => pattern.test(path))?.[1] ?? [];
 }
 
+/** True for a database that could not be reached in time or dropped the connection, as against one that refused the query. */
+export function isDatabaseBusy(error: Error & { code?: string }): boolean {
+  return /timeout exceeded when trying to connect|Connection terminated|Query read timeout|too many clients|remaining connection slots/i.test(error.message) || ['ECONNRESET', 'ETIMEDOUT', '57P01', '53300'].includes(error.code ?? '');
+}
+
 export async function buildServer(options: ServerOptions): Promise<FastifyInstance> {
   const context: AppContext = {
     config: options.config,
@@ -179,6 +184,8 @@ export async function buildServer(options: ServerOptions): Promise<FastifyInstan
     if (error.statusCode === 429) return reply.status(429).send({ error: { code: 'RATE_LIMITED', message: 'Too many requests. Try again shortly.' } });
     if (error.statusCode && error.statusCode >= 400 && error.statusCode < 500) return reply.status(error.statusCode).send({ error: { code: error.code ?? 'BAD_REQUEST', message: error.message } });
     request.log.error(error);
+    // The database being busy or briefly out of reach is not a fault in the request: the app is told to try again, and does.
+    if (isDatabaseBusy(error)) return reply.status(503).header('Retry-After', '3').send({ error: { code: 'BUSY', message: 'The server is busy just now. Try again in a moment.' } });
     return reply.status(500).send({ error: { code: 'INTERNAL', message: 'Something went wrong on our side.' } });
   });
 
