@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import type { TrafficIncident } from '@moveau/shared-types';
 import { loadConfig } from '@moveau/configuration';
@@ -300,6 +300,15 @@ describe('directions and place search endpoints', () => {
       expect(response.json().data).toEqual([{ id: 'g:ChIJ9', name: 'Honest', address: 'Bella Vista NSW 2153', location: { lng: 150.95, lat: -33.73 }, kind: 'indian_restaurant' }]);
       expect(response.json().meta.notices).toContain('Places to eat: Powered by Google. Ratings are Google\'s, when it gives one; no prices are shown.');
       expect(calls.some((url) => url.includes('photon') || url.includes('/api/?'))).toBe(false);
+      // The usage table refusing the count (as a database does for a provider it has no row for) must not cost the answer.
+      const refused = vi.spyOn(store, 'recordUsage').mockRejectedValue(new Error('violates foreign key constraint'));
+      try {
+        const counted = await paid.inject({ method: 'GET', url: '/api/v1/food/search?q=honest%20indian&lng=150.92&lat=-33.69' });
+        expect(counted.statusCode).toBe(200);
+        expect(counted.json().data[0]).toMatchObject({ id: 'g:ChIJ9', name: 'Honest' });
+      } finally {
+        refused.mockRestore();
+      }
       // Google down: OpenStreetMap answers, and the paid call is recorded as a failure.
       calls.length = 0;
       answer = (url) =>

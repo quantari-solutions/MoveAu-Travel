@@ -378,3 +378,14 @@ describe('createdRelations', () => {
     expect(views).toEqual(['road_closures']);
   });
 });
+
+describe('provider registration', () => {
+  it('registers every provider whose requests are counted, so the usage table accepts them', async () => {
+    const store = new MemoryStore();
+    const sync = vi.spyOn(store, 'syncProviders');
+    await syncAllProviders(store);
+    const ids = sync.mock.calls[0]![0].map((descriptor) => descriptor.id);
+    for (const id of ['google-places', 'tomtom-traffic', 'anthropic-claude', 'spoken-voice']) expect(ids).toContain(id);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+});
