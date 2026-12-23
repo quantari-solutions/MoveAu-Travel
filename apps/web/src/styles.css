@@ -5121,8 +5121,48 @@ button.row:active {
 .week-chart-detail { margin: 6px 0 0; font-size: 13px; color: var(--text-muted); text-align: center; font-variant-numeric: tabular-nums; }
 .week-chart-detail strong { color: var(--text); }
 
-.mode-ring { display: flex; align-items: center; gap: 16px; margin: 0 0 16px; }
-.mode-ring-svg { width: 120px; height: 120px; flex: none; }
+/* Ring charts: a whole and its parts. Arcs carry the colour; every word stays in text colours. */
+.ring { position: relative; width: 168px; max-width: 60%; margin: 4px auto 14px; aspect-ratio: 1; }
+.ring-svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.ring-track { fill: none; stroke: var(--border); stroke-width: 16; }
+.ring-arc { fill: none; stroke-width: 16; stroke-linecap: butt; stroke-dasharray: 1; stroke-dashoffset: 0; transition: stroke-width 0.18s ease, opacity 0.18s ease; animation: ring-sweep 0.7s cubic-bezier(0.2, 0.7, 0.2, 1) backwards; }
+@keyframes ring-sweep { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+.ring-part.picked .ring-arc { stroke-width: 22; }
+.ring-part.dimmed .ring-arc { opacity: 0.4; }
+.ring-hit { fill: none; stroke: transparent; stroke-width: 34; cursor: pointer; pointer-events: stroke; outline: none; }
+.ring-hit:focus-visible { stroke: var(--secondary-tint); }
+.ring-middle { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; text-align: center; pointer-events: none; padding: 0 30px; }
+.ring-middle strong { white-space: nowrap; font-size: 19px; line-height: 1.1; font-weight: 800; color: var(--text); font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+.ring-middle span { font-size: 12px; font-weight: 600; color: var(--text-muted); }
+.ring-middle small { font-size: 11px; color: var(--text-faint); font-variant-numeric: tabular-nums; }
+.ring-none { margin: 0 0 8px; text-align: center; }
+.ring-hatch-ground { fill: color-mix(in srgb, var(--mode-drive) 45%, var(--bg-alt)); }
+.ring-hatch-line { fill: var(--mode-drive); }
+.spend-stroke.fuel { stroke: var(--mode-drive); }
+.spend-stroke.toll { stroke: url(#ring-hatch); }
+.spend-stroke.fare { stroke: var(--mode-transit); }
+.mode-bar-list.ring-list { gap: 2px; }
+.mode-bar-list.ring-list li { display: block; }
+.ring-row { display: grid; grid-template-columns: auto 1fr auto; align-items: center; column-gap: 10px; width: 100%; min-height: 48px; padding: 6px 8px; border: 0; border-radius: 12px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; box-sizing: border-box; }
+.ring-list li.picked .ring-row, .spend-list li.picked { background: var(--secondary-tint); }
+.spend-list li { border-radius: 12px; cursor: pointer; }
+.trend { margin-bottom: 18px; }
+.trend .week-col { cursor: pointer; outline: none; }
+.trend .week-col:focus-visible .chart-hit { fill: var(--secondary-tint); }
+.mode-fill.grow { transform-box: fill-box; transform-origin: bottom; animation: bar-grow 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) backwards; }
+@keyframes bar-grow { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+.chart-legend { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 14px; font-size: 12px; color: var(--text-muted); }
+.chart-legend li { display: inline-flex; align-items: center; gap: 6px; }
+.chart-key { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+/* Live: a line that moves with the traveller. */
+.live-strip { display: flex; align-items: center; gap: 8px; margin: 0 0 14px; padding: 10px 14px; border-radius: 14px; border: 1px solid var(--border-accent); background: var(--bg-alt); font-size: 14px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.live-strip strong { color: var(--text); font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; }
+.live-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--text-faint); flex: none; }
+.live-strip.moving .live-dot { background: var(--success, #0aac23); animation: live-pulse 1.6s ease-out infinite; }
+@keyframes live-pulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--success, #0aac23) 60%, transparent); } 100% { box-shadow: 0 0 0 9px transparent; } }
+@media (prefers-reduced-motion: reduce) {
+  .ring-arc, .mode-fill.grow, .live-strip.moving .live-dot { animation: none; }
+}
 .ring-track { fill: none; stroke: var(--bg-alt); stroke-width: 14; }
 .ring-part { fill: none; stroke-width: 14; }
 .ring-value { font-size: 12px; font-weight: 700; fill: var(--text); }
