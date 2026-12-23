@@ -4,7 +4,8 @@ import { headlines, lastWeekToDate, pickTip, relevantSections, type Headline, ty
 import { planLine, useMorningPlan } from '../morning';
 import { requestProfile } from '../profileNav';
 import { DEFAULT_DASHBOARD, dashboardLayout, type DashboardLayout, type DashSection, type Settings } from '../settings';
-import { useLocation } from '../location';
+import { isGuiding, useLocation } from '../location';
+import { arcPath, axisTop, recentWeeks, ringSegments, type WeekOf } from '../charts';
 import { useLiveShare } from '../liveShare';
 import { ShareSheet } from './ShareSheet';
 import { tap } from '../native';
@@ -28,6 +29,8 @@ import {
 const MODES: TripMode[] = ['drive', 'transit', 'walk', 'cycle'];
 const MODE_WORDS: Record<TripMode, string> = { drive: 'Driving', transit: 'Public transport', walk: 'Walking', cycle: 'Cycling' };
 const MODE_ICON: Record<TripMode, string> = { drive: 'drive', transit: 'public_transport', walk: 'walk', cycle: 'cycle' };
+/** Round a ring the last part meets the first, so cycling's orange is kept away from driving's yellow. */
+const RING_MODES: TripMode[] = ['drive', 'transit', 'cycle', 'walk'];
 const DAY_LETTERS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 
 /** The trip log, kept fresh while the tab is open. */
@@ -109,30 +112,206 @@ function WeekChart({ days, today }: { days: DaySummary[]; today: number }) {
   );
 }
 
-// ── How you travelled: one bar, one line each ───────────────────────────
+// ── Ring charts: a whole and its parts, tapped to read one part ─────────
 
-function ModeBar({ week }: { week: WeekSummary }) {
-  const used = MODES.filter((mode) => week.byMode[mode].seconds > 0);
-  if (!used.length || week.seconds <= 0) return null;
-  const share = (mode: TripMode) => Math.round((week.byMode[mode].seconds / week.seconds) * 100);
+interface RingPart {
+  key: string;
+  label: string;
+  value: number;
+  /** Colours the arc: a stroke class from styles.css. */
+  stroke: string;
+}
+
+/**
+ * A ring of up to a handful of parts. Tapping a part (or its line in the list
+ * beside it) picks it: the arc thickens and the middle reads that part. The
+ * middle is given by the caller, so the words stay in text colours. The arcs
+ * sweep in when first drawn, unless the phone asks for less motion.
+ */
+function Ring({ parts, picked, onPick, label, children }: { parts: RingPart[]; picked: string | null; onPick: (key: string | null) => void; label: string; children: ReactNode }) {
+  const size = 148;
+  const radius = 58;
+  const segments = ringSegments(parts.map((part) => part.value));
   return (
-    <section className="mode-bar" aria-label="How you travelled this week">
-      <div className="mode-bar-track" aria-hidden="true">
+    <div className="ring">
+      <svg viewBox={`0 0 ${size} ${size}`} className="ring-svg" role="group" aria-label={label}>
+        <defs>
+          <pattern id="ring-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+            <rect width="6" height="6" className="ring-hatch-ground" />
+            <rect width="3" height="6" className="ring-hatch-line" />
+          </pattern>
+        </defs>
+        <circle cx={size / 2} cy={size / 2} r={radius} className="ring-track" />
+        {parts.map((part, index) => {
+          const segment = segments[index]!;
+          if (segment.share <= 0) return null;
+          const d = arcPath(size / 2, size / 2, radius, segment.start, segment.end);
+          const on = picked === part.key;
+          const pick = () => { tap(); onPick(on ? null : part.key); };
+          return (
+            <g key={part.key} className={`ring-part${on ? ' picked' : picked ? ' dimmed' : ''}`}>
+              <path d={d} pathLength={1} className={`ring-arc ${part.stroke}`} style={{ animationDelay: `${index * 90}ms` }} />
+              <path
+                d={d}
+                className="ring-hit"
+                role="button"
+                tabIndex={0}
+                aria-pressed={on}
+                aria-label={`${part.label}: ${Math.round(segment.share * 100)} percent`}
+                onClick={pick}
+                onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); pick(); } }}
+              />
+            </g>
+          );
+        })}
+      </svg>
+      <div className="ring-middle" aria-live="polite">{children}</div>
+    </div>
+  );
+}
+
+// ── How you travelled: a ring, and a line each ──────────────────────────
+
+function ModeRing({ week, title }: { week: WeekSummary; title: string | null }) {
+  const [picked, setPicked] = useState<string | null>(null);
+  const used = RING_MODES.filter((mode) => week.byMode[mode].seconds > 0);
+  if (!used.length || week.seconds <= 0) return <p className="faint ring-none">No trips were recorded{title ? ` in ${title}` : ' this week'}.</p>;
+  const share = (mode: TripMode) => Math.round((week.byMode[mode].seconds / week.seconds) * 100);
+  const chosen = used.find((mode) => mode === picked) ?? null;
+  return (
+    <section className="ring-block" aria-label={`How you travelled${title ? ` in ${title}` : ' this week'}`}>
+      <Ring parts={used.map((mode) => ({ key: mode, label: MODE_WORDS[mode], value: week.byMode[mode].seconds, stroke: `mode-stroke ${mode}` }))} picked={chosen} onPick={setPicked} label="Share of your travelling time by way of travel">
+        {chosen ? (
+          <>
+            <strong>{share(chosen)}%</strong>
+            <span>{MODE_WORDS[chosen]}</span>
+            <small>{durationWords(week.byMode[chosen].seconds)}</small>
+          </>
+        ) : (
+          <>
+            <strong>{durationWords(week.seconds)}</strong>
+            <span>travelling</span>
+            <small>{trips(week.trips)}</small>
+          </>
+        )}
+      </Ring>
+      <ul className="mode-bar-list ring-list">
         {used.map((mode) => (
-          <span key={mode} className={`mode-bar-part mode-fill ${mode}`} style={{ flexGrow: week.byMode[mode].seconds }} />
-        ))}
-      </div>
-      <ul className="mode-bar-list">
-        {used.map((mode) => (
-          <li key={mode}>
-            <span className={`mode-badge ${mode}`} aria-hidden="true"><Icon name={mode === 'transit' ? rideIcon(week) : MODE_ICON[mode]} /></span>
-            <span className="mode-bar-name">{MODE_WORDS[mode]}</span>
-            <span className="mode-bar-share">{share(mode)}%</span>
-            <span className="mode-bar-figures">{trips(week.byMode[mode].trips)} · {durationWords(week.byMode[mode].seconds)}</span>
+          <li key={mode} className={chosen === mode ? 'picked' : ''}>
+            <button type="button" className="ring-row" aria-pressed={chosen === mode} onClick={() => { tap(); setPicked(chosen === mode ? null : mode); }}>
+              <span className={`mode-badge ${mode}`} aria-hidden="true"><Icon name={mode === 'transit' ? rideIcon(week) : MODE_ICON[mode]} /></span>
+              <span className="mode-bar-name">{MODE_WORDS[mode]}</span>
+              <span className="mode-bar-share">{share(mode)}%</span>
+              <span className="mode-bar-figures">{trips(week.byMode[mode].trips)} · {durationWords(week.byMode[mode].seconds)} · {distanceWords(week.byMode[mode].metres)}</span>
+            </button>
           </li>
         ))}
       </ul>
     </section>
+  );
+}
+
+// ── Six weeks: tap a week to look at it ─────────────────────────────────
+
+const weekName = (week: WeekOf) => (week.current ? 'This week' : `Week of ${new Date(week.from).toLocaleDateString('en-AU', { day: 'numeric', month: 'short' })}`);
+
+function Trend({ weeks, picked, onPick }: { weeks: WeekOf[]; picked: number; onPick: (index: number) => void }) {
+  const width = 320;
+  const height = 150;
+  const base = 122;
+  const plot = 100;
+  const slot = width / weeks.length;
+  const bar = 26;
+  const top = axisTop(Math.max(...weeks.map((week) => week.summary.seconds)), 60 * 60);
+  const scale = (seconds: number) => (seconds / top) * plot;
+  const chosen = weeks[picked] ?? weeks[weeks.length - 1]!;
+  return (
+    <section className="week-chart trend" aria-label="Time travelling in each of the last six weeks">
+      <svg viewBox={`0 0 ${width} ${height}`} className="week-chart-svg" role="group" aria-label="Six weeks of travelling time. Pick a week to look at it.">
+        <line x1="0" x2={width} y1={base - plot} y2={base - plot} className="chart-grid" />
+        <line x1="0" x2={width} y1={base - plot / 2} y2={base - plot / 2} className="chart-grid" />
+        <text x="2" y={base - plot - 4} className="chart-axis">{durationWords(top)}</text>
+        <line x1="0" x2={width} y1={base} y2={base} className="chart-base" />
+        {weeks.map((week, index) => {
+          const x = index * slot + (slot - bar) / 2;
+          const parts = MODES.filter((mode) => week.summary.byMode[mode].seconds > 0);
+          let y = base;
+          const pick = () => { tap(); onPick(index); };
+          return (
+            <g
+              key={week.from}
+              className={`week-col${index === picked ? ' picked' : ''}${week.current ? ' today' : ''}`}
+              role="button"
+              tabIndex={0}
+              aria-pressed={index === picked}
+              aria-label={`${weekName(week)}: ${week.summary.trips ? `${trips(week.summary.trips)}, ${durationWords(week.summary.seconds)}` : 'no trips'}`}
+              onClick={pick}
+              onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); pick(); } }}
+            >
+              <rect x={index * slot} y="0" width={slot} height={height} className="chart-hit" />
+              {parts.map((mode, part) => {
+                const h = Math.max(scale(week.summary.byMode[mode].seconds) - (part ? 2 : 0), 2);
+                y -= h + (part ? 2 : 0);
+                const last = part === parts.length - 1;
+                return last ? <path key={mode} d={roundedTop(x, y, bar, h, 4)} className={`mode-fill ${mode} grow`} style={{ animationDelay: `${index * 60}ms` }} /> : <rect key={mode} x={x} y={y} width={bar} height={h} className={`mode-fill ${mode} grow`} style={{ animationDelay: `${index * 60}ms` }} />;
+              })}
+              {!parts.length ? <rect x={x} y={base - 2} width={bar} height="2" rx="1" className="chart-empty" /> : null}
+              <text x={index * slot + slot / 2} y={height - 6} textAnchor="middle" className="chart-day">{week.current ? 'Now' : new Date(week.from).toLocaleDateString('en-AU', { day: 'numeric', month: 'numeric' })}</text>
+            </g>
+          );
+        })}
+      </svg>
+      <p className="week-chart-detail" aria-live="polite">
+        <strong>{weekName(chosen)}</strong>
+        {chosen.summary.trips ? ` · ${trips(chosen.summary.trips)} · ${durationWords(chosen.summary.seconds)} · ${distanceWords(chosen.summary.metres)}${chosen.summary.spendCents !== null ? ` · ${dollarsWords(chosen.summary.spendCents)}` : ''}` : ' · no trips'}
+      </p>
+      <ul className="chart-legend" aria-hidden="true">
+        {MODES.filter((mode) => weeks.some((week) => week.summary.byMode[mode].seconds > 0)).map((mode) => (
+          <li key={mode}><span className={`chart-key mode-fill ${mode}`} />{MODE_WORDS[mode]}</li>
+        ))}
+      </ul>
+      <table className="sr-only">
+        <caption>Trips in each of the last six weeks</caption>
+        <thead><tr><th>Week</th><th>Trips</th><th>Time</th><th>Distance</th></tr></thead>
+        <tbody>
+          {weeks.map((week) => (
+            <tr key={week.from}><td>{weekName(week)}</td><td>{week.summary.trips}</td><td>{durationWords(week.summary.seconds)}</td><td>{distanceWords(week.summary.metres)}</td></tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
+// ── Live: what is happening now ─────────────────────────────────────────
+
+/** A line that moves with the traveller: their speed while moving, a trip under way, or today so far. */
+function LiveStrip({ log }: { log: LoggedTrip[] }) {
+  const { fix } = useLocation();
+  // The clock ticks so "today" rolls over and the line never goes stale while the tab is open.
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    const timer = setInterval(() => setTick((tick) => tick + 1), 30_000);
+    return () => clearInterval(timer);
+  }, []);
+  const midnight = new Date();
+  midnight.setHours(0, 0, 0, 0);
+  const today = log.filter((trip) => trip.startedAt >= midnight.getTime());
+  const metres = today.reduce((sum, trip) => sum + trip.metres, 0);
+  const moving = fix && fix.speed !== null && fix.speed >= 1 && Date.now() - fix.at < 15_000 ? Math.round(fix.speed * 3.6) : null;
+  const words = isGuiding()
+    ? 'Trip under way. It is added here when you finish.'
+    : moving !== null
+      ? `On the move at ${moving} km/h`
+      : today.length
+        ? `Today: ${trips(today.length)}, ${distanceWords(metres)}`
+        : 'No trips yet today';
+  return (
+    <p className={`live-strip${moving !== null || isGuiding() ? ' moving' : ''}`} role="status">
+      <span className="live-dot" aria-hidden="true" />
+      <strong>Live</strong>
+      <span>{words}</span>
+    </p>
   );
 }
 
@@ -254,10 +433,12 @@ export function spendParts(thisWeek: WeekSummary, lastWeek: WeekSummary, electri
 }
 
 function Spend({ thisWeek, lastWeek, electric }: { thisWeek: WeekSummary; lastWeek: WeekSummary; electric: boolean }) {
+  const [picked, setPicked] = useState<string | null>(null);
   const parts = spendParts(thisWeek, lastWeek, electric);
   if (!parts.length) return null;
   const known = parts.filter((part) => part.now !== null && part.now > 0);
   const total = thisWeek.spendCents;
+  const chosen = known.find((part) => part.key === picked) ?? null;
   return (
     <section className="spend" aria-label="What you spent this week">
       <div className="spend-head">
@@ -269,16 +450,25 @@ function Spend({ thisWeek, lastWeek, electric }: { thisWeek: WeekSummary; lastWe
           </span>
         ) : null}
       </div>
-      {known.length && total ? (
-        <div className="spend-bar" aria-hidden="true">
-          {known.map((part) => (
-            <span key={part.key} className={`spend-part ${part.key}`} style={{ flexGrow: part.now ?? 0 }} />
-          ))}
-        </div>
+      {known.length > 1 && total ? (
+        <Ring parts={known.map((part) => ({ key: part.key, label: part.label, value: part.now ?? 0, stroke: `spend-stroke ${part.key}` }))} picked={chosen?.key ?? null} onPick={setPicked} label="What your spending went on">
+          {chosen ? (
+            <>
+              <strong>{dollarsWords(chosen.now ?? 0)}</strong>
+              <span>{chosen.label}</span>
+              <small>{Math.round(((chosen.now ?? 0) / total) * 100)}% of the total</small>
+            </>
+          ) : (
+            <>
+              <strong>{dollarsWords(total)}</strong>
+              <span>this week</span>
+            </>
+          )}
+        </Ring>
       ) : null}
       <ul className="spend-list">
         {parts.map((part) => (
-          <li key={part.key}>
+          <li key={part.key} className={chosen?.key === part.key ? 'picked' : ''} onClick={() => { if (part.now) { tap(); setPicked(chosen?.key === part.key ? null : part.key); } }}>
             <span className={`spend-swatch ${part.key}`} aria-hidden="true"><Icon name={part.icon} /></span>
             <span className="spend-main">
               <span className="spend-name">{part.label}</span>
@@ -491,6 +681,10 @@ export function DashboardSections({ settings, update, go, nearby, places }: { se
   const plan = useMorningPlan();
   const [customising, setCustomising] = useState(false);
   const now = Date.now();
+  // Six weeks to look back over; the one tapped in the trend is the one the ring shows.
+  const weeks = recentWeeks(log, now);
+  const [week, setWeek] = useState(weeks.length - 1);
+  const shownWeek = weeks[week] ?? weeks[weeks.length - 1]!;
   const { thisWeek, lastWeek, from } = thisAndLastWeek(log, now);
   // Last week up to this same day and time: a part week is only ever compared with the same part of the one before.
   const toDate = lastWeekToDate(log, now);
@@ -502,7 +696,8 @@ export function DashboardSections({ settings, update, go, nearby, places }: { se
     ...(relevant.today ? [] : (['today'] as DashSection[])),
     ...(thisWeek.trips ? [] : (['numbers'] as DashSection[])),
     ...(tip ? [] : (['tip'] as DashSection[])),
-    ...(relevant.modes ? [] : (['modes'] as DashSection[])),
+    // The trend looks back six weeks, so it shows whenever any of them had a trip.
+    ...(weeks.some((item) => item.summary.trips > 0) ? [] : (['modes'] as DashSection[])),
     ...(relevant.details ? [] : (['details'] as DashSection[])),
     ...(places ? [] : (['places'] as DashSection[])),
   ];
@@ -515,7 +710,12 @@ export function DashboardSections({ settings, update, go, nearby, places }: { se
     today: line ? <Today line={line} warning={plan?.warnings[0] ?? null} onOpen={() => act('routine')} /> : null,
     numbers: <Numbers list={headlines(thisWeek, lastWeek, settings.weeklyBudget, toDate)} />,
     tip: tip ? <TipCard tip={tip} onAction={act} /> : null,
-    modes: <ModeBar week={thisWeek} />,
+    modes: (
+      <>
+        <Trend weeks={weeks} picked={week} onPick={setWeek} />
+        <ModeRing key={shownWeek.from} week={shownWeek.summary} title={shownWeek.current ? null : weekName(shownWeek).replace('Week', 'the week')} />
+      </>
+    ),
     safety: <SafetyActions />,
     details: <Details log={log} thisWeek={thisWeek} lastWeek={toDate} from={from} electric={settings.vehicleKind === 'electric'} />,
     nearby,
@@ -530,6 +730,7 @@ export function DashboardSections({ settings, update, go, nearby, places }: { se
           <Icon name="edit" /> Customise
         </button>
       </div>
+      <LiveStrip log={log} />
       {customising ? <Customise layout={layout} empty={empty} onChange={(dashboard) => update({ dashboard })} onDone={() => setCustomising(false)} /> : null}
       {shown.map((section) =>
         section === 'nearby' || section === 'places' ? (
