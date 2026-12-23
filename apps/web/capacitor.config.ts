@@ -27,6 +27,8 @@ const config: CapacitorConfig = {
   android: {
     backgroundColor: '#050508',
     allowMixedContent: false,
+    // The background location plugin needs this: without it Android stops position updates after five minutes in the background.
+    useLegacyBridge: true,
     webContentsDebuggingEnabled: false,
   },
   plugins: {

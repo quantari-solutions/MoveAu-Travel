@@ -42,7 +42,7 @@ Android and iPhone builds share one number: `0.2.<number of commits on the branc
 
 ## Location
 
-MoveAU asks for precise location the first time it opens. It follows your position while the app is open (about once a second, like a navigation app), and stops when the app goes to the background. It does not track you in the background.
+MoveAU asks for precise location the first time it opens. It follows your position while the app is open (about once a second, like a navigation app), and stops when the app goes to the background. The one exception (from 23 Dec 2026) is a trip being guided: turn-by-turn directions and a live ride carry on with the app in the background or the screen off, behind Android's "MoveAU is guiding your trip" notice, and stop when the trip ends. **Not yet tried on a real phone.** Some phones' battery savers stop background apps regardless; if directions stop, set MoveAU's battery use to Unrestricted in Android settings.
 
 ## Not done yet
 

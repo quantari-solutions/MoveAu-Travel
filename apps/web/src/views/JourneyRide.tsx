@@ -7,7 +7,7 @@ import { legLine } from '../board';
 import { Icon } from '../components';
 import { recordProblem } from '../diagnostics';
 import { clock } from '../format';
-import { startLocation, useLocation } from '../location';
+import { setGuiding, startLocation, useLocation } from '../location';
 import { basemapChoices } from '../mapStyle';
 import { shortDistance } from '../nav';
 import { tap } from '../native';
@@ -218,6 +218,9 @@ export function JourneyRide({ request, theme, onClose }: { request: RideRequest;
   useEffect(() => {
     if (mode !== 'live') return;
     void startLocation();
+    // The live ride carries on with the app in the background, in the installed app.
+    setGuiding(true);
+    return () => setGuiding(false);
   }, [mode]);
   useEffect(() => {
     if (!ready || mode !== 'live') return;
