@@ -25,7 +25,7 @@ import { BODY, bodyRing, stepDrawn, type LngLat as Point } from '../liveVehicles
 import { headFor, LEVEL_LABEL_LAYER, LEVEL_LABEL_SOURCE, LEVEL_STACK_LAYER, LEVEL_STACK_SOURCE, levelLabelLayer, levelLabels, levelStack, levelStackLayer, styleFont } from '../parkingLevels';
 import { vehicleKeyOf, type OnBoard } from '../onboard';
 import { applySatellite, SATELLITE_LAYER, satelliteNote } from '../satellite';
-import { CAR_LAYER, carColourHex, carScale, carShown, isDriving } from '../carBody';
+import { CAR_LAYER, carColourHex, carScale, carShown, isDriving, navCourse } from '../carBody';
 import type { CarLayer } from '../carLayer3d';
 import { Directions } from './Directions';
 import { ShareSheet } from './ShareSheet';
@@ -377,11 +377,13 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
     // Driving: the dot gives way to the car, which turns to the heading and glides with the same motion.
     // The car stays through stops: a red light must not turn it back into a dot.
     if (isDriving(fix, ridingRef.current)) current.lastDrivenAt = Date.now();
-    const driving = carShown(isDriving(fix, ridingRef.current), ridingRef.current, navigatingRef.current, current.lastDrivenAt ?? null, Date.now());
+    const driving = carShown(isDriving(fix, ridingRef.current), ridingRef.current, navigatingRef.current, current.lastDrivenAt ?? null, Date.now(), navCourse.driving);
     current.element.classList.toggle('driving', driving);
     const colour = carColourHex(settingsRef.current.carColour);
-    const fromHeading = current.heading ?? fix.heading ?? 0;
-    const toHeading = fix.heading ?? fromHeading;
+    // Without a heading from the phone, a guided drive points the car along its route.
+    const course = navigatingRef.current && navCourse.driving ? navCourse.bearing : null;
+    const fromHeading = current.heading ?? fix.heading ?? course ?? 0;
+    const toHeading = fix.heading ?? course ?? fromHeading;
     // Turn the short way round.
     const turn = ((toHeading - fromHeading + 540) % 360) - 180;
     const step = (now: number) => {
@@ -403,7 +405,7 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
       const compass = followRef.current === 'compass';
       map.easeTo({ center: to, duration, easing: ease, ...(compass ? { bearing: fix.heading ?? map.getBearing(), pitch: 50 } : {}), essential: true });
     }
-  }, [fix, placeAccuracy]);
+  }, [fix, placeAccuracy, navigating]);
 
   // The first position found: go there, unless something else was asked for.
   const centred = useRef(false);

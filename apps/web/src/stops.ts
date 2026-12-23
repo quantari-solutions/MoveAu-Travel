@@ -24,6 +24,25 @@ export function moveStop<T>(stops: T[], index: number, step: -1 | 1): T[] {
   return next;
 }
 
+/**
+ * The trip's points (the stops, then the destination) with one taken out and
+ * put back at another place: whatever ends up last is the destination.
+ * Unchanged when either index is outside the list.
+ */
+export function movePoint<T>(points: T[], from: number, to: number): T[] {
+  if (from === to || from < 0 || to < 0 || from >= points.length || to >= points.length) return points;
+  const next = [...points];
+  const [moved] = next.splice(from, 1);
+  next.splice(to, 0, moved!);
+  return next;
+}
+
+/** Which row a dragged row is over, from how far it has been dragged and how tall a row is. */
+export function dragTarget(from: number, draggedPx: number, rowPx: number, count: number): number {
+  if (rowPx <= 0) return from;
+  return Math.max(0, Math.min(count - 1, from + Math.round(draggedPx / rowPx)));
+}
+
 /** The point the given distance along a line, for searching ahead of the driver. */
 export function pointAlong(line: Array<[number, number]>, metres: number): { lng: number; lat: number } | null {
   if (!line.length) return null;

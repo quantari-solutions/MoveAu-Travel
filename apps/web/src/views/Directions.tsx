@@ -27,6 +27,7 @@ import {
   cameraWarnDistance,
   cameraWords,
   camerasAhead,
+  bearing,
   canRecheck,
   closuresAhead, closuresOn,
   cumulative,
@@ -44,6 +45,7 @@ import {
   speedLimitAt,
   spokenDistance,
   track,
+  travelledLine,
   turnSymbol,
   updateLive,
   worthOffering,
@@ -51,11 +53,12 @@ import {
   type Progress,
   type Tracker,
 } from '../nav';
+import { navCourse } from '../carBody';
 import { onBack, tap } from '../native';
 import { farWords, instantPlaces, matchScore, placeKind, placesCredit, rankPlaces, ratingLine, ratingWord, SEARCH_DEBOUNCE_MS, searchPlaces } from '../places';
 import { foodToSend, opalCardToSend, type Settings } from '../settings';
 import { useSpeech } from '../voice';
-import { bestStopAlong, insertByRoute, MAX_STOPS, moveStop, pointAlong, spokenQuery, stopLetter, stopsReached } from '../stops';
+import { bestStopAlong, dragTarget, insertByRoute, MAX_STOPS, movePoint, pointAlong, spokenQuery, stopLetter, stopsReached } from '../stops';
 import { useCommands, type Command, type CommandResult } from '../commands';
 import { requestTrip } from '../mapFocus';
 import { cellKey, cellsAlong, nextSign, SIGN_NAMES, signImageUrl, signsInCell, signsOnRoute, signWarnDistance, type RoadSign, type SignOnRoute } from '../roadSigns';
@@ -78,7 +81,17 @@ const FOOD_CARD_MS = 12_000;
 const FOOD_AHEAD_M = 3_000;
 const SOURCE = 'moveau-route';
 const TRAFFIC_SOURCE = 'moveau-route-traffic';
-const LAYERS = ['route-alt', 'route-casing', 'route-main', 'route-traffic'];
+const DONE_SOURCE = 'moveau-route-done';
+const LAYERS = ['route-alt', 'route-casing', 'route-main', 'route-traffic', 'route-done'];
+const NO_LINE: FeatureCollection = { type: 'FeatureCollection', features: [] };
+/** Greys the part of the route already driven. */
+function drawTravelled(map: MapLibreMap, line: Array<[number, number]>): void {
+  try {
+    (map.getSource(DONE_SOURCE) as GeoJSONSource | undefined)?.setData(line.length > 1 ? { type: 'FeatureCollection', features: [{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: line } }] } : NO_LINE);
+  } catch {
+    // The style is being replaced; the next position draws it.
+  }
+}
 /** How close an incident must be to the line to count as on the route. */
 const NEAR_ROUTE = { drive: 150, walk: 60, cycle: 60 } as const;
 
@@ -171,10 +184,13 @@ function drawRoutes(map: MapLibreMap, routes: Route[], selected: number): void {
   if (source) {
     source.setData(data);
     (map.getSource(TRAFFIC_SOURCE) as GeoJSONSource | undefined)?.setData(traffic);
+    // A new or changed route starts where the traveller is: nothing of it is behind them yet.
+    (map.getSource(DONE_SOURCE) as GeoJSONSource | undefined)?.setData(NO_LINE);
     return;
   }
   map.addSource(SOURCE, { type: 'geojson', data });
   map.addSource(TRAFFIC_SOURCE, { type: 'geojson', data: traffic });
+  map.addSource(DONE_SOURCE, { type: 'geojson', data: NO_LINE });
   const beforeLabels = map.getStyle().layers.find((layer) => layer.type === 'symbol')?.id;
   const width = (base: number): ExpressionSpecification => ['interpolate', ['linear'], ['zoom'], 8, base * 0.5, 14, base, 18, base * 1.5];
   map.addLayer({ id: 'route-alt', type: 'line', source: SOURCE, filter: ['!', ['get', 'selected']], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#7f95b5', 'line-width': width(6), 'line-opacity': 0.85 } }, beforeLabels);
@@ -182,6 +198,8 @@ function drawRoutes(map: MapLibreMap, routes: Route[], selected: number): void {
   map.addLayer({ id: 'route-main', type: 'line', source: SOURCE, filter: ['get', 'selected'], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#2f7cf6', 'line-width': width(6.5) } }, beforeLabels);
   // Slow stretches of the chosen route, on top of it: amber when slow, orange when slower, red when barely moving.
   map.addLayer({ id: 'route-traffic', type: 'line', source: TRAFFIC_SOURCE, layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'colour'], 'line-width': width(6.5) } }, beforeLabels);
+  // The part already driven, greyed over everything else of the route.
+  map.addLayer({ id: 'route-done', type: 'line', source: DONE_SOURCE, layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#9aa3b2', 'line-width': width(10) } }, beforeLabels);
 }
 
 function clearRoutes(map: MapLibreMap): void {
@@ -189,6 +207,7 @@ function clearRoutes(map: MapLibreMap): void {
     for (const id of LAYERS) if (map.getLayer(id)) map.removeLayer(id);
     if (map.getSource(SOURCE)) map.removeSource(SOURCE);
     if (map.getSource(TRAFFIC_SOURCE)) map.removeSource(TRAFFIC_SOURCE);
+    if (map.getSource(DONE_SOURCE)) map.removeSource(DONE_SOURCE);
   } catch {
     // The style is being replaced, which removes them anyway.
   }
@@ -242,6 +261,8 @@ export function Directions({
   const [to, setTo] = useState<Place | null>(initialDestination);
   const [from, setFrom] = useState<Place | null>(null);
   const [editing, setEditing] = useState<'to' | 'from' | 'stop'>('to');
+  /** A stop or the destination being dragged to another place in the trip. */
+  const [drag, setDrag] = useState<{ index: number; over: number; dy: number; startY: number; row: number } | null>(null);
   /** Stops on the way, in order, not yet reached. */
   const [stops, setStops] = useState<Place[]>([]);
   const stopsRef = useRef(stops);
@@ -734,6 +755,8 @@ export function Directions({
     setRoutes([route]);
     setSelected(0);
     setStage('navigate');
+    navCourse.driving = route.mode === 'drive';
+    navCourse.bearing = route.geometry.length > 1 ? bearing(route.geometry[0]!, route.geometry[1]!) : null;
     onNavigating(true);
     const first = route.steps[0];
     say(first ? (first.spokenBefore ?? first.instruction) : null);
@@ -747,12 +770,19 @@ export function Directions({
     setCameraCard(null);
     setOffer(null);
     setStage('preview');
+    navCourse.driving = false;
+    navCourse.bearing = null;
+    if (map) drawTravelled(map, []);
     onNavigating(false);
     if (map) map.easeTo({ padding: { top: 0, bottom: 0, left: 0, right: 0 }, pitch: 0, bearing: 0, duration: 500 });
   }, [map, onNavigating, speech.cancel, finishTrip]);
 
   // Leaving the map while navigating ends the guidance cleanly.
-  useEffect(() => () => onNavigating(false), [onNavigating]);
+  useEffect(() => () => {
+    navCourse.driving = false;
+    navCourse.bearing = null;
+    onNavigating(false);
+  }, [onNavigating]);
   // Leaving mid-trip still logs what was travelled.
   useEffect(() => () => finishTrip(false), [finishTrip]);
 
@@ -1096,6 +1126,10 @@ export function Directions({
           say(`Coming up in ${spokenDistance(coming.metresAlong - now.snap.metresAlong)}: ${coming.pick.place.name}${coming.pick.why[0] ? `, ${coming.pick.why[0].replace(/, (your first choice|which you like)$/, '')}` : ''}.`);
         }
       }
+    }
+    if (!now.offRoute) {
+      navCourse.bearing = now.routeBearing;
+      if (map) drawTravelled(map, travelledLine(route.geometry, now.snap));
     }
     if (map && !paused) {
       map.easeTo({
@@ -1518,31 +1552,90 @@ export function Directions({
     );
   }
 
+  // The stops and the destination are one list to arrange: whatever is put last becomes the destination.
+  const points = to ? [...stops, to] : stops;
+  const reorder = (fromIndex: number, toIndex: number) => {
+    const next = movePoint(points, fromIndex, toIndex);
+    if (next === points || !to) return;
+    tap();
+    setStops(next.slice(0, -1));
+    setTo(next[next.length - 1]!);
+  };
+
   const fields = (
     <div className="dir-fields">
       <button type="button" className={`dir-field${stage === 'search' && editing === 'from' ? ' active' : ''}`} onClick={() => { setEditing('from'); setStage('search'); }}>
         <span className="dir-dot from" aria-hidden="true" />
         <span className="dir-label">{from ? from.name : 'Your location'}</span>
       </button>
-      {stops.map((stop, index) => (
-        <div key={`${stop.name}|${stop.location.lng},${stop.location.lat}`} className="dir-field dir-stop">
-          <span className="stop-letter" aria-hidden="true">{stopLetter(index)}</span>
-          <span className="dir-label">{stop.name}</span>
-          <button type="button" className="icon-btn small" aria-label={`Move ${stop.name} earlier`} disabled={index === 0} onClick={() => { tap(); setStops((current) => moveStop(current, index, -1)); }}>
-            <Icon name="chevron" />
-          </button>
-          <button type="button" className="icon-btn small down" aria-label={`Move ${stop.name} later`} disabled={index === stops.length - 1} onClick={() => { tap(); setStops((current) => moveStop(current, index, 1)); }}>
-            <Icon name="chevron" />
-          </button>
-          <button type="button" className="icon-btn small" aria-label={`Remove stop ${stop.name}`} onClick={() => { tap(); setStops((current) => current.filter((_, at) => at !== index)); }}>
-            <Icon name="close" />
-          </button>
-        </div>
-      ))}
-      <button type="button" className={`dir-field${stage === 'search' && editing === 'to' ? ' active' : ''}`} onClick={() => { setEditing('to'); setStage('search'); }}>
-        <span className="dir-dot to" aria-hidden="true" />
-        <span className={`dir-label${to ? '' : ' faint'}`}>{to ? to.name : 'Choose a destination'}</span>
-      </button>
+      {to && stops.length ? (
+        points.map((point, index) => {
+          const last = index === points.length - 1;
+          const dragged = drag?.index === index;
+          // The other rows make room where the dragged row would land.
+          const shift = drag && !dragged ? (drag.index < index && index <= drag.over ? -1 : drag.over <= index && index < drag.index ? 1 : 0) : 0;
+          return (
+            <div
+              key={`${point.name}|${point.location.lng},${point.location.lat}`}
+              className={`dir-field dir-stop${dragged ? ' dragging' : ''}`}
+              style={dragged ? { transform: `translateY(${drag.dy}px)` } : shift ? { transform: `translateY(${shift * drag!.row}px)` } : undefined}
+            >
+              <span
+                className="dir-grip"
+                role="button"
+                tabIndex={0}
+                aria-label={`Drag ${point.name} to reorder. Arrow up and arrow down also move it`}
+                onPointerDown={(event) => {
+                  const row = event.currentTarget.parentElement;
+                  if (!row) return;
+                  event.preventDefault();
+                  event.currentTarget.setPointerCapture(event.pointerId);
+                  tap();
+                  setDrag({ index, over: index, dy: 0, startY: event.clientY, row: row.getBoundingClientRect().height + 6 });
+                }}
+                onPointerMove={(event) => {
+                  if (!drag || drag.index !== index) return;
+                  const dy = event.clientY - drag.startY;
+                  setDrag({ ...drag, dy, over: dragTarget(index, dy, drag.row, points.length) });
+                }}
+                onPointerUp={() => {
+                  if (!drag || drag.index !== index) return;
+                  setDrag(null);
+                  reorder(index, drag.over);
+                }}
+                onPointerCancel={() => setDrag(null)}
+                onKeyDown={(event) => {
+                  if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+                  event.preventDefault();
+                  reorder(index, index + (event.key === 'ArrowUp' ? -1 : 1));
+                }}
+              >
+                <span aria-hidden="true" />
+              </span>
+              {last ? <span className="dir-dot to" aria-hidden="true" /> : <span className="stop-letter" aria-hidden="true">{stopLetter(index)}</span>}
+              <button type="button" className="dir-label dir-point-name" onClick={() => { if (last) { setEditing('to'); setStage('search'); } }} aria-label={last ? `Destination: ${point.name}. Change` : `Stop ${stopLetter(index)}: ${point.name}`}>
+                {point.name}
+              </button>
+              <button type="button" className="icon-btn small up" aria-label={`Move ${point.name} earlier`} disabled={index === 0} onClick={() => reorder(index, index - 1)}>
+                <Icon name="chevron" />
+              </button>
+              <button type="button" className="icon-btn small down" aria-label={`Move ${point.name} later`} disabled={last} onClick={() => reorder(index, index + 1)}>
+                <Icon name="chevron" />
+              </button>
+              {last ? null : (
+                <button type="button" className="icon-btn small" aria-label={`Remove stop ${point.name}`} onClick={() => { tap(); setStops((current) => current.filter((_, at) => at !== index)); }}>
+                  <Icon name="close" />
+                </button>
+              )}
+            </div>
+          );
+        })
+      ) : (
+        <button type="button" className={`dir-field${stage === 'search' && editing === 'to' ? ' active' : ''}`} onClick={() => { setEditing('to'); setStage('search'); }}>
+          <span className="dir-dot to" aria-hidden="true" />
+          <span className={`dir-label${to ? '' : ' faint'}`}>{to ? to.name : 'Choose a destination'}</span>
+        </button>
+      )}
       {to && mode === 'drive' && stops.length < MAX_STOPS ? (
         <button type="button" className={`dir-add-stop${stage === 'search' && editing === 'stop' ? ' active' : ''}`} onClick={() => { tap(); setEditing('stop'); setStage('search'); }}>
           <span aria-hidden="true">+</span> Add stop

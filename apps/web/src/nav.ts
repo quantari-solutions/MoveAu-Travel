@@ -38,6 +38,12 @@ export interface Snap {
   segment: number;
 }
 
+/** The part of the line already covered: from its start to the snapped position. Empty before any of it is. */
+export function travelledLine(line: Point[], snap: Pick<Snap, 'point' | 'segment' | 'metresAlong'>): Point[] {
+  if (line.length < 2 || snap.metresAlong <= 0) return [];
+  return [...line.slice(0, Math.min(snap.segment, line.length - 1) + 1), snap.point];
+}
+
 /**
  * The nearest point of the line to `point`, searching only from segment
  * `from` onwards when given (so a route that doubles back is not confused).
