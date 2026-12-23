@@ -9,7 +9,7 @@ import { SuburbIndex } from '../src/suburbs';
 import { bestMatchFirst, googleFirst, matchScore, mergePlaces, nearFirst, PLACES_PARTIAL_NOTICE, stopWords, topPlaces, withPostcode } from '../src/routes/directions';
 import { GooglePlaces } from '../src/google-places';
 import { GoogleRoutes } from '../src/google-routes';
-import { decodePolyline, eateriesFromPhoton, incidentsAlong, metresBetween, nearestOnLine, placesFromPhoton, routeFromTrip, speedZonesFromTrace, traceRequest, valhallaRequest, type PhotonResponse } from '../src/routing';
+import { decodePolyline, eateriesFromPhoton, incidentsAlong, metresBetween, nearestOnLine, placesFromPhoton, routeFromTrip, lanesFromValhalla, laneTraceRequest, withTracedLanes, speedZonesFromTrace, traceRequest, valhallaRequest, type PhotonResponse } from '../src/routing';
 
 const NOW = Date.parse('2026-12-07T22:00:00.000Z');
 
@@ -708,3 +708,45 @@ describe('Google Places as the default source', () => {
     expect(googleFirst([], others)).toEqual(others);
   });
 });
+
+describe('lane guidance from the router', () => {
+  // Valhalla's bits: through 2, left 8, right 64, none 1.
+  it('reads the arrows and which lanes to use, left to right', () => {
+    expect(lanesFromValhalla([{ directions: 8, active: 8 }, { directions: 8 | 2, valid: 8 }, { directions: 2 }, { directions: 64 }])).toEqual([
+      { arrows: ['left'], use: 'take', go: 'left' },
+      { arrows: ['left', 'through'], use: 'ok', go: 'left' },
+      { arrows: ['through'], use: 'no', go: null },
+      { arrows: ['right'], use: 'no', go: null },
+    ]);
+  });
+  it('gives nothing when the lanes would not help', () => {
+    expect(lanesFromValhalla(undefined)).toBeNull();
+    expect(lanesFromValhalla([{ directions: 2, active: 2 }])).toBeNull();
+    expect(lanesFromValhalla([{ directions: 2 }, { directions: 2 }])).toBeNull();
+    expect(lanesFromValhalla([{ directions: 2, active: 2 }, { directions: 2, valid: 2 }])).toBeNull();
+  });
+  it('asks for lanes on a drive only, and puts them on the step', () => {
+    expect(valhallaRequest({ lng: 151, lat: -33.8 }, { lng: 151.1, lat: -33.9 }, 'drive', 0)).toMatchObject({ turn_lanes: true });
+    expect(valhallaRequest({ lng: 151, lat: -33.8 }, { lng: 151.1, lat: -33.9 }, 'cycle', 0)).not.toHaveProperty('turn_lanes');
+    const withLanes = { ...TRIP, legs: [{ ...TRIP.legs[0]!, maneuvers: TRIP.legs[0]!.maneuvers.map((maneuver, index) => (index === 1 ? { ...maneuver, lanes: [{ directions: 2 }, { directions: 64, active: 64 }] } : maneuver)) }] };
+    expect(routeFromTrip(withLanes, 'drive').steps[1]!.lanes).toEqual([{ arrows: ['through'], use: 'no', go: null }, { arrows: ['right'], use: 'take', go: 'right' }]);
+    expect(routeFromTrip(withLanes, 'walk').steps[1]!.lanes).toBeUndefined();
+    expect(routeFromTrip(TRIP, 'drive').steps.every((step) => step.lanes === undefined)).toBe(true);
+  });
+  it("puts a matched trace's lanes on another router's step at the same place only", () => {
+    const route = routeFromTrip(TRIP, 'drive');
+    const trace = { trip: { ...TRIP, legs: [{ ...TRIP.legs[0]!, maneuvers: TRIP.legs[0]!.maneuvers.map((maneuver, index) => (index === 1 ? { ...maneuver, lanes: [{ directions: 2 }, { directions: 64, active: 64 }] } : maneuver)) }] } };
+    const laned = withTracedLanes(route.steps, route.geometry, trace);
+    expect(laned[1]!.lanes).toHaveLength(2);
+    expect(laned.filter((step) => step.lanes)).toHaveLength(1);
+    // The same trace against a line somewhere else matches nothing.
+    const moved = route.geometry.map(([lng, lat]) => [lng + 0.01, lat] as [number, number]);
+    expect(withTracedLanes(route.steps, moved, trace).some((step) => step.lanes)).toBe(false);
+    // A step turning the other way keeps no lanes.
+    const other = route.steps.map((step, index) => (index === 1 ? { ...step, type: side(step.type) === 'right' ? 15 : 10 } : step));
+    const flipped = { trip: { ...trace.trip, legs: [{ ...trace.trip.legs[0]!, maneuvers: trace.trip.legs[0]!.maneuvers.map((maneuver, index) => (index === 1 ? { ...maneuver, type: side(route.steps[1]!.type) === 'right' ? 10 : 15 } : maneuver)) }] } };
+    expect(withTracedLanes(other, route.geometry, flipped).some((step) => step.lanes)).toBe(false);
+    expect(laneTraceRequest(route.geometry)).toMatchObject({ costing: 'auto', shape_match: 'map_snap', turn_lanes: true });
+  });
+});
+const side = (type: number) => ([9, 10, 11, 12, 18, 20, 23].includes(type) ? 'right' : 'left');

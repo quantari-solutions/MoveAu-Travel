@@ -7,7 +7,7 @@ import { GOOGLE_PLACES_DESCRIPTOR } from '@moveau/provider-adapters';
 import { GooglePlacesError, type GooglePlaces } from '../google-places';
 import { ApiError, envelope, latSchema, lngSchema, type AppContext } from '../http';
 import { CAMERA_NOTICE, camerasAlong, mobileRoadsAlong, type Cameras } from '../cameras';
-import { boundsOf, cumulativeAlong, eateriesFromPhoton, EATERY_KINDS, incidentsAlong, placesFromPhoton, type Eatery, ROUTE_PREFERENCES, passesNear, TOLL_CHOICES, type TollChoice, routeFromTrip, routeFromOsrm, osrmUrl, type OsrmResponse, USER_AGENT, valhallaRequest, type Place, type PhotonResponse, type Route, type RoutePreference, type SpeedZone, speedZonesFromTrace, traceRequest, type TravelMode, type ValhallaResponse, type ValhallaTraceResponse } from '../routing';
+import { boundsOf, cumulativeAlong, eateriesFromPhoton, EATERY_KINDS, incidentsAlong, placesFromPhoton, type Eatery, ROUTE_PREFERENCES, passesNear, TOLL_CHOICES, type TollChoice, routeFromTrip, routeFromOsrm, osrmUrl, type OsrmResponse, USER_AGENT, valhallaRequest, type Place, type PhotonResponse, type Route, type RoutePreference, type SpeedZone, speedZonesFromTrace, traceRequest, laneTraceRequest, withTracedLanes, type TravelMode, type ValhallaResponse, type ValhallaTraceResponse } from '../routing';
 import { networkCode, placesFromStopFinder, stopFinderParams, TfnswError, type TfnswClient } from '../tfnsw';
 import type { SuburbIndex } from '../suburbs';
 const GOOGLE_ROUTE_NOTICE = 'Route and directions: Powered by Google. Travel times do not include live traffic; incidents are live.';
@@ -263,6 +263,15 @@ export function directionsRoutes(app: FastifyInstance, context: AppContext, deps
       return [];
     }
   };
+  /** The lanes along a driving route another router gave; the steps come back unchanged when Valhalla could not say. Never an error. */
+  const lanesOnto = async <T extends { steps: Route['steps']; geometry: Array<[number, number]> }>(trip: T): Promise<T> => {
+    try {
+      const { body } = await getJson<ValhallaResponse>(deps, `${context.config.VALHALLA_URL.replace(/\/$/, '')}/trace_route`, 'lane', 4_000, laneTraceRequest(trip.geometry));
+      return { ...trip, steps: withTracedLanes(trip.steps, trip.geometry, body) };
+    } catch {
+      return trip;
+    }
+  };
   const placeCache = new TtlCache<ReturnType<typeof placesFromPhoton>>(10 * 60_000, 500);
   // An answer with a source missing (it failed or timed out) is kept only briefly, and always says so: the station it lacks must not stay lost for ten minutes.
   const partialCache = new TtlCache<ReturnType<typeof placesFromPhoton>>(45_000, 200);
@@ -474,8 +483,15 @@ export function directionsRoutes(app: FastifyInstance, context: AppContext, deps
           }
         }
         // Drivers get the legal speed limit along the way, read in parallel for every route.
-        const zones = mode === 'drive' ? await Promise.all(trips.map((trip) => speedZones(trip.geometry, trip.distanceMetres))) : trips.map(() => []);
-        routes = trips.map((trip, index) => ({ ...trip, speedZones: zones[index] ?? [] }));
+        // Lanes come with Valhalla's own routes; another router's route has its line matched back to the roads for them.
+        const tracedLanes = mode === 'drive' && source !== 'osm';
+        const found = trips;
+        const [zones, laned] = await Promise.all([
+          mode === 'drive' ? Promise.all(found.map((trip) => speedZones(trip.geometry, trip.distanceMetres))) : Promise.resolve(found.map(() => [] as SpeedZone[])),
+          tracedLanes ? Promise.all(found.map((trip) => lanesOnto(trip))) : Promise.resolve(found),
+        ]);
+        if (mode === 'drive') request.log.info({ event: 'directions-lanes', source, steps: laned.reduce((sum, trip) => sum + trip.steps.filter((step) => step.lanes).length, 0) });
+        routes = laned.map((trip, index) => ({ ...trip, speedZones: zones[index] ?? [] }));
         routeCache.set(key, routes, now);
         routeSource.set(key, source, now);
       } else backStreets = routes.some((item) => item.backStreets);

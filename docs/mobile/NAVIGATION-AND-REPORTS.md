@@ -361,3 +361,7 @@ Driving, walking and cycling routes and their turn-by-turn steps come from **Goo
   one, and publishes it on the `road-signs-data` release. The server downloads it at start and daily and answers
   from memory (log `road-signs-data`: `cells`, `counts`); Overpass is asked only until the file has loaded. A sign missing from the data is not shown; drivers must
   always obey the signs on the road. Nothing is read from satellite imagery.
+
+## Lane guidance
+
+While a drive is guided, the banner shows the lanes of the road arriving at the next manoeuvre (from 800 m out), left to right, with the lanes to use picked out, and the spoken warnings add "Use the left lane" and the like. The lanes are OpenStreetMap's markings, read through the Valhalla router: its own routes carry them, and a route from another router has its line matched back to the roads (`/trace_route`) so a step gets lanes only where a manoeuvre sits at the same place. A turn with no marked lanes shows none. The app does not know which lane the car is in.

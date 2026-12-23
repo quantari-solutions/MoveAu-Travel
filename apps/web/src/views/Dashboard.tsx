@@ -5,6 +5,7 @@ import { planLine, useMorningPlan } from '../morning';
 import { requestProfile } from '../profileNav';
 import { DEFAULT_DASHBOARD, dashboardLayout, type DashboardLayout, type DashSection, type Settings } from '../settings';
 import { isGuiding, useLocation } from '../location';
+import { costPerKm, forecastWeek, hourWords, leaveInsight, type WeekForecast } from '../forecast';
 import { arcPath, axisTop, recentWeeks, ringSegments, type WeekOf } from '../charts';
 import { useLiveShare } from '../liveShare';
 import { ShareSheet } from './ShareSheet';
@@ -283,6 +284,116 @@ function Trend({ weeks, picked, onPick }: { weeks: WeekOf[]; picked: number; onP
   );
 }
 
+// ── The week ahead: an estimate from the traveller's own past weeks ─────
+
+const range = (figure: { low: number; high: number }, words: (value: number) => string) => (words(figure.low) === words(figure.high) ? null : `usually ${words(figure.low)} to ${words(figure.high)}`);
+
+function ForecastChart({ forecast }: { forecast: WeekForecast }) {
+  const [picked, setPicked] = useState(() => Math.max(0, forecast.days.findIndex((day) => day.when === 'today')));
+  const width = 320;
+  const height = 132;
+  const base = 106;
+  const plot = 86;
+  const slot = width / 7;
+  const bar = 22;
+  const top = axisTop(Math.max(...forecast.days.map((day) => day.seconds + day.expectedSeconds)));
+  const scale = (seconds: number) => (seconds / top) * plot;
+  const chosen = forecast.days[picked] ?? forecast.days[0]!;
+  const words = (day: WeekForecast['days'][number]) =>
+    day.when === 'past'
+      ? day.seconds ? durationWords(day.seconds) : 'no trips'
+      : `${day.seconds ? `${durationWords(day.seconds)} so far` : 'nothing yet'}${day.expectedSeconds >= 60 ? `, about ${durationWords(day.expectedSeconds)} ${day.seconds ? 'more ' : ''}expected` : ', nothing more expected'}`;
+  return (
+    <section className="week-chart forecast-chart" aria-label="This week: what has happened and what is expected">
+      <svg viewBox={`0 0 ${width} ${height}`} className="week-chart-svg" role="group" aria-label="Time travelling each day: done, and expected. Pick a day to read it.">
+        <line x1="0" x2={width} y1={base - plot} y2={base - plot} className="chart-grid" />
+        <text x="2" y={base - plot - 4} className="chart-axis">{durationWords(top)}</text>
+        <line x1="0" x2={width} y1={base} y2={base} className="chart-base" />
+        {forecast.days.map((day, index) => {
+          const x = index * slot + (slot - bar) / 2;
+          const done = day.seconds > 0 ? Math.max(scale(day.seconds), 2) : 0;
+          const more = day.expectedSeconds >= 60 ? Math.max(scale(day.expectedSeconds) - (done ? 2 : 0), 3) : 0;
+          const pick = () => { tap(); setPicked(index); };
+          return (
+            <g key={day.start} className={`week-col${index === picked ? ' picked' : ''}${day.when === 'today' ? ' today' : ''}`} role="button" tabIndex={0} aria-pressed={index === picked} aria-label={`${dayName(day.start)}: ${words(day)}`} onClick={pick} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); pick(); } }}>
+              <rect x={index * slot} y="0" width={slot} height={height} className="chart-hit" />
+              {done ? (more ? <rect x={x} y={base - done} width={bar} height={done} className="forecast-done" /> : <path d={roundedTop(x, base - done, bar, done, 4)} className="forecast-done" />) : null}
+              {more ? <path d={roundedTop(x + 0.75, base - done - (done ? 2 : 0) - more, bar - 1.5, more, 4)} className="forecast-more" /> : null}
+              {!done && !more ? <rect x={x} y={base - 2} width={bar} height="2" rx="1" className="chart-empty" /> : null}
+              <text x={index * slot + slot / 2} y={height - 8} textAnchor="middle" className="chart-day">{DAY_LETTERS[index]}</text>
+            </g>
+          );
+        })}
+      </svg>
+      <p className="week-chart-detail" aria-live="polite"><strong>{chosen.when === 'today' ? 'Today' : dayName(chosen.start)}</strong> · {words(chosen)}</p>
+      <ul className="chart-legend" aria-hidden="true">
+        <li><span className="chart-key forecast-done-key" />Done</li>
+        <li><span className="chart-key forecast-more-key" />Expected</li>
+      </ul>
+      <table className="sr-only">
+        <caption>This week, day by day: done and expected</caption>
+        <thead><tr><th>Day</th><th>Done</th><th>Still expected</th></tr></thead>
+        <tbody>{forecast.days.map((day) => <tr key={day.start}><td>{dayName(day.start)}</td><td>{durationWords(day.seconds)}</td><td>{day.when === 'past' ? 'None' : durationWords(day.expectedSeconds)}</td></tr>)}</tbody>
+      </table>
+    </section>
+  );
+}
+
+/**
+ * The week ahead. Everything here is an estimate from the traveller's own
+ * past weeks, and says so; nothing is shown until there are two to go on.
+ */
+function WeekAhead({ log, budget }: { log: LoggedTrip[]; budget: number | null }) {
+  const now = Date.now();
+  const forecast = forecastWeek(log, now);
+  if (!forecast.ready) {
+    return <p className="faint forecast-wait">Your forecast starts after {forecast.needed === 1 ? 'one more full week' : 'two full weeks'} of recorded trips. It is worked out on this phone from your own weeks, and nothing is sent anywhere.</p>;
+  }
+  const leave = leaveInsight(log, now);
+  const perKm = costPerKm(log, now);
+  const overBudget = forecast.cents && budget !== null && budget > 0 ? forecast.cents.likely - Math.round(budget * 100) : null;
+  const timeRange = range(forecast.seconds, durationWords);
+  const centsRange = forecast.cents ? range(forecast.cents, dollarsWords) : null;
+  const drive = perKm.find((item) => item.mode === 'drive');
+  const ride = perKm.find((item) => item.mode === 'transit');
+  return (
+    <div className="forecast">
+      <ul className="kpis forecast-kpis">
+        <li className="kpi">
+          <span className="kpi-label"><span className="kpi-icon" aria-hidden="true"><Icon name="history" /></span>By Sunday, about</span>
+          <span className="kpi-value">{durationWords(forecast.seconds.likely)}</span>
+          <span className="kpi-change neutral">{timeRange ?? `${distanceWords(forecast.metres.likely)} travelled`}</span>
+        </li>
+        {forecast.cents ? (
+          <li className="kpi">
+            <span className="kpi-label"><span className="kpi-icon" aria-hidden="true"><Icon name="fuel" /></span>Likely spend</span>
+            <span className="kpi-value">{dollarsWords(forecast.cents.likely)}</span>
+            <span className={`kpi-change ${overBudget === null ? 'neutral' : overBudget > 0 ? 'bad' : 'good'}`}>
+              {overBudget === null ? (centsRange ?? 'from the costs that were known') : overBudget > 0 ? `▲ ${dollarsWords(overBudget)} over your budget` : `✓ ${dollarsWords(-overBudget)} inside your budget`}
+            </span>
+          </li>
+        ) : null}
+      </ul>
+      <ForecastChart forecast={forecast} />
+      <ul className="forecast-notes">
+        {forecast.busiest ? (
+          <li><span className="forecast-note-icon" aria-hidden="true"><Icon name="trips" /></span><span><strong>{new Date(forecast.busiest.start).toLocaleDateString('en-AU', { weekday: 'long' })} looks like your biggest day still to come</strong>, at about {durationWords(forecast.busiest.seconds)} of travel.</span></li>
+        ) : null}
+        {leave ? (
+          <li><span className="forecast-note-icon" aria-hidden="true"><Icon name="drive" /></span><span><strong>Setting off around {hourWords(leave.betterHour)} has cost you less time.</strong> Your weekday drives that began in the hour from {hourWords(leave.usualHour)} lost about {durationWords(leave.usualDelaySeconds)} each to traffic; those from {hourWords(leave.betterHour)} lost about {leave.betterDelaySeconds < 60 ? 'none' : durationWords(leave.betterDelaySeconds)}. That is from {leave.usualDrives + leave.betterDrives} of your own drives.</span></li>
+        ) : null}
+        {drive || ride ? (
+          <li><span className="forecast-note-icon" aria-hidden="true"><Icon name="chart" /></span><span><strong>What a kilometre costs you:</strong> {[drive ? `${drive.centsPerKm}c by car (fuel and tolls, ${drive.trips} drives)` : null, ride ? `${ride.centsPerKm}c by public transport (${ride.trips} rides)` : null].filter(Boolean).join(', ')}.{drive && ride && Math.abs(drive.centsPerKm - ride.centsPerKm) >= 1 ? ` ${drive.centsPerKm > ride.centsPerKm ? 'Public transport' : 'The car'} has been the cheaper way for you, by ${Math.round(Math.abs(drive.centsPerKm - ride.centsPerKm))}c a kilometre.` : ''}</span></li>
+        ) : null}
+        {forecast.usualWeek.seconds >= 30 * 60 ? (
+          <li><span className="forecast-note-icon" aria-hidden="true"><Icon name="history" /></span><span><strong>Over a year at this pace:</strong> about {Math.round((forecast.usualWeek.seconds * 52) / 3600)} hours travelling{forecast.usualWeek.cents ? ` and about $${Math.round((forecast.usualWeek.cents * 52) / 100).toLocaleString('en-AU')} in known costs` : ''}.</span></li>
+        ) : null}
+      </ul>
+      <p className="faint forecast-basis">An estimate from your last {forecast.weeks} full weeks, worked out on this phone. It is not a promise, and nothing is sent anywhere.</p>
+    </div>
+  );
+}
+
 // ── Live: what is happening now ─────────────────────────────────────────
 
 /** A line that moves with the traveller: their speed while moving, a trip under way, or today so far. */
@@ -544,6 +655,7 @@ function SafetyStats({ week }: { week: WeekSummary }) {
 const SECTION_WORDS: Record<DashSection, string> = {
   today: 'Today',
   numbers: 'This week',
+  forecast: 'Your week ahead',
   tip: 'For you',
   modes: 'How you travelled',
   safety: 'Safety',
@@ -695,6 +807,7 @@ export function DashboardSections({ settings, update, go, nearby, places }: { se
   const empty: DashSection[] = [
     ...(relevant.today ? [] : (['today'] as DashSection[])),
     ...(thisWeek.trips ? [] : (['numbers'] as DashSection[])),
+    ...(log.length ? [] : (['forecast'] as DashSection[])),
     ...(tip ? [] : (['tip'] as DashSection[])),
     // The trend looks back six weeks, so it shows whenever any of them had a trip.
     ...(weeks.some((item) => item.summary.trips > 0) ? [] : (['modes'] as DashSection[])),
@@ -709,6 +822,7 @@ export function DashboardSections({ settings, update, go, nearby, places }: { se
   const body: Record<DashSection, ReactNode> = {
     today: line ? <Today line={line} warning={plan?.warnings[0] ?? null} onOpen={() => act('routine')} /> : null,
     numbers: <Numbers list={headlines(thisWeek, lastWeek, settings.weeklyBudget, toDate)} />,
+    forecast: <WeekAhead log={log} budget={settings.weeklyBudget} />,
     tip: tip ? <TipCard tip={tip} onAction={act} /> : null,
     modes: (
       <>

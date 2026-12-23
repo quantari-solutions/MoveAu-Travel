@@ -1,3 +1,4 @@
+import { laneWords } from './lanes';
 import type { Route, RouteCamera, RouteCameraRoad, RouteIncident, RouteStep, SpeedZone } from './api';
 
 /**
@@ -261,6 +262,9 @@ export function announcement(state: Announcer, progress: Progress, speed: number
     return text;
   };
   const instruction = next.spokenBefore ?? next.instruction;
+  // Which lane to be in, said with the warnings ahead of the turn (at the turn itself it is too late to change).
+  const lane = mode === 'drive' ? laneWords(next.lanes) : null;
+  const ahead = (words: string) => (lane ? `${words.replace(/[.!]\s*$/, '')}. ${lane}.` : words);
   if (progress.metresToNext <= now && !said.has('now')) {
     said.add('near');
     said.add('far');
@@ -268,11 +272,11 @@ export function announcement(state: Announcer, progress: Progress, speed: number
   }
   if (progress.metresToNext <= near && !said.has('near')) {
     said.add('far');
-    return say('near', `In ${spokenDistance(progress.metresToNext)}, ${lowerFirst(next.spokenAlert ?? instruction)}`);
+    return say('near', ahead(`In ${spokenDistance(progress.metresToNext)}, ${lowerFirst(next.spokenAlert ?? instruction)}`));
   }
   // The "far" warning is only worth saying when the manoeuvre is still a good way off.
   if (progress.metresToNext <= far && progress.metresToNext > near * 1.5 && !said.has('far')) {
-    return say('far', `In ${spokenDistance(progress.metresToNext)}, ${lowerFirst(next.spokenAlert ?? instruction)}`);
+    return say('far', ahead(`In ${spokenDistance(progress.metresToNext)}, ${lowerFirst(next.spokenAlert ?? instruction)}`));
   }
   return null;
 }

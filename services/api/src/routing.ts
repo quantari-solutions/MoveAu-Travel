@@ -45,6 +45,20 @@ export interface RouteStep {
   /** Index in the route geometry where this step starts and ends. */
   startIndex: number;
   endIndex: number;
+  /** The lanes of the road arriving at this manoeuvre, left to right, when OpenStreetMap has them marked. Driving only. */
+  lanes?: RouteLane[];
+}
+
+/** Where a lane's painted arrow points. */
+export type LaneArrow = 'through' | 'sharp_left' | 'left' | 'slight_left' | 'slight_right' | 'right' | 'sharp_right' | 'reverse' | 'merge_left' | 'merge_right';
+
+export interface RouteLane {
+  /** Every arrow marked on the lane; empty for a lane with no marking. */
+  arrows: LaneArrow[];
+  /** 'take' is the lane to be in for this manoeuvre, 'ok' also gets there, 'no' does not. */
+  use: 'take' | 'ok' | 'no';
+  /** The arrow to follow in a lane that can be used; null otherwise. */
+  go: LaneArrow | null;
 }
 
 export interface RouteIncident {
@@ -264,6 +278,47 @@ interface ValhallaManeuver {
   end_shape_index: number;
   /** True when this stretch is on a toll road (OpenStreetMap's toll tag). */
   toll?: boolean;
+  /** The lanes arriving at the manoeuvre, left to right, when asked for with turn_lanes. */
+  lanes?: ValhallaLane[];
+}
+
+/** One lane as Valhalla reports it: its arrows as a bit mask, and the arrow to follow when the lane can be used. */
+export interface ValhallaLane {
+  directions: number;
+  /** Set on a lane that reaches the manoeuvre. */
+  valid?: number;
+  /** Set on the lane (or lanes) best to be in. */
+  active?: number;
+}
+
+/** Valhalla's turn-lane bits (baldr/turnlanes.h), in the order the arrows are listed. Bit 0 is "none": a lane with no marking. */
+const LANE_BITS: Array<[number, LaneArrow]> = [
+  [1 << 8, 'reverse'],
+  [1 << 2, 'sharp_left'],
+  [1 << 3, 'left'],
+  [1 << 4, 'slight_left'],
+  [1 << 9, 'merge_left'],
+  [1 << 1, 'through'],
+  [1 << 10, 'merge_right'],
+  [1 << 5, 'slight_right'],
+  [1 << 6, 'right'],
+  [1 << 7, 'sharp_right'],
+];
+const arrowsOf = (mask: number): LaneArrow[] => LANE_BITS.filter(([bit]) => (mask & bit) !== 0).map(([, arrow]) => arrow);
+
+/**
+ * The lanes for a manoeuvre, or null when they say nothing useful: no lanes,
+ * a single lane, no lane marked as usable, or every lane usable.
+ */
+export function lanesFromValhalla(lanes: ValhallaLane[] | undefined): RouteLane[] | null {
+  if (!Array.isArray(lanes) || lanes.length < 2 || lanes.length > 12) return null;
+  const out: RouteLane[] = lanes.map((lane) => {
+    const follow = typeof lane.active === 'number' ? lane.active : typeof lane.valid === 'number' ? lane.valid : null;
+    const use: RouteLane['use'] = typeof lane.active === 'number' ? 'take' : typeof lane.valid === 'number' ? 'ok' : 'no';
+    return { arrows: arrowsOf(Number(lane.directions) || 0), use, go: follow === null ? null : (arrowsOf(follow)[0] ?? null) };
+  });
+  const usable = out.filter((lane) => lane.use !== 'no').length;
+  return usable === 0 || usable === out.length ? null : out;
 }
 
 interface ValhallaTrip {
@@ -376,8 +431,59 @@ export function valhallaRequest(from: LngLat, to: LngLat, mode: TravelMode, alte
       : {}),
     ...(options.avoid?.length ? { exclude_locations: options.avoid.slice(0, 20).map((point) => ({ lat: point.lat, lon: point.lng })) } : {}),
     directions_options: { units: 'kilometers', language: 'en-US' },
+    // Drivers get the lanes arriving at each manoeuvre, where OpenStreetMap has them.
+    ...(mode === 'drive' ? { turn_lanes: true } : {}),
     ...(alternates > 0 && !options.via?.length ? { alternates } : {}),
   };
+}
+
+/**
+ * The Valhalla trace_route request that reads the lanes along a route another
+ * router gave: the route's own line is matched back to the roads, so the
+ * manoeuvres (and their lanes) are those of the very same roads.
+ */
+export function laneTraceRequest(geometry: Array<[number, number]>): Record<string, unknown> {
+  const every = Math.max(1, Math.ceil(geometry.length / TRACE_POINTS_MAX));
+  const shape = geometry.filter((_, index) => index % every === 0 || index === geometry.length - 1).map(([lon, lat]) => ({ lat, lon }));
+  return { shape, costing: 'auto', shape_match: 'map_snap', turn_lanes: true, directions_options: { units: 'kilometers', language: 'en-US' } };
+}
+
+const RIGHT_TYPES = new Set([9, 10, 11, 12, 18, 20, 23]);
+const LEFT_TYPES = new Set([13, 14, 15, 16, 19, 21, 24]);
+const side = (type: number) => (RIGHT_TYPES.has(type) ? 'right' : LEFT_TYPES.has(type) ? 'left' : null);
+
+/**
+ * Puts the lanes from a matched trace onto another router's steps. A step gets
+ * lanes only when the trace has a manoeuvre at the same place (within
+ * `within` metres) that does not turn the other way; otherwise it stays
+ * without, since wrong lanes are worse than none.
+ */
+export function withTracedLanes(steps: RouteStep[], geometry: Array<[number, number]>, trace: ValhallaResponse, within = 40): RouteStep[] {
+  const found: Array<{ at: [number, number]; type: number; lanes: RouteLane[] }> = [];
+  for (const leg of trace.trip?.legs ?? []) {
+    const points = decodePolyline(leg.shape, 6);
+    for (const maneuver of leg.maneuvers) {
+      const lanes = lanesFromValhalla(maneuver.lanes);
+      const at = points[maneuver.begin_shape_index];
+      if (lanes && at) found.push({ at, type: maneuver.type, lanes });
+    }
+  }
+  if (!found.length) return steps;
+  return steps.map((step, index) => {
+    const at = geometry[step.startIndex];
+    if (index === 0 || step.lanes || !at) return step;
+    let best: (typeof found)[number] | null = null;
+    let bestMetres = within;
+    for (const item of found) {
+      const metres = metresBetween(at, item.at);
+      const sides = [side(step.type), side(item.type)];
+      if (metres <= bestMetres && !(sides[0] && sides[1] && sides[0] !== sides[1])) {
+        best = item;
+        bestMetres = metres;
+      }
+    }
+    return best ? { ...step, lanes: best.lanes } : step;
+  });
 }
 
 /** Cumulative distance from the start of the line to each of its points. */
@@ -431,6 +537,7 @@ export function routeFromTrip(trip: ValhallaTrip, mode: TravelMode): Omit<Route,
         durationSeconds: Math.round(maneuver.time),
         startIndex: maneuver.begin_shape_index + offset,
         endIndex: maneuver.end_shape_index + offset,
+        ...(mode === 'drive' && lanesFromValhalla(maneuver.lanes) ? { lanes: lanesFromValhalla(maneuver.lanes)! } : {}),
       });
     }
     const distanceMetres = Math.round((leg.summary?.length ?? legMetres / 1000) * 1000);
