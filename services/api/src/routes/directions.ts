@@ -303,18 +303,23 @@ export function directionsRoutes(app: FastifyInstance, context: AppContext, deps
       const key = `${q.toLowerCase()}|${near ? `${near.lng},${near.lat}` : ''}`;
       // Google Places knows practically every restaurant; it runs only when switched on, keyed, paid for and within its monthly cap.
       const google = deps.googlePlaces && paidApiAllowed(context.config, context.config.ENABLE_GOOGLE_PLACES).allowed ? deps.googlePlaces : null;
+      // Counting a request must never cost the traveller the answer: a failure to count is logged and the search goes on.
+      const counted = (ok: boolean) =>
+        context.store.recordUsage(GOOGLE_PLACES_DESCRIPTOR.id, GOOGLE_PLACES_SKU, utcDate(context.now()), ok).catch((error: Error) => {
+          request.log.error({ event: 'restaurant-search-usage-not-recorded', message: error.message });
+        });
       if (google) {
         const hit = googleCache.get(key, context.now());
         if (hit) return envelope(context, hit, [GOOGLE_EATERIES_NOTICE]);
         try {
           const found = await google.search(q, near);
-          await context.store.recordUsage(GOOGLE_PLACES_DESCRIPTOR.id, GOOGLE_PLACES_SKU, utcDate(context.now()), true);
+          await counted(true);
           googleCache.set(key, found, context.now());
           return envelope(context, found, [GOOGLE_EATERIES_NOTICE]);
         } catch (error) {
           // Over the cap, or Google down: OpenStreetMap answers instead, and the log says why (never the words typed).
           const failure = error instanceof GooglePlacesError ? error.code : 'Unknown';
-          if (failure !== 'MonthlyCapReached') await context.store.recordUsage(GOOGLE_PLACES_DESCRIPTOR.id, GOOGLE_PLACES_SKU, utcDate(context.now()), false);
+          if (failure !== 'MonthlyCapReached') await counted(false);
           request.log.warn({ event: 'restaurant-search-google-failed', failure });
         }
       }

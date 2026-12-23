@@ -9,6 +9,8 @@ import {
   demoVehicles,
   AI_ASSISTANT_DESCRIPTOR,
   SPOKEN_VOICE_DESCRIPTOR,
+  GOOGLE_PLACES_DESCRIPTOR,
+  TOMTOM_DESCRIPTOR,
   PLANNED_PROVIDERS,
 } from '@moveau/provider-adapters';
 import type { DataStore, HistoryRow } from './store';
@@ -31,9 +33,12 @@ export interface SeedSummary {
   alerts: number;
 }
 
-/** Registers every provider descriptor (implemented and planned). Needed before any data row. */
+/**
+ * Registers every provider descriptor (implemented and planned). Needed before any data row,
+ * and before any usage is counted: a provider missing here cannot have its requests recorded.
+ */
 export async function syncAllProviders(store: DataStore): Promise<number> {
-  const descriptors = [...createAdapters().map((adapter) => adapter.descriptor), AI_ASSISTANT_DESCRIPTOR, SPOKEN_VOICE_DESCRIPTOR, ...PLANNED_PROVIDERS];
+  const descriptors = [...createAdapters().map((adapter) => adapter.descriptor), AI_ASSISTANT_DESCRIPTOR, SPOKEN_VOICE_DESCRIPTOR, GOOGLE_PLACES_DESCRIPTOR, TOMTOM_DESCRIPTOR, ...PLANNED_PROVIDERS];
   await store.syncProviders(descriptors);
   return descriptors.length;
 }
