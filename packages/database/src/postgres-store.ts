@@ -58,7 +58,7 @@ function lineWkt(points: { lng: number; lat: number }[]): string {
 }
 
 /** Give up on a database that does not accept a connection in this long. */
-export const CONNECTION_TIMEOUT_MS = 5_000;
+export const CONNECTION_TIMEOUT_MS = 10_000;
 /** Give up on a query that has not answered in this long. Migrations use their own client, so this never cuts one short. */
 export const QUERY_TIMEOUT_MS = 15_000;
 /** Clearing demonstration records scans whole tables, the history among them, once at start-up. */

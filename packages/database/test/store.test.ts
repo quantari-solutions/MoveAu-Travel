@@ -331,7 +331,7 @@ describe('PostgresStore connections', () => {
       const logged = String(warn.mock.calls[0]![0]);
       expect(logged).toContain('57P01');
       expect(logged).not.toMatch(/hunter2|example\.test/);
-      expect(store.pool.options).toMatchObject({ connectionTimeoutMillis: 5_000, query_timeout: 15_000 });
+      expect(store.pool.options).toMatchObject({ connectionTimeoutMillis: 10_000, query_timeout: 15_000 });
     } finally {
       warn.mockRestore();
       await store.close();
