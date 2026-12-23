@@ -7,23 +7,6 @@ import { playIntroSound } from './introSound';
 import { CITY_AT, CONVERGE_AT, frameAt, INTRO_MS, LOGO_AT, SHORT_MS, shortFrameAt, STILL_MS, stillReason, type IntroMode, type StillReason } from './introTimeline';
 import { tap } from './native';
 
-const SEEN_KEY = 'moveau.intro.seen';
-/** Whether the whole film has been seen on this phone. */
-export function introSeen(): boolean {
-  try {
-    return localStorage.getItem(SEEN_KEY) === '1';
-  } catch {
-    return false;
-  }
-}
-function rememberSeen(): void {
-  try {
-    localStorage.setItem(SEEN_KEY, '1');
-  } catch {
-    // Not kept; the film plays again next time.
-  }
-}
-
 const FILM_KEY = 'moveau.intro.film';
 const LAST_KEY = 'moveau.intro.last';
 function thisPhone(): StillReason | null {
@@ -34,7 +17,7 @@ function thisPhone(): StillReason | null {
   });
 }
 /** What the opening does on this phone, in words for Profile. */
-export function introStatus(): string {
+export function introStatus(always = false): string {
   let film: string | null = null;
   try {
     film = localStorage.getItem(FILM_KEY);
@@ -42,9 +25,9 @@ export function introStatus(): string {
     // Unknown.
   }
   if (film === 'failed') return 'This phone could not start 3D graphics last time, so a still card showed instead of the film.';
-  const reason = thisPhone();
-  if (reason === 'motion') return 'Your phone has animations turned off (Remove animations or Reduce Motion), so a still card shows at launch. Replay plays the film anyway.';
-  if (reason === 'slight') return 'This phone is light on memory or processor, so a still card shows at launch. Replay plays the film anyway.';
+  const reason = always ? null : thisPhone();
+  if (reason === 'motion') return 'Your phone has animations turned off (Remove animations or Reduce Motion), so a still card shows at launch. Turn on "Always play the film" below to see the film anyway.';
+  if (reason === 'slight') return 'This phone is light on memory or processor, so a still card shows at launch. Turn on "Always play the film" below to see the film anyway.';
   let last = '';
   try {
     last = localStorage.getItem(LAST_KEY) ?? '';
@@ -59,13 +42,14 @@ export function introStatus(): string {
  * a half seconds, drawn live in 3D (`introCinema.ts`): the Earth at night
  * closing on Australia, Sydney Harbour with everything moving through it,
  * gold routes lighting up and running together into the emblem. It plays
- * once, the first time the app opens; later launches get a moment under a
- * second ("short"). Tilting the phone or dragging a finger moves the camera a
+ * every time the app is started; coming back to it after a long time away
+ * gets a moment under a second ("short"). Tilting the phone or dragging a finger moves the camera a
  * little. A tap, or Skip, ends it at once. With reduced motion on, on a slight
- * phone, or without WebGL, a still card shows instead. Sound is off unless
+ * phone, or without WebGL, a still card shows instead, unless "Always play
+ * the film" is on in Profile. Sound is off unless
  * turned on in Profile. The app loads underneath the whole time.
  */
-export function Intro({ mode, sound = false, replay = false, cinema: makeCinema = null, onDone }: { mode: IntroMode; sound?: boolean; /** The film's scene builder; without it the still card shows. */ cinema?: CinemaMaker | null; /** Asked for from Profile: play the film whatever the phone's settings. */ replay?: boolean; onDone: () => void }) {
+export function Intro({ mode, sound = false, replay = false, always = false, cinema: makeCinema = null, onDone }: { mode: IntroMode; sound?: boolean; /** The film's scene builder; without it the still card shows. */ cinema?: CinemaMaker | null; /** Asked for from Profile: play the film whatever the phone's settings. */ replay?: boolean; /** Profile, "Always play the film": the same, at every launch. */ always?: boolean; onDone: () => void }) {
   const root = useRef<HTMLDivElement>(null);
   const done = useRef(false);
 
@@ -87,7 +71,7 @@ export function Intro({ mode, sound = false, replay = false, cinema: makeCinema 
     const skip = q('skip');
     const pen = lines.getContext('2d');
 
-    const still = mode === 'full' && !replay && thisPhone() !== null;
+    const still = mode === 'full' && !replay && !always && thisPhone() !== null;
     const builtAt = performance.now();
     const cinema = mode === 'full' && !still && makeCinema ? makeCinema(scene) : null;
     const buildMs = Math.round(performance.now() - builtAt);
@@ -181,7 +165,6 @@ export function Intro({ mode, sound = false, replay = false, cinema: makeCinema 
           // Not kept.
         }
       }
-      if (mode === 'full' && (film || still)) rememberSeen();
       cleanup();
       onDone();
     };
@@ -291,7 +274,7 @@ export function Intro({ mode, sound = false, replay = false, cinema: makeCinema 
     };
     raf = requestAnimationFrame(loop);
     return cleanup;
-  }, [mode, sound, replay, makeCinema, onDone]);
+  }, [mode, sound, replay, always, makeCinema, onDone]);
 
   // A tap ends it; a drag only moves the camera.
   const press = useRef<{ x: number; y: number; at: number } | null>(null);

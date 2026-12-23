@@ -64,6 +64,8 @@ export interface Settings {
   onboarded: boolean;
   /** Play the opening film's sound. Off until the traveller turns it on. */
   introSound: boolean;
+  /** Play the opening film even when the phone has animations turned off or is light on memory. */
+  introAlways: boolean;
 }
 
 export type TravelStyle = 'mixed' | 'drive' | 'transit' | 'active';
@@ -136,6 +138,7 @@ const DEFAULTS: Settings = {
   dashboard: DEFAULT_DASHBOARD,
   onboarded: false,
   introSound: false,
+  introAlways: false,
 };
 
 /** The Opal card to send with a trip or a question: nothing for Adult, which the server assumes. */

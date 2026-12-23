@@ -54,12 +54,13 @@ describe('the opening film', () => {
     expect(frameAt(INTRO_MS)).toMatchObject({ out: 0, veil: 1 });
   });
 
-  it('plays in full once, then only a short moment, and nothing on a quick switch', () => {
-    expect(introMode({ played: false, hiddenAt: null }, 0, false)).toBe('full');
-    expect(introMode({ played: false, hiddenAt: null }, 0, true)).toBe('short');
-    expect(introMode({ played: true, hiddenAt: null }, 1_000_000, true)).toBeNull();
-    expect(introMode({ played: true, hiddenAt: 0 }, 5 * 60_000, true)).toBeNull();
-    expect(introMode({ played: true, hiddenAt: 0 }, 31 * 60_000, true)).toBe('short');
+  it('plays in full at every start, a short moment after a long time away, and nothing on a quick switch', () => {
+    expect(introMode({ played: false, hiddenAt: null }, 0)).toBe('full');
+    // A later start is a new launch with a fresh gate: the film again, not the card.
+    expect(introMode({ played: false, hiddenAt: null }, 9_000_000)).toBe('full');
+    expect(introMode({ played: true, hiddenAt: null }, 1_000_000)).toBeNull();
+    expect(introMode({ played: true, hiddenAt: 0 }, 5 * 60_000)).toBeNull();
+    expect(introMode({ played: true, hiddenAt: 0 }, 31 * 60_000)).toBe('short');
   });
 
   it('the short moment shows the emblem and is gone inside a second', () => {

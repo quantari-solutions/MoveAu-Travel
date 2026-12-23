@@ -113,13 +113,13 @@ export interface IntroGate {
 export type IntroMode = 'full' | 'short';
 
 /**
- * The whole film plays once, the first time MoveAU is opened on this phone.
- * After that a start, or a return after 30+ minutes away, gets only the short
- * branded moment, and a quick switch gets nothing. The film can be played
- * again from Profile, About MoveAU.
+ * The whole film plays every time MoveAU is started. Coming back to an app
+ * that was left open for 30+ minutes gets only the short branded moment, and
+ * a quick switch gets nothing. The film can also be played from Profile,
+ * About MoveAU.
  */
-export function introMode(gate: IntroGate, now: number, seenBefore: boolean): IntroMode | null {
-  if (!gate.played) return seenBefore ? 'short' : 'full';
+export function introMode(gate: IntroGate, now: number): IntroMode | null {
+  if (!gate.played) return 'full';
   return gate.hiddenAt !== null && now - gate.hiddenAt >= REPLAY_AFTER_MS ? 'short' : null;
 }
 
