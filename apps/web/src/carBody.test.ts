@@ -34,6 +34,14 @@ describe('carShown', () => {
     expect(carShown(false, false, true, 0, 60 * minute)).toBe(true);
     expect(carShown(false, false, false, 0, 11 * minute)).toBe(false);
   });
+  it('shows the car from the start of a guided drive, before any speed is reported', () => {
+    expect(carShown(false, false, true, null, 0, true)).toBe(true);
+    // Guided on foot or by bike: still the dot.
+    expect(carShown(false, false, true, null, 0, false)).toBe(false);
+    // A driving route merely previewed, not started: the dot.
+    expect(carShown(false, false, false, null, 0, true)).toBe(false);
+    expect(carShown(false, true, true, null, 0, true)).toBe(false);
+  });
   it('shows the dot before any driving and on board', () => {
     expect(carShown(false, false, true, null, 0)).toBe(false);
     expect(carShown(true, true, true, 0, 0)).toBe(false);

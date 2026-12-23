@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Place } from './api';
-import { alongQuery, bestStopAlong, insertByRoute, moveStop, pointAlong, stopLetter, stopsReached } from './stops';
+import { alongQuery, bestStopAlong, dragTarget, insertByRoute, movePoint, moveStop, pointAlong, stopLetter, stopsReached } from './stops';
 
 const place = (name: string, lng: number, lat: number): Place => ({ name, address: '', location: { lng, lat }, kind: 'restaurant' });
 // A road heading east for about 9 km.
@@ -12,6 +12,25 @@ describe('stops', () => {
     expect(moveStop(['a', 'b', 'c'], 2, -1)).toEqual(['a', 'c', 'b']);
     expect(moveStop(['a', 'b', 'c'], 0, -1)).toEqual(['a', 'b', 'c']);
     expect(moveStop(['a', 'b', 'c'], 2, 1)).toEqual(['a', 'b', 'c']);
+  });
+
+  it('moves any point of the trip, the destination included', () => {
+    // One stop and the destination swapped: the stop becomes the destination.
+    expect(movePoint(['stop', 'destination'], 0, 1)).toEqual(['destination', 'stop']);
+    expect(movePoint(['a', 'b', 'c', 'd'], 3, 0)).toEqual(['d', 'a', 'b', 'c']);
+    expect(movePoint(['a', 'b', 'c', 'd'], 0, 2)).toEqual(['b', 'c', 'a', 'd']);
+    const same = ['a', 'b'];
+    expect(movePoint(same, 0, 0)).toBe(same);
+    expect(movePoint(same, 0, 5)).toBe(same);
+  });
+
+  it('finds the row a dragged row is over, and never leaves the list', () => {
+    expect(dragTarget(0, 10, 46, 3)).toBe(0);
+    expect(dragTarget(0, 30, 46, 3)).toBe(1);
+    expect(dragTarget(0, 500, 46, 3)).toBe(2);
+    expect(dragTarget(2, -70, 46, 3)).toBe(0);
+    expect(dragTarget(1, -500, 46, 3)).toBe(0);
+    expect(dragTarget(1, 40, 0, 3)).toBe(1);
   });
 
   it('picks the place ahead that is closest to the road, not one already passed or far away', () => {

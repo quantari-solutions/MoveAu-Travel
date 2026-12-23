@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Route, RouteIncident } from './api';
-import { advance, keepMovingWords, keepsMoving, updateLive, announcement, announcer, cameraRoadHere, cameraWarnDistance, cameraWords, camerasAhead, canRecheck, circle, closuresAhead, cumulative, incidentsAhead, metresBetween, offerWords, recheckDelay, sameCourse, shortDistance, spokenDistance, track, turnSymbol, worthOffering, kmhOf, overLimit, overLimitWords, speedLimitAt } from './nav';
+import { advance, keepMovingWords, keepsMoving, updateLive, announcement, announcer, cameraRoadHere, cameraWarnDistance, cameraWords, camerasAhead, canRecheck, circle, closuresAhead, cumulative, incidentsAhead, metresBetween, offerWords, recheckDelay, sameCourse, shortDistance, spokenDistance, track, turnSymbol, worthOffering, kmhOf, overLimit, overLimitWords, speedLimitAt, travelledLine } from './nav';
 
 // East along a street for about 930 m, then north for about 560 m.
 const ROUTE: Route = {
@@ -294,5 +294,16 @@ describe('rerouting on a long drive', () => {
     expect(keepsMoving(undefined, 1800, { durationSeconds: 1800, trafficDelaySeconds: 0 })).toBe(false);
     expect(keepMovingWords(30, 480)).toBe("Traffic ahead is adding about 8 minutes. There's a way around it: about the same time, but it keeps you moving.");
     expect(keepMovingWords(120, 480)).toBe("Traffic ahead is adding about 8 minutes. There's a way around it that saves 2 minutes.");
+  });
+});
+
+describe('the part of the route already driven', () => {
+  const line: Array<[number, number]> = [[151, -33.8], [151.01, -33.8], [151.02, -33.8]];
+  it('runs from the start to where the traveller is', () => {
+    expect(travelledLine(line, { point: [151.015, -33.8], segment: 1, metresAlong: 1_400 })).toEqual([[151, -33.8], [151.01, -33.8], [151.015, -33.8]]);
+    expect(travelledLine(line, { point: [151.004, -33.8], segment: 0, metresAlong: 370 })).toEqual([[151, -33.8], [151.004, -33.8]]);
+  });
+  it('is empty at the start, so nothing is greyed before the trip moves', () => {
+    expect(travelledLine(line, { point: [151, -33.8], segment: 0, metresAlong: 0 })).toEqual([]);
   });
 });

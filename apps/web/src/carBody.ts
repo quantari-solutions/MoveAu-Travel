@@ -32,6 +32,13 @@ export function isDriving(fix: { speed: number | null; heading: number | null } 
   return !riding && !!fix && fix.speed !== null && fix.speed >= DRIVING_FROM_MPS && fix.heading !== null;
 }
 
+/**
+ * The navigation under way, as the map's own marker needs it: whether it is a
+ * drive, and which way the route runs where the traveller is, for when the
+ * phone gives no heading (stopped, or a browser that leaves it out).
+ */
+export const navCourse: { driving: boolean; bearing: number | null } = { driving: false, bearing: null };
+
 /** How long the car stays after the last driving-pace fix, outside navigation: a stop at the shops, not a walk. */
 export const CAR_LINGER_MS = 10 * 60_000;
 
@@ -41,9 +48,11 @@ export const CAR_LINGER_MS = 10 * 60_000;
  * navigation lasts once the phone has been driven on it. Riding a train or bus
  * always shows the dot.
  */
-export function carShown(driving: boolean, riding: boolean, navigating: boolean, lastDrivenAt: number | null, now: number): boolean {
+export function carShown(driving: boolean, riding: boolean, navigating: boolean, lastDrivenAt: number | null, now: number, drivingRoute = false): boolean {
   if (riding) return false;
   if (driving) return true;
+  // Guided along a driving route: the car is there from the start, before the phone has reported any speed.
+  if (navigating && drivingRoute) return true;
   if (lastDrivenAt === null) return false;
   return navigating || now - lastDrivenAt <= CAR_LINGER_MS;
 }
