@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import type { LngLat } from '@moveau/shared-types';
 import { recordProblem } from './diagnostics';
+import type { BackgroundGeolocationPlugin } from '@capacitor-community/background-geolocation';
 import { isNative } from './native';
 
 /**
@@ -9,6 +10,10 @@ import { isNative } from './native';
  * asks once for permission; after that, the position follows the phone.
  * It stays on the phone: it is sent to the MoveAU server only to find what is
  * nearby or plan a route, and the server does not store it.
+ *
+ * In the background the position is followed only while a trip is being
+ * guided (`setGuiding`), in the installed app, with the phone's own notice
+ * showing; when the trip ends it stops again. A browser cannot do this.
  */
 
 export interface Fix extends LngLat {
@@ -84,6 +89,8 @@ function failed(reason: 'denied' | 'unavailable', message: string): void {
 
 /** Starts following the phone's position. Safe to call more than once. */
 export function startLocation(): Promise<void> {
+  // During a guided trip in the installed app the background watcher is the source.
+  if (guideSource) return Promise.resolve();
   if (stop || starting) return starting ?? Promise.resolve();
   if (!simulating) set({ status: state.fix ? 'on' : 'starting' });
   starting = (async () => {
@@ -123,10 +130,95 @@ export function startLocation(): Promise<void> {
   return starting;
 }
 
-/** Stops following (when the app goes to the background) and starts again when asked. */
+/** Stops following (when the app goes to the background) and starts again when asked. A guided trip is not stopped. */
 export function pauseLocation(): void {
+  // A browser's watch is left running for a guided trip; in the installed app the background watcher has taken over.
+  if (guiding && !isNative()) return;
   stop?.();
   stop = null;
+}
+
+// ── A guided trip: the position is followed in the background too ──
+let guiding = false;
+let guideWatch: Promise<string | null> | null = null;
+/** True while the background watcher is (or is becoming) the source of the position. */
+let guideSource = false;
+
+export function isGuiding(): boolean {
+  return guiding;
+}
+
+/** What the background watcher reports, as the app's own fix. Its bearing is the direction of travel. */
+export function fixFromBackground(location: { longitude: number; latitude: number; accuracy: number; bearing: number | null; speed: number | null; time: number | null }, now: number): Fix {
+  return fromCoords({ longitude: location.longitude, latitude: location.latitude, accuracy: location.accuracy, heading: location.bearing, speed: location.speed }, location.time ?? now);
+}
+
+/**
+ * Turned on when turn-by-turn guidance or a live ride starts and off when it
+ * ends. In the installed app the position then keeps coming with the app in
+ * the background or the screen locked, so directions carry on; Android shows
+ * its notice for as long as it lasts. In a browser it only keeps the ordinary
+ * watch from being stopped: the browser itself still suspends the page.
+ */
+export function setGuiding(on: boolean): void {
+  if (on === guiding) return;
+  guiding = on;
+  if (!isNative()) {
+    if (!on && typeof document !== 'undefined' && document.visibilityState !== 'visible') pauseLocation();
+    return;
+  }
+  if (on) {
+    // One source at a time: the background watcher replaces the ordinary one for the length of the trip.
+    stop?.();
+    stop = null;
+    guideWatch = (async () => {
+      try {
+        // Android 13 and later show the notice only with permission to notify; guidance works without it.
+        const { LocalNotifications } = await import('@capacitor/local-notifications');
+        const allowed = await LocalNotifications.checkPermissions();
+        if (allowed.display === 'prompt' || allowed.display === 'prompt-with-rationale') await LocalNotifications.requestPermissions();
+      } catch {
+        // No notice, then.
+      }
+      try {
+        const { registerPlugin } = await import('@capacitor/core');
+        const background = registerPlugin<BackgroundGeolocationPlugin>('BackgroundGeolocation');
+        return await background.addWatcher(
+          { backgroundTitle: 'MoveAU is guiding your trip', backgroundMessage: 'Directions carry on while MoveAU is in the background. End the trip in MoveAU to stop.', requestPermissions: true, stale: false, distanceFilter: 0 },
+          (location, error) => {
+            if (location) fromPhone({ status: 'on', fix: fixFromBackground(location, Date.now()) });
+            else if (error?.code === 'NOT_AUTHORIZED') failed('denied', 'Location access was refused.');
+          },
+        );
+      } catch (error) {
+        recordProblem('location', `Background guidance could not start: ${String((error as Error).message ?? error)}`);
+        return null;
+      }
+    })();
+    // If the background watcher could not start, or the trip ended meanwhile, the ordinary watch takes over.
+    guideSource = true;
+    void guideWatch.then((id) => {
+      if (id !== null) return;
+      guideSource = false;
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') void startLocation();
+    });
+    return;
+  }
+  const watch = guideWatch;
+  guideWatch = null;
+  guideSource = false;
+  void (async () => {
+    const id = await watch;
+    if (id !== null && id !== undefined) {
+      try {
+        const { registerPlugin } = await import('@capacitor/core');
+        await registerPlugin<BackgroundGeolocationPlugin>('BackgroundGeolocation').removeWatcher({ id });
+      } catch {
+        // Already gone.
+      }
+    }
+    if (!guiding && typeof document !== 'undefined' && document.visibilityState === 'visible') void startLocation();
+  })();
 }
 
 /** Asks again after a refusal: the operating system shows its prompt again only if the traveller has not said "never". */

@@ -25,6 +25,7 @@
     "vite": "^8.4.1"
   },
   "dependencies": {
+    "@capacitor-community/background-geolocation": "^2.0.1",
     "@capacitor-community/speech-recognition": "^8.0.0",
     "@capacitor-community/text-to-speech": "^8.0.2",
     "@capacitor/android": "^9.1.0",

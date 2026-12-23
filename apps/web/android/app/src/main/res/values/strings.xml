@@ -4,4 +4,6 @@
     <string name="title_activity_main">MoveAU</string>
     <string name="package_name">dev.moveau.integration</string>
     <string name="custom_url_scheme">dev.moveau.integration</string>
+    <!-- The notice Android shows while a trip is guided with MoveAU in the background. -->
+    <string name="capacitor_background_geolocation_notification_channel_name">Trip guidance</string>
 </resources>

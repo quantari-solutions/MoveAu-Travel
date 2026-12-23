@@ -51,9 +51,14 @@
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>MoveAU turns what you say into text to answer your question. Apple may process the audio to do this.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>MoveAU uses your location only when you ask it to, to plan a trip from where you are or find parking and fuel nearby. Your location is not stored.</string>
+	<string>MoveAU uses your location to show where you are, plan trips from there and find parking and fuel nearby. Your location is not stored.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-	<string>MoveAU uses your location only when you ask it to, to plan a trip from where you are or find parking and fuel nearby. Your location is not stored.</string>
+	<string>While MoveAU is guiding a trip, it keeps following your location with the app in the background or the screen locked, so directions carry on. It stops when the trip ends. Your location is not stored.</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>location</string>
+		<string>audio</string>
+	</array>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 </dict>

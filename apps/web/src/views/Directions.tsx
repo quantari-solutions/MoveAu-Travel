@@ -13,7 +13,7 @@ import { FOOD_OFFER_MS, foodToOffer, placeOfPick } from '../foodOffer';
 import { clock } from '../format';
 import { rememberTrip } from '../recentTrips';
 import { alongRoute, driveCostText, thinPath } from '../ways';
-import { retryLocation, startLocation, useLocation } from '../location';
+import { retryLocation, setGuiding, startLocation, useLocation } from '../location';
 import { getSimulator, playSimulator, simulatorRoute, testClosure, useSimulator } from '../simulator';
 import { addFix, finishRecording, logTrip, startRecording, tollCentsOf, type TripRecorder } from '../tripLog';
 import { driverStint, stepStint, stintLength } from '../fatigue';
@@ -755,6 +755,7 @@ export function Directions({
     setRoutes([route]);
     setSelected(0);
     setStage('navigate');
+    setGuiding(true);
     navCourse.driving = route.mode === 'drive';
     navCourse.bearing = route.geometry.length > 1 ? bearing(route.geometry[0]!, route.geometry[1]!) : null;
     onNavigating(true);
@@ -770,6 +771,7 @@ export function Directions({
     setCameraCard(null);
     setOffer(null);
     setStage('preview');
+    setGuiding(false);
     navCourse.driving = false;
     navCourse.bearing = null;
     if (map) drawTravelled(map, []);
@@ -779,6 +781,7 @@ export function Directions({
 
   // Leaving the map while navigating ends the guidance cleanly.
   useEffect(() => () => {
+    setGuiding(false);
     navCourse.driving = false;
     navCourse.bearing = null;
     onNavigating(false);
