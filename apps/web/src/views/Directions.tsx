@@ -61,7 +61,7 @@ import { useSpeech } from '../voice';
 import { bestStopAlong, dragTarget, insertByRoute, MAX_STOPS, movePoint, pointAlong, spokenQuery, stopLetter, stopsReached } from '../stops';
 import { useCommands, type Command, type CommandResult } from '../commands';
 import { requestTrip } from '../mapFocus';
-import { cellKey, cellsAlong, nextSign, SIGN_NAMES, signImageUrl, signsInCell, signsOnRoute, signWarnDistance, type RoadSign, type SignOnRoute } from '../roadSigns';
+import { cellKey, cellsAlong, nextSign, setGuidedSigns, SIGN_NAMES, signImageUrl, signsInCell, signsOnRoute, signsStillAhead, signWarnDistance, type RoadSign, type SignOnRoute } from '../roadSigns';
 
 type Stage = 'search' | 'preview' | 'navigate';
 
@@ -1392,6 +1392,17 @@ export function Directions({
       });
     }
   }, [signBucket, route]);
+  // The map shows only those signs while the drive is guided, and drops each a little after it is passed.
+  const signsPassed = signBucket >= 0 && progress ? Math.floor(progress.snap.metresAlong / 40) : -1;
+  useEffect(() => {
+    if (signsPassed < 0) return;
+    setGuidedSigns(signsStillAhead(routeSigns, signsPassed * 40));
+  }, [signsPassed, routeSigns]);
+  useEffect(() => {
+    if (signBucket >= 0) return;
+    setGuidedSigns(null);
+  }, [signBucket]);
+  useEffect(() => () => setGuidedSigns(null), []);
 
   // ── Views ─────────────────────────────────────────────────────────────
   if (stage === 'navigate' && route) {

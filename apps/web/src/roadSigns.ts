@@ -107,7 +107,14 @@ export interface SignOnRoute {
   metresAlong: number;
 }
 
-/** The signs that lie on the route, with how far along it each is. Signs within 25 m of each other of one kind count once. */
+/**
+ * How far apart along the route two signs of one kind must be to count as two. A roundabout is mapped as a
+ * mark on each of its arms, and each arm has its own give way sign: the driver meets one roundabout and gives
+ * way once, on the way in, so the rest of that junction's marks are not theirs.
+ */
+const SAME_SIGN_METRES: Record<RoadSignKind, number> = { signals: 25, stop: 40, give_way: 60, crossing: 25, rail: 25, roundabout: 80, bump: 25 };
+
+/** The signs that lie on the route, with how far along it each is. Signs of one kind close together (one junction) count once: the first met. */
 export function signsOnRoute(signs: RoadSign[], line: Point[], along: number[]): SignOnRoute[] {
   const found: SignOnRoute[] = [];
   for (const sign of signs) {
@@ -115,7 +122,22 @@ export function signsOnRoute(signs: RoadSign[], line: Point[], along: number[]):
     if (snap.metresFromLine <= ON_ROUTE_METRES[sign.kind]) found.push({ sign, metresAlong: Math.round(snap.metresAlong) });
   }
   found.sort((a, b) => a.metresAlong - b.metresAlong);
-  return found.filter((item, index) => !found.slice(0, index).some((other) => other.sign.kind === item.sign.kind && item.metresAlong - other.metresAlong < 25));
+  return found.filter((item, index) => !found.slice(0, index).some((other) => other.sign.kind === item.sign.kind && item.metresAlong - other.metresAlong < SAME_SIGN_METRES[item.sign.kind]));
+}
+
+/**
+ * While a drive is guided, the map shows only the driver's own signs: those on the route and still ahead.
+ * `null` when no drive is guided, and the map shows every sign in view.
+ */
+export const guidedSigns: { list: RoadSign[] | null } = { list: null };
+export const GUIDED_SIGNS_EVENT = 'moveau:guided-signs';
+export function setGuidedSigns(list: RoadSign[] | null): void {
+  guidedSigns.list = list;
+  dispatchEvent(new Event(GUIDED_SIGNS_EVENT));
+}
+/** The route's signs from just behind the driver onwards. */
+export function signsStillAhead(onRoute: SignOnRoute[], metresAlong: number): RoadSign[] {
+  return onRoute.filter((item) => item.metresAlong >= metresAlong - 30).map((item) => item.sign);
 }
 
 /** How far ahead the card shows a sign: about 12 seconds at the current speed, between 120 and 400 m. */

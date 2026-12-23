@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { cumulative, type Point } from './nav';
-import { cellAt, cellsAlong, cellsInView, nextSign, signsOnRoute, signWarnDistance, type RoadSign } from './roadSigns';
+import { cellAt, cellsAlong, cellsInView, nextSign, signsOnRoute, signsStillAhead, signWarnDistance, type RoadSign } from './roadSigns';
 
 // A straight road due east through Sydney, about 4.6 km long.
 const line: Point[] = [
@@ -40,6 +40,32 @@ describe('road signs on the route', () => {
     );
     expect(onRoute.map((item) => item.sign.id)).toEqual(['lights', 'stop', 'round']);
     expect(onRoute[0]!.metresAlong).toBeCloseTo(0.005 * metresPerDegree, -1);
+  });
+
+  it('counts one roundabout and one give way where a roundabout has a mark on every arm', () => {
+    const at = 151.21;
+    const step = (metres: number) => at + metres / metresPerDegree;
+    const onRoute = signsOnRoute(
+      [
+        sign('give-in', 'give_way', step(0), 2), // the driver's own approach
+        sign('ring-1', 'roundabout', step(12), 4),
+        sign('ring-2', 'roundabout', step(24), -5),
+        sign('ring-3', 'roundabout', step(36), 6),
+        sign('give-other-arm', 'give_way', step(30), 8), // another arm's sign, beside the ring
+        sign('next-roundabout', 'roundabout', step(400), 0),
+      ],
+      line,
+      along,
+    );
+    expect(onRoute.map((item) => item.sign.id)).toEqual(['give-in', 'ring-1', 'next-roundabout']);
+  });
+
+  it('keeps only the signs still ahead for the map during a guided drive', () => {
+    const onRoute = signsOnRoute([sign('a', 'stop', 151.19, 0), sign('b', 'signals', 151.21, 0), sign('c', 'crossing', 151.23, 0)], line, along);
+    expect(signsStillAhead(onRoute, 0).map((item) => item.id)).toEqual(['a', 'b', 'c']);
+    expect(signsStillAhead(onRoute, onRoute[1]!.metresAlong + 100).map((item) => item.id)).toEqual(['c']);
+    // Just past a sign it is still shown, so it does not vanish under the car.
+    expect(signsStillAhead(onRoute, onRoute[1]!.metresAlong + 20).map((item) => item.id)).toEqual(['b', 'c']);
   });
 
   it('shows the next sign about 12 seconds ahead, until the car is past it', () => {

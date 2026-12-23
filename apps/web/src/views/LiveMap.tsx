@@ -20,7 +20,7 @@ import type { Settings } from '../settings';
 import { useApi } from '../settings';
 import { MAP_MODES, modeColour, modeName, vehicleKey } from '../transitLines';
 import { addVehicleIcons, vehicleImage } from '../vehicleIcons';
-import { addSignIcons, cellKey, cellsInView, signImageUrl, signsInCell, SIGNS_MIN_ZOOM } from '../roadSigns';
+import { addSignIcons, cellKey, cellsInView, GUIDED_SIGNS_EVENT, guidedSigns, signImageUrl, signsInCell, SIGNS_MIN_ZOOM } from '../roadSigns';
 import { BODY, bodyRing, stepDrawn, type LngLat as Point } from '../liveVehicles';
 import { headFor, LEVEL_LABEL_LAYER, LEVEL_LABEL_SOURCE, LEVEL_STACK_LAYER, LEVEL_STACK_SOURCE, levelLabelLayer, levelLabels, levelStack, levelStackLayer, styleFont } from '../parkingLevels';
 import { vehicleKeyOf, type OnBoard } from '../onboard';
@@ -661,9 +661,11 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
       if (map.getZoom() < SIGNS_MIN_ZOOM - 0.5) return;
       const bounds = map.getBounds();
       const cells = cellsInView(bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth());
-      if (!cells.length) return;
-      const answers = await Promise.all(cells.map((cell) => signsInCell(cell.x, cell.y)));
-      const key = cells.map((cell, index) => `${cellKey(cell.x, cell.y)}:${answers[index]?.length ?? '-'}`).join('|');
+      // On a guided drive only the driver's own signs show: those on the route and still ahead.
+      const own = guidedSigns.list;
+      if (!own && !cells.length) return;
+      const answers = own ? [own] : await Promise.all(cells.map((cell) => signsInCell(cell.x, cell.y)));
+      const key = own ? `own:${own.map((sign) => sign.id).join(',')}` : cells.map((cell, index) => `${cellKey(cell.x, cell.y)}:${answers[index]?.length ?? '-'}`).join('|');
       if (key === shownKey && map.getSource('road-signs')) return;
       shownKey = key;
       const data: FeatureCollection = {
@@ -692,9 +694,11 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
     };
     const onMove = () => void draw();
     map.on('moveend', onMove);
+    addEventListener(GUIDED_SIGNS_EVENT, onMove);
     void draw();
     return () => {
       map.off('moveend', onMove);
+      removeEventListener(GUIDED_SIGNS_EVENT, onMove);
     };
   }, [ready]);
 
