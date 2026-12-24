@@ -284,6 +284,34 @@ describe('directions and place search endpoints', () => {
     expect(calls.length).toBe(before);
   });
 
+  it('finds the restaurant through TomTom when OpenStreetMap cannot answer, and leaves OpenStreetMap alone after three refusals', async () => {
+    const backed = await buildServer({ config: loadConfig({ DATA_MODE: 'live', TOMTOM_API_KEY: 'tt-key' }), store: new MemoryStore(), now: () => NOW, assistantUnderstander: null, fetch: fakeFetch, cameras: null, suburbs: null });
+    try {
+      calls.length = 0;
+      answer = (url) => {
+        if (url.includes('/search/2/poiSearch/')) return Response.json({ results: [{ type: 'POI', id: 'p1', poi: { name: 'Honest Indian Restaurant', classifications: [{ code: 'RESTAURANT' }] }, address: { freeformAddress: 'Bella Vista NSW 2153, Australia', countryCode: 'AU' }, position: { lat: -33.73, lon: 150.95 } }] });
+        if (url.includes('/api/?')) throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } });
+        return new Response('{}', { status: 500 });
+      };
+      const response = await backed.inject({ method: 'GET', url: '/api/v1/food/search?q=honest&lng=150.92&lat=-33.69' });
+      expect(response.statusCode).toBe(200);
+      expect(response.json().data).toEqual([{ id: 'tt:p1', name: 'Honest Indian Restaurant', address: 'Bella Vista NSW 2153', location: { lng: 150.95, lat: -33.73 }, kind: 'restaurant' }]);
+      expect(response.json().meta.notices.join(' ')).toContain('TomTom');
+      // Two more refusals pause OpenStreetMap: the fourth search does not call it at all, and TomTom still answers.
+      await backed.inject({ method: 'GET', url: '/api/v1/food/search?q=honest%20two&lng=150.92&lat=-33.69' });
+      await backed.inject({ method: 'GET', url: '/api/v1/food/search?q=honest%20three&lng=150.92&lat=-33.69' });
+      const before = calls.filter((url) => url.includes('/api/?')).length;
+      expect(before).toBe(3);
+      const fourth = await backed.inject({ method: 'GET', url: '/api/v1/food/search?q=honest%20four&lng=150.92&lat=-33.69' });
+      expect(fourth.json().data).toHaveLength(1);
+      expect(calls.filter((url) => url.includes('/api/?')).length).toBe(before);
+      // The key never reaches an answer.
+      expect(JSON.stringify(response.json())).not.toContain('tt-key');
+    } finally {
+      await backed.close();
+    }
+  });
+
   it('uses Google Places for restaurants when switched on, keyed and paid for, and falls back to OpenStreetMap when Google fails', async () => {
     const paid = await buildServer({
       config: loadConfig({ DATA_MODE: 'live', ENABLE_GOOGLE_PLACES: 'true', ENABLE_PAID_APIS: 'true', MONTHLY_API_BUDGET_AUD: '10', GOOGLE_MAPS_API_KEY: 'test-key' }),

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { audOf, backStreetsWorth, GoogleRoutes, googleRoutesRequest, jammed, sharedShare, maneuverType, oneLine, routesFromGoogle, seconds, streetOf, tollOf, type GoogleRoutesResponse } from '../src/google-routes';
+import { audOf, backStreetsWorth, GoogleRoutes, googleRoutesRequest, jammed, sharedShare, maneuverType, oneLine, routesFromGoogle, seconds, streetOf, tollOf, type GoogleRoutesResponse, quotaResumesAt } from '../src/google-routes';
 
 const STEP_A = "~_ulE_w{w[fEgE";
 const STEP_B = "ffulEg}{w[?oK";
@@ -124,5 +124,33 @@ describe('Google directions', () => {
     await expect(google.routes({ lng: 150.88, lat: -33.7 }, { lng: 150.883, lat: -33.701 }, 'drive', 2)).rejects.toMatchObject({ code: 'MonthlyCapReached' });
     expect(google.usage()).toMatchObject({ requests: 2, limit: 2 });
     expect(JSON.stringify(logged)).not.toContain('test-key');
+  });
+
+  it('stops asking Google once its daily quota is used up, until midnight Pacific Time, and gives a per-minute refusal a minute', async () => {
+    // 04:35 UTC on 23 December is 8:35 pm on the 22nd in Los Angeles: 3 h 25 min to midnight there, plus a minute.
+    const at = Date.parse('2026-12-23T04:35:00.000Z');
+    expect(quotaResumesAt("Quota exceeded for quota metric 'ComputeRoutes per request quota' and limit 'ComputeRoutes per request quota per day' of service", at) - at).toBe((3 * 60 + 25 + 1) * 60_000);
+    expect(quotaResumesAt("limit 'ComputeRoutes per minute'", at) - at).toBe(60_000);
+    expect(quotaResumesAt(undefined, at) - at).toBe(60_000);
+
+    let now = at;
+    let asked = 0;
+    const logged: Array<Record<string, unknown>> = [];
+    let reply = () => Response.json({ error: { status: 'RESOURCE_EXHAUSTED', message: "limit 'Directions per request quota per day' of service 'routes.googleapis.com'", details: [{ reason: 'RATE_LIMIT_EXCEEDED' }] } }, { status: 429 });
+    const google = new GoogleRoutes({ apiKey: 'test-key', monthlyRequests: 100, fetch: (async () => { asked += 1; return reply(); }) as typeof fetch, now: () => now, log: (event) => logged.push(event) });
+    const ask = () => google.routes({ lng: 150.88, lat: -33.7 }, { lng: 150.883, lat: -33.701 }, 'drive', 2);
+    await expect(ask()).rejects.toMatchObject({ status: 429, code: 'RATE_LIMIT_EXCEEDED' });
+    // Paused: the next requests go straight to the other routers, with no call to Google and nothing counted.
+    await expect(ask()).rejects.toMatchObject({ code: 'QuotaPaused' });
+    now += 3 * 3_600_000;
+    await expect(ask()).rejects.toMatchObject({ code: 'QuotaPaused' });
+    expect(asked).toBe(1);
+    expect(google.usage().requests).toBe(1);
+    expect(logged).toContainEqual({ event: 'google-routes-paused', minutes: 206, daily: true });
+    // After midnight Pacific Time Google is asked again.
+    now = at + 4 * 3_600_000;
+    reply = () => Response.json(answer);
+    expect(await ask()).toHaveLength(2);
+    expect(asked).toBe(2);
   });
 });

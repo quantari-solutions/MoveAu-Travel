@@ -6,6 +6,8 @@ import { buildServer } from '../src/index';
 import { createTomTom } from '../src/server';
 import {
   allowedByDay,
+  foundFromTomTom,
+  tomtomSearchUrl,
   boxKm2,
   incidentsFromTomTom,
   routeFromTomTom,
@@ -123,6 +125,53 @@ describe('TomTom answers', () => {
     expect(boxKm2([151, -34, 152, -33])).toBeGreaterThan(10_000);
     expect(boxKm2([151, -34, 152, -33])).toBeLessThan(10_500);
     expect(snapBox([151, -33.9, 151.2, -33.8])).toEqual([151, -33.9, 151.2, -33.8]);
+  });
+});
+
+describe('TomTom place search, the backup', () => {
+  const SEARCH = {
+    results: [
+      { type: 'POI', id: 'p1', poi: { name: 'Honest Indian Restaurant', classifications: [{ code: 'RESTAURANT' }] }, address: { freeformAddress: '12 Lexington Dr, Bella Vista NSW 2153, Australia', countryCode: 'AU' }, position: { lat: -33.73, lon: 150.95 } },
+      { type: 'Street', id: 's1', address: { freeformAddress: 'Honest Street, Sydney NSW 2000', countryCode: 'AU' }, position: { lat: -33.87, lon: 151.2 } },
+      { type: 'POI', id: 'nz', poi: { name: 'Honest Cafe' }, address: { freeformAddress: 'Auckland', countryCode: 'NZ' }, position: { lat: -36.8, lon: 174.7 } },
+      { type: 'POI', id: 'nowhere', poi: { name: 'No position' }, address: { countryCode: 'AU' } },
+    ],
+  };
+
+  it('asks for places to eat in Australia only, nearest first, and never names the traveller', () => {
+    const url = new URL(tomtomSearchUrl(' k ', 'honest indian', { lng: 150.92, lat: -33.69 }, true));
+    expect(url.pathname).toBe('/search/2/poiSearch/honest%20indian.json');
+    expect(Object.fromEntries(url.searchParams)).toEqual({ key: 'k', countrySet: 'AU', limit: '12', language: 'en-AU', categorySet: '7315,9376', lat: '-33.69', lon: '150.92' });
+    expect(new URL(tomtomSearchUrl('k', 'george st', null, false)).pathname).toBe('/search/2/search/george%20st.json');
+  });
+
+  it('reads businesses for a restaurant search, and streets too for a place search; never a place outside Australia or without a position', () => {
+    expect(foundFromTomTom(SEARCH, true)).toEqual([{ id: 'tt:p1', name: 'Honest Indian Restaurant', address: '12 Lexington Dr, Bella Vista NSW 2153', location: { lng: 150.95, lat: -33.73 }, kind: 'restaurant' }]);
+    expect(foundFromTomTom(SEARCH, false).map((place) => [place.name, place.address, place.kind])).toEqual([
+      ['Honest Indian Restaurant', '12 Lexington Dr, Bella Vista NSW 2153', 'restaurant'],
+      ['Honest Street', 'Sydney NSW 2000', 'street'],
+    ]);
+    expect(foundFromTomTom({}, true)).toEqual([]);
+  });
+
+  it('keeps inside its own monthly share, reuses an answer, and is off without an allowance', async () => {
+    const calls: string[] = [];
+    const fetcher = (async (input: string | URL | Request) => {
+      calls.push(String(input));
+      return Response.json(SEARCH);
+    }) as typeof fetch;
+    // 20 December: 31 a month allows 20 by tonight; 19 are used.
+    const tomtom = new TomTom({ apiKey: 'k', dailyRequests: 100, monthlySearch: 31, fetch: fetcher, now: () => NOW, usedSince: async () => [{ sku: 'tomtom-search', date: '2026-12-19', requests: 19 }] });
+    expect(tomtom.searches).toBe(true);
+    expect(await tomtom.search('honest', null, true)).toHaveLength(1);
+    // The same words again cost no call.
+    await tomtom.search('Honest', null, true);
+    expect(calls).toHaveLength(1);
+    await expect(tomtom.search('thai', null, true)).rejects.toMatchObject({ code: 'CapReached' });
+    expect(calls).toHaveLength(1);
+    const off = new TomTom({ apiKey: 'k', dailyRequests: 100, fetch: fetcher, now: () => NOW });
+    expect(off.searches).toBe(false);
+    await expect(off.search('honest', null, true)).rejects.toMatchObject({ code: 'CapReached' });
   });
 });
 

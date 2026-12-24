@@ -36,6 +36,10 @@ const GOOGLE_PLACES_SKU = 'google-places-text-search-pro';
 const utcDate = (now: number) => new Date(now).toISOString().slice(0, 10);
 /** How long place search waits for the outside services before answering with what it has (suburbs answer at once). */
 const PLACES_BUDGET_MS = 2_500;
+/** How long the free OpenStreetMap search is left alone after it fails to connect. */
+const PHOTON_PAUSE_MS = 10 * 60_000;
+const PHOTON_FAILURES = 3;
+const TOMTOM_PLACES_NOTICE = `Places: ${TOMTOM_ATTRIBUTION}. No ratings or prices.`;
 /** How long a finished route waits for TomTom's incidents; NSW's own incidents come from the server's store at once. */
 const INCIDENTS_BUDGET_MS = 2_500;
 const sleep = (ms: number) => new Promise<null>((resolve) => setTimeout(() => resolve(null), ms));
@@ -277,6 +281,27 @@ export function directionsRoutes(app: FastifyInstance, context: AppContext, deps
   const partialCache = new TtlCache<ReturnType<typeof placesFromPhoton>>(45_000, 200);
   // The same words asked again while the sources are still answering share the one question.
   const placesInFlight = new Map<string, { outcomes: Array<Promise<{ value: Place[] | null; complete: boolean; error: Error | null }>>; settled: Promise<{ places: Place[]; complete: boolean } | null> }>();
+  // The free OpenStreetMap search (Photon) is left alone for ten minutes after it fails to connect three times in a
+  // row, so a server it refuses does not cost every search a failed call. One blip does not pause it.
+  let photonDownUntil = 0;
+  let photonFailures = 0;
+  const photon = async (params: URLSearchParams, what: string, timeoutMs: number): Promise<PhotonResponse> => {
+    if (context.now() < photonDownUntil) throw new ApiError(502, 'UPSTREAM_PAUSED', 'The place search service is not answering.');
+    try {
+      const { status, body } = await getJson<PhotonResponse>(deps, `${context.config.GEOCODER_URL.replace(/\/$/, '')}/api/?${params}`, what, timeoutMs);
+      photonFailures = 0;
+      if (status !== 200) throw new ApiError(502, 'UPSTREAM_ERROR', `The place search service could not answer (HTTP ${status}).`);
+      return body;
+    } catch (error) {
+      if (error instanceof ApiError && error.code === 'UPSTREAM_UNREACHABLE' && (photonFailures += 1) >= PHOTON_FAILURES) {
+        photonFailures = 0;
+        photonDownUntil = context.now() + PHOTON_PAUSE_MS;
+      }
+      throw error;
+    }
+  };
+  /** TomTom's search, the backup when Google and OpenStreetMap cannot answer; null when it is not set up. */
+  const backup = deps.tomtom?.searches ? deps.tomtom : null;
   const eateryCache = new TtlCache<ReturnType<typeof eateriesFromPhoton>>(10 * 60_000, 500);
   // A day, because each Google answer costs: the same name typed again that day is free.
   const googleCache = new TtlCache<Eatery[]>(24 * 60 * 60_000, 2000);
@@ -332,9 +357,20 @@ export function directionsRoutes(app: FastifyInstance, context: AppContext, deps
           params.set('lon', String(near.lng));
           params.set('lat', String(near.lat));
         }
-        const { status, body } = await getJson<PhotonResponse>(deps, `${context.config.GEOCODER_URL.replace(/\/$/, '')}/api/?${params}`, 'restaurant search', 8_000);
-        if (status !== 200) throw new ApiError(502, 'UPSTREAM_ERROR', `The place search service could not answer (HTTP ${status}).`);
-        eateries = eateriesFromPhoton(body);
+        try {
+          eateries = eateriesFromPhoton(await photon(params, 'restaurant search', 8_000));
+        } catch (error) {
+          // OpenStreetMap could not answer either: TomTom's search stands in, within its free allowance.
+          if (!backup) throw error;
+          request.log.warn({ event: 'restaurant-search-osm-failed', failure: error instanceof ApiError ? error.code : 'Unknown' });
+          try {
+            const found = (await backup.search(q, near, true)).map((place): Eatery => ({ id: place.id, name: place.name, address: place.address, location: place.location, kind: place.kind }));
+            return envelope(context, found, [TOMTOM_PLACES_NOTICE]);
+          } catch (failure) {
+            request.log.warn({ event: 'restaurant-search-tomtom-failed', failure: failure instanceof TomTomError ? failure.code : 'Unknown' });
+            throw error;
+          }
+        }
         eateryCache.set(key, eateries, context.now());
       }
       return envelope(context, eateries, [EATERIES_NOTICE]);
@@ -611,16 +647,17 @@ export function directionsRoutes(app: FastifyInstance, context: AppContext, deps
           params.set('lon', String(near.lng));
           params.set('lat', String(near.lat));
         }
-        const fromPhoton = getJson<PhotonResponse>(deps, `${context.config.GEOCODER_URL.replace(/\/$/, '')}/api/?${params}`, 'place search', 6_000).then(({ status, body }) => {
-          if (status !== 200) throw new ApiError(502, 'UPSTREAM_ERROR', `The place search service could not answer (HTTP ${status}).`);
-          return placesFromPhoton(body);
+        // Google Places knows practically every business in Australia; it runs only when switched on, keyed, paid for and within its monthly cap.
+        const google = deps.googlePlaces && q.length >= GOOGLE_MIN_CHARS && paidApiAllowed(context.config, context.config.ENABLE_GOOGLE_PLACES).allowed ? deps.googlePlaces : null;
+        // OpenStreetMap's search; when it cannot answer and Google is not being asked, TomTom's search stands in.
+        const fromPhoton = photon(params, 'place search', 6_000).then(placesFromPhoton).catch(async (error: Error) => {
+          if (!backup || google || q.length < GOOGLE_MIN_CHARS) throw error;
+          return (await backup.search(q, near, false)).map((place): Place => ({ name: place.name, address: place.address, location: place.location, kind: place.kind }));
         });
         const logFailure = (source: string, error: Error) => {
           // The search words are never logged.
           request.log.warn({ event: 'place-search-source-failed', source, failure: error instanceof TfnswError ? error.failure : error instanceof GooglePlacesError ? error.code : (error as ApiError).code, status: error instanceof TfnswError ? error.status : null, code: error instanceof TfnswError ? error.cause_code : ((error as { networkCode?: string | null }).networkCode ?? null) });
         };
-        // Google Places knows practically every business in Australia; it runs only when switched on, keyed, paid for and within its monthly cap.
-        const google = deps.googlePlaces && q.length >= GOOGLE_MIN_CHARS && paidApiAllowed(context.config, context.config.ENABLE_GOOGLE_PLACES).allowed ? deps.googlePlaces : null;
         // Google is a source only when it is asked, so "every source failed" still means what it says without it.
         type Outcome = { value: Place[] | null; complete: boolean; error: Error | null };
         const combine = (results: Array<Outcome | null>) => {

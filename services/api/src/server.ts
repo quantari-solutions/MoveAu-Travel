@@ -296,6 +296,7 @@ export function createTomTom(config: AppConfig, fetchImpl: typeof fetch, log: (e
     dailyRequests: config.TOMTOM_DAILY_REQUESTS,
     monthlyRouting: config.TOMTOM_ROUTING_MONTHLY_REQUESTS,
     monthlyIncidents: config.TOMTOM_INCIDENTS_MONTHLY_REQUESTS,
+    monthlySearch: config.TOMTOM_SEARCH_MONTHLY_REQUESTS,
     fetch: fetchImpl,
     now,
     log,

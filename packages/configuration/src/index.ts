@@ -118,7 +118,12 @@ export const envSchema = z.object({
   TOMTOM_ROUTING_MONTHLY_REQUESTS: nonNegativeInt(18_000),
   /** TomTom incident requests per calendar month (UTC), spread evenly over its days. Free allowance: 2,500 a month (checked 7 Dec 2026). */
   TOMTOM_INCIDENTS_MONTHLY_REQUESTS: nonNegativeInt(2_200),
-  /** TomTom requests per UTC day, routing and incidents together, as a backstop; 0 stops them. */
+  /**
+   * TomTom place-search requests per calendar month (UTC), spread evenly over its days. Used only as the backup when
+   * Google Places and the free OpenStreetMap search cannot answer. Kept well inside TomTom's free daily allowance.
+   */
+  TOMTOM_SEARCH_MONTHLY_REQUESTS: nonNegativeInt(6_000),
+  /** TomTom requests per UTC day, routing, incidents and search together, as a backstop; 0 stops them. */
   TOMTOM_DAILY_REQUESTS: nonNegativeInt(2_000),
   HERE_API_KEY: optionalSecret,
   GOOGLE_MAPS_API_KEY: optionalSecret,
