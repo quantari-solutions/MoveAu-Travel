@@ -300,6 +300,19 @@ export class GoogleRoutesError extends Error {
   }
 }
 
+/**
+ * When to ask Google again after it answered "quota exceeded". A per-day quota resets at midnight Pacific Time, so
+ * nothing is asked until then; any other quota (per minute) is given a minute.
+ */
+export function quotaResumesAt(googleMessage: string | undefined, now: number): number {
+  if (!/per day/i.test(googleMessage ?? '')) return now + 60_000;
+  const parts = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' }).formatToParts(new Date(now));
+  const part = (type: string) => Number(parts.find((item) => item.type === type)?.value ?? 0);
+  const sinceMidnight = ((part('hour') % 24) * 3600 + part('minute') * 60 + part('second')) * 1000;
+  // A minute past midnight, so the first request is not the one that finds the old day still counting.
+  return now + (24 * 3_600_000 - sinceMidnight) + 60_000;
+}
+
 export interface GoogleRoutesOptions {
   apiKey: string;
   /** Requests per calendar month (UTC); 0 stops it. */
@@ -312,6 +325,8 @@ export interface GoogleRoutesOptions {
 export class GoogleRoutes {
   private month = '';
   private requestsThisMonth = 0;
+  /** Google is not asked again before this time, after it said the project's quota is used up. */
+  private pausedUntil = 0;
 
   constructor(private readonly options: GoogleRoutesOptions) {}
 
@@ -332,6 +347,8 @@ export class GoogleRoutes {
   async routes(from: LngLat, to: LngLat, mode: TravelMode, alternates: number, options: RouteOptions = {}): Promise<GoogleRoute[]> {
     this.rollMonth();
     if (this.requestsThisMonth >= this.options.monthlyRequests) throw new GoogleRoutesError(503, 'MonthlyCapReached', 'This month’s allowance for Google directions is used up.');
+    // Google said the quota is used up: the other routers answer until it is due to reset, with no call made meanwhile.
+    if ((this.options.now ?? Date.now)() < this.pausedUntil) throw new GoogleRoutesError(503, 'QuotaPaused', 'Google directions are paused until the quota resets.');
     const started = (this.options.now ?? Date.now)();
     const elapsed = () => (this.options.now ?? Date.now)() - started;
     let response: Response;
@@ -361,6 +378,11 @@ export class GoogleRoutes {
         googleMessage = typeof error?.message === 'string' ? error.message.replace(/AIza[0-9A-Za-z_-]{20,}/g, '[key]').slice(0, 300) : undefined;
       } catch {
         // No readable reason.
+      }
+      if (response.status === 429) {
+        const now = (this.options.now ?? Date.now)();
+        this.pausedUntil = quotaResumesAt(googleMessage, now);
+        this.options.log?.({ event: 'google-routes-paused', minutes: Math.round((this.pausedUntil - now) / 60_000), daily: /per day/i.test(googleMessage ?? '') });
       }
       this.options.log?.({ event: 'google-routes', ok: false, status: response.status, googleStatus, reason, googleMessage, ms: elapsed() });
       throw new GoogleRoutesError(response.status, reason ?? googleStatus ?? 'HttpError', `Google directions answered HTTP ${response.status}.`);

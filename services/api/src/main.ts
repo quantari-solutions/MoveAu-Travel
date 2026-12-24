@@ -12,7 +12,7 @@ import { createOpalDistances, OPAL_DISTANCES_FILE } from './opal-distances';
 import { checkProviders, summariseVehicles } from './provider-check';
 import { USER_AGENT } from './routing';
 import { buildServer, createTomTom } from './server';
-import { TOMTOM_PROVIDER_ID, TOMTOM_ROUTING_SKU } from './tomtom';
+import { TOMTOM_PROVIDER_ID, TOMTOM_ROUTING_SKU, TOMTOM_SEARCH_SKU } from './tomtom';
 import { loadSuburbs } from './suburbs';
 import { createTfnswClient } from './tfnsw';
 
@@ -129,6 +129,16 @@ if (config.PROVIDER_CHECK_AT_START && config.DATA_MODE !== 'demo') {
       const route = routes[0];
       app.log.info({ event: 'provider-check', check: 'tomtom-route', ok: !!route, routes: routes.length, steps: route?.steps.length ?? 0, points: route?.geometry.length ?? 0, trafficSections: route?.trafficSections?.length ?? 0, trafficDelaySeconds: route?.trafficDelaySeconds ?? null });
     })().catch((error: unknown) => app.log.warn({ event: 'provider-check', check: 'tomtom-route', ok: false, error: error instanceof Error ? (error as { code?: string }).code ?? error.name : 'Error' }));
+  }
+  // TomTom's place search, the backup for restaurant and place search: one search a day at most from this check, so
+  // its status is known before it is needed. The log has counts and kinds only.
+  if (tomtom?.searches) {
+    void (async () => {
+      const today = new Date().toISOString().slice(0, 10);
+      if ((await store.usageSince(today)).some((row) => row.providerId === TOMTOM_PROVIDER_ID && row.sku === TOMTOM_SEARCH_SKU && row.date === today)) return;
+      const found = await tomtom.search('cafe', { lng: 151.21, lat: -33.87 }, true);
+      app.log.info({ event: 'provider-check', check: 'tomtom-search', ok: found.length > 0, results: found.length, withAddress: found.filter((place) => place.address).length, kinds: [...new Set(found.map((place) => place.kind))].slice(0, 5) });
+    })().catch((error: unknown) => app.log.warn({ event: 'provider-check', check: 'tomtom-search', ok: false, error: error instanceof Error ? (error as { code?: string }).code ?? error.name : 'Error' }));
   }
   // The vehicle feeds the worker just read: which route codes arrive, so the app's line names can be checked.
   if (worker && !pauses) {

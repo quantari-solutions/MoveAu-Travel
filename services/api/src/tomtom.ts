@@ -24,6 +24,7 @@ export const TOMTOM_PROVIDER_ID = 'tomtom-traffic';
 export const TOMTOM_ATTRIBUTION = '© TomTom';
 export const TOMTOM_ROUTING_SKU = 'tomtom-routing';
 export const TOMTOM_INCIDENTS_SKU = 'tomtom-traffic-incidents';
+export const TOMTOM_SEARCH_SKU = 'tomtom-search';
 /** TomTom answers incidents for boxes up to 10,000 km²; bigger boxes are not asked. */
 export const MAX_INCIDENT_KM2 = 10_000;
 /** How long one box's incidents are reused. */
@@ -382,6 +383,8 @@ export interface TomTomOptions {
   monthlyRouting?: number;
   /** Incident requests per calendar month (UTC), spread evenly over its days. TomTom's free allowance is 2,500. */
   monthlyIncidents?: number;
+  /** Place searches per calendar month; absent or 0 switches the search off. */
+  monthlySearch?: number;
   fetch: typeof fetch;
   now?: () => number;
   log?: (event: Record<string, unknown>) => void;
@@ -391,6 +394,69 @@ export interface TomTomOptions {
   usedSince?: (date: string) => Promise<Array<{ sku: string; date: string; requests: number }>>;
   /** Records CONNECTED or ERROR for the providers page. */
   saveHealth?: (health: TomTomHealth) => Promise<void>;
+}
+
+// ---------------------------------------------------------------------------
+// Search: the backup place search
+// ---------------------------------------------------------------------------
+
+const SEARCH_TTL_MS = 10 * 60_000;
+/** TomTom's categories for places to eat and drink: restaurant, café/pub, and fast food is a restaurant kind. */
+const EAT_CATEGORIES = '7315,9376';
+
+export interface TomTomSearchResponse {
+  results?: Array<{
+    type?: string;
+    id?: string;
+    poi?: { name?: string; categories?: string[]; classifications?: Array<{ code?: string }> };
+    address?: { freeformAddress?: string; countryCode?: string; municipality?: string; countrySubdivision?: string };
+    position?: { lat?: number; lon?: number };
+  }>;
+}
+
+/** One place from TomTom's search, in MoveAU's terms. */
+export interface TomTomFound {
+  /** "tt:" and TomTom's id, stable across searches. */
+  id: string;
+  name: string;
+  address: string;
+  location: LngLat;
+  /** What it is, in plain lower-case words ("restaurant", "street", "suburb"). */
+  kind: string;
+}
+
+/** The search address: a business search for places to eat, a general search otherwise; Australia only, nearest first when a position is given. */
+export function tomtomSearchUrl(apiKey: string, q: string, near: LngLat | null, eat: boolean): string {
+  const query = new URLSearchParams({ key: apiKey.trim(), countrySet: 'AU', limit: '12', language: 'en-AU' });
+  if (eat) query.set('categorySet', EAT_CATEGORIES);
+  else query.set('typeahead', 'true');
+  if (near) {
+    query.set('lat', String(near.lat));
+    query.set('lon', String(near.lng));
+  }
+  return `https://api.tomtom.com/search/2/${eat ? 'poiSearch' : 'search'}/${encodeURIComponent(q)}.json?${query.toString()}`;
+}
+
+const KIND_WORDS: Record<string, string> = { 'Point Address': 'address', 'Address Range': 'address', Street: 'street', 'Cross Street': 'street', Geography: 'suburb' };
+
+/** TomTom's answer as places: Australian ones with a name and a position; with `eat`, businesses only. */
+export function foundFromTomTom(response: TomTomSearchResponse, eat: boolean): TomTomFound[] {
+  const found: TomTomFound[] = [];
+  for (const result of response.results ?? []) {
+    const lat = result.position?.lat;
+    const lng = result.position?.lon;
+    if (typeof lat !== 'number' || typeof lng !== 'number' || !Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+    if (result.address?.countryCode && result.address.countryCode !== 'AU') continue;
+    const business = result.type === 'POI' && typeof result.poi?.name === 'string' && result.poi.name.trim() !== '';
+    if (eat && !business) continue;
+    const address = (result.address?.freeformAddress ?? '').replace(/,?\s*Australia$/i, '').trim();
+    const name = business ? result.poi!.name!.trim() : (address.split(',')[0] ?? '').trim();
+    if (!name || typeof result.id !== 'string') continue;
+    const category = result.poi?.classifications?.[0]?.code ?? result.poi?.categories?.[0];
+    const kind = business ? (category ?? 'place').toLowerCase().replace(/[_/]+/g, ' ') : (KIND_WORDS[result.type ?? ''] ?? 'place');
+    found.push({ id: `tt:${result.id}`, name, address: business ? address : address.split(',').slice(1).join(',').trim() || address, location: { lng, lat }, kind });
+  }
+  return found;
 }
 
 /** The share of a monthly cap that may be used by the end of a given day: the month spread evenly, so it lasts. */
@@ -442,7 +508,7 @@ export class TomTom {
           const months = new Map<string, number>();
           let today = 0;
           for (const row of rows) {
-            if (row.sku !== TOMTOM_ROUTING_SKU && row.sku !== TOMTOM_INCIDENTS_SKU) continue;
+            if (row.sku !== TOMTOM_ROUTING_SKU && row.sku !== TOMTOM_INCIDENTS_SKU && row.sku !== TOMTOM_SEARCH_SKU) continue;
             if (!row.date.startsWith(month)) continue;
             months.set(row.sku, (months.get(row.sku) ?? 0) + row.requests);
             if (row.date === day) today += row.requests;
@@ -459,7 +525,7 @@ export class TomTom {
   /** True when this API may make one more request now: under the daily backstop and its month's share so far. */
   private allowed(sku: string): boolean {
     if (this.requestsToday >= this.options.dailyRequests) return false;
-    const monthly = sku === TOMTOM_ROUTING_SKU ? this.options.monthlyRouting : this.options.monthlyIncidents;
+    const monthly = sku === TOMTOM_ROUTING_SKU ? this.options.monthlyRouting : sku === TOMTOM_SEARCH_SKU ? (this.options.monthlySearch ?? 0) : this.options.monthlyIncidents;
     if (monthly === undefined) return true;
     const date = new Date(this.now());
     const daysInMonth = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0)).getUTCDate();
@@ -541,6 +607,30 @@ export class TomTom {
     const init: RequestInit = Object.keys(avoidBody).length ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(avoidBody) } : { method: 'GET' };
     const body = await this.request<TomTomRoutesResponse>(TOMTOM_ROUTING_SKU, 'routing', url, init);
     return routesFromTomTom(body, options.preference);
+  }
+
+  private readonly searchCache = new Map<string, { at: number; found: TomTomFound[] }>();
+
+  /** True when the place search may be used at all (it has an allowance). */
+  get searches(): boolean {
+    return (this.options.monthlySearch ?? 0) > 0;
+  }
+
+  /**
+   * Places in Australia matching the words typed: places to eat only (`eat`), or anything. The backup for when Google
+   * Places and the free OpenStreetMap search cannot answer. An answer is reused for ten minutes; the words are never logged.
+   */
+  async search(q: string, near: LngLat | null, eat: boolean): Promise<TomTomFound[]> {
+    const key = `${eat ? 'eat' : 'any'}|${q.toLowerCase()}|${near ? `${near.lng},${near.lat}` : ''}`;
+    const hit = this.searchCache.get(key);
+    if (hit && this.now() - hit.at < SEARCH_TTL_MS) return hit.found;
+    await this.roll();
+    if (!this.searches || !this.allowed(TOMTOM_SEARCH_SKU)) throw new TomTomError(503, 'CapReached', 'Today’s share of the TomTom search allowance is used up.');
+    const body = await this.request<TomTomSearchResponse>(TOMTOM_SEARCH_SKU, 'search', tomtomSearchUrl(this.options.apiKey, q, near, eat), { method: 'GET' });
+    const found = foundFromTomTom(body, eat);
+    if (this.searchCache.size > 500) this.searchCache.delete(this.searchCache.keys().next().value!);
+    this.searchCache.set(key, { at: this.now(), found });
+    return found;
   }
 
   /** Kept incidents no older than `maxAge`, without those past their expected clearance time. */
