@@ -365,3 +365,11 @@ Driving, walking and cycling routes and their turn-by-turn steps come from **Goo
 ## Lane guidance
 
 While a drive is guided, the banner shows the lanes of the road arriving at the next manoeuvre (from 800 m out), left to right, with the lanes to use picked out, and the spoken warnings add "Use the left lane" and the like. The lanes are OpenStreetMap's markings, read through the Valhalla router: its own routes carry them, and a route from another router has its line matched back to the roads (`/trace_route`) so a step gets lanes only where a manoeuvre sits at the same place. A turn with no marked lanes shows none. The app does not know which lane the car is in.
+
+## Spoken guidance and other audio (ducks, does not stop)
+
+In the app, MoveAU's spoken guidance behaves like a car navigation app: while it speaks, other audio — music, a podcast, a YouTube video — **ducks** (drops in volume for a moment and then returns on its own) instead of being stopped. Before this, playing the voice through the web view's own audio took over the phone's audio session and stopped the other app, so the driver had to press play again.
+
+- **How:** a small native plugin, `SpokenAudio` (`SpokenAudioPlugin.swift`, `SpokenAudioPlugin.java`), plays each announcement through the phone's own player and asks the phone to lower other audio only for that announcement. On **iPhone** it sets the audio session to duck and mix (`.duckOthers`, `.interruptSpokenAudioAndMixWithOthers`) and, when the announcement ends, deactivates it with `notifyOthersOnDeactivation` so the other app comes back by itself. On **Android** it requests transient "may duck" audio focus (`AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK`, navigation-guidance usage) and gives it back when done. The web layer (`spokenAudio.ts`, `voice.ts`) lowers other audio once at the start of an announcement, plays the natural voice through the native player, and restores it once the queue empties, on Stop, or on an error.
+- **The voice is unchanged:** same natural voice, same words, same timing; only the handling of other apps' audio changed.
+- **In a plain browser** (not the app) there is no other app's audio to manage and no plugin, so the natural voice plays through the page's own audio as before.

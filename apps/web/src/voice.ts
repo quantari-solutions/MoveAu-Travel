@@ -4,6 +4,7 @@ import { isNative } from './native';
 import { api, hearAudio, speakAudio, type VoiceStatus } from './api';
 import { pickVoice, rankVoices, sentences, useServerVoice, type RankedVoice, type VoiceInfo } from './voices';
 import { speakable } from './speakable';
+import { duckOthers, endDuck, playSpoken, type SpokenPlayback } from './spokenAudio';
 
 /**
  * Voice for Ask MoveAU. Hearing: when the server has cloud hearing switched on,
@@ -552,6 +553,10 @@ export function useSpeech(preferredVoice: string | null = null): VoiceOutput {
   naturalRef.current = natural;
   // The audio element playing the natural voice, so Stop can stop it.
   const player = useRef<HTMLAudioElement | null>(null);
+  // In the app the natural voice plays through the phone's own player, so other audio ducks instead of stopping.
+  const nativePlayer = useRef<SpokenPlayback | null>(null);
+  // True while other apps' audio is ducked for an announcement, so it is lowered once and restored once.
+  const ducking = useRef(false);
   // Each new answer replaces the one being read; a finished older one must not clear the flag.
   const turn = useRef(0);
   // Lines waiting for the current one to finish (see `queue`), and whether one is being read now.
@@ -573,6 +578,24 @@ export function useSpeech(preferredVoice: string | null = null): VoiceOutput {
     };
   }, []);
 
+  // Lower other apps' audio (music, a podcast, YouTube) once at the start of an announcement; restore it once at the end.
+  const beginDuck = useCallback(() => {
+    if (ducking.current) return;
+    ducking.current = true;
+    duckOthers();
+  }, []);
+  const finishDuck = useCallback(() => {
+    if (!ducking.current) return;
+    ducking.current = false;
+    endDuck();
+  }, []);
+  const stopNative = useCallback(() => {
+    if (nativePlayer.current) {
+      nativePlayer.current.stop();
+      nativePlayer.current = null;
+    }
+  }, []);
+
   const cancel = useCallback(() => {
     if (!supported) return;
     turn.current += 1;
@@ -582,10 +605,12 @@ export function useSpeech(preferredVoice: string | null = null): VoiceOutput {
       player.current.pause();
       player.current = null;
     }
+    stopNative();
     if (native) void import('@capacitor-community/text-to-speech').then(({ TextToSpeech }) => TextToSpeech.stop()).catch(() => undefined);
     else if (browserSpeech()) speechSynthesis.cancel();
     setSpeaking(false);
-  }, [supported, native]);
+    finishDuck();
+  }, [supported, native, stopNative, finishDuck]);
 
   const speak = useCallback(
     (written: string, using?: RankedVoice | null) => {
@@ -600,7 +625,10 @@ export function useSpeech(preferredVoice: string | null = null): VoiceOutput {
         busy.current = false;
         const next = waiting.current.shift();
         if (next) speakRef.current(next.text, next.using);
-        else setSpeaking(false);
+        else {
+          setSpeaking(false);
+          finishDuck();
+        }
       };
       busy.current = true;
       setSpeaking(true);
@@ -608,6 +636,9 @@ export function useSpeech(preferredVoice: string | null = null): VoiceOutput {
         player.current.pause();
         player.current = null;
       }
+      stopNative();
+      // Lower other apps' audio for this announcement; it is restored when the queue empties, is cancelled, or an error ends it.
+      beginDuck();
       const phone = () => {
         if (!native && !browserSpeech()) return done();
         if (native) {
@@ -636,8 +667,24 @@ export function useSpeech(preferredVoice: string | null = null): VoiceOutput {
       // The natural voice first; the phone's own reads if the server is off, slow or out of allowance.
       if (naturalRef.current) {
         void spokenUrl(text)
-          .then((url) => {
+          .then(async (url) => {
             if (turn.current !== mine) return;
+            // In the app, play through the phone's own player so other audio ducks instead of stopping.
+            if (isNative()) {
+              const blob = await fetch(url).then((response) => response.blob());
+              if (turn.current !== mine) return;
+              const playing = await playSpoken(blob);
+              nativePlayer.current = playing;
+              void playing.done.then(
+                () => {
+                  if (turn.current === mine) done();
+                },
+                () => {
+                  if (turn.current === mine) phone();
+                },
+              );
+              return;
+            }
             const audio = new Audio(url);
             player.current = audio;
             audio.onended = done;
@@ -676,10 +723,18 @@ export function useSpeech(preferredVoice: string | null = null): VoiceOutput {
         speechSynthesis.speak(utterance);
       });
     },
-    [supported, native],
+    [supported, native, beginDuck, finishDuck, stopNative],
   );
   cancelRef.current = cancel;
   speakRef.current = speak;
+  // Leaving the screen mid-announcement: stop the phone's player and let other audio back to full volume.
+  useEffect(
+    () => () => {
+      stopNative();
+      finishDuck();
+    },
+    [stopNative, finishDuck],
+  );
   const queue = useCallback(
     (text: string, using?: RankedVoice | null) => {
       if (!supported || !text || hushed) return;
