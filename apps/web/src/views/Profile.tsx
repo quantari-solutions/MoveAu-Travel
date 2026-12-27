@@ -913,6 +913,7 @@ export function Profile({ settings, update, go }: { settings: Settings; update: 
               <div>
                 <p><strong className="gradient-text">MoveAU</strong> by Quantari Solutions</p>
                 <p className="faint">Contact: 0413 799 594</p>
+                <p className="faint">© 2026 Quantari Solutions. All rights reserved.</p>
               </div>
             </div>
             <button type="button" className="btn-outline" style={{ margin: '12px 0' }} onClick={() => { tap(); dispatchEvent(new CustomEvent('moveau:intro')); }}>Replay the opening film</button>
@@ -939,6 +940,7 @@ export function Profile({ settings, update, go }: { settings: Settings; update: 
               <p className="faint">Place search, restaurants and directions: Powered by Google (Google Places and Google Routes). When Google is off or can't answer, the free OpenStreetMap search and router step in.</p>
               <p className="faint">Public transport, stops and traffic incidents: Transport for NSW Open Data. Aerial photos: NSW Spatial Services.</p>
             </details>
+            <p className="faint" style={{ margin: '10px 0 0' }}>MoveAU, its design and its software are the property of Quantari Solutions and are protected by copyright. Using the app means agreeing to the Terms of Use; copying, redistributing or reverse engineering it is not permitted.</p>
           </Card>
           <details className="fold advanced">
             <summary>Data providers and costs (advanced)</summary>

@@ -1,6 +1,6 @@
 # Security and privacy (draft)
 
-**Draft for review before launch. It is not legal advice.** It describes what the Phase 1 code does today and what must be added before MoveAU collects personal information. Australian Privacy Principles (APPs) are cited where they apply.
+**Draft for review before launch. It is not legal advice.** It describes what the Phase 1 code does today and what must be added before MoveAU collects personal information. Australian Privacy Principles (APPs) are cited where they apply. The app's ownership and the rules against copying and reverse engineering are in the [LICENSE](../../LICENSE), [Terms of Use](../legal/TERMS-OF-USE.md) and [copyright and IP notes](../legal/COPYRIGHT-AND-IP.md); vulnerability reporting is in [SECURITY.md](../../SECURITY.md).
 
 ## What the code does today
 
@@ -15,6 +15,7 @@
 - Admin endpoints need a bearer token of at least 24 characters, compared in constant time.
   - Without a token set, admin endpoints are switched off (503).
   - The `Authorization` header is redacted from logs.
+  - Every admin request is logged for audit (`admin-access`: method and path, allowed or refused), never the token.
 
 ### API hardening
 
@@ -24,10 +25,15 @@
 - Rate limit: 300 requests a minute per client, and 30 a minute for Ask MoveAU.
 - Ask MoveAU reads other endpoints through in-process calls. Those carry a random per-process token, so they do not count against the caller's limit; outside callers cannot know the token.
 - CORS is limited to `CORS_ORIGINS`.
-- Response headers:
+- Response headers on every response (API and, where the server serves it, the web app):
+  - `Content-Security-Policy` suited to MapLibre (map workers and tiles use `blob:` and `data:` URLs); the built app loads only its own scripts and styles, with no inline scripts.
+  - `Strict-Transport-Security: max-age=63072000; includeSubDomains`
+  - `Permissions-Policy: geolocation=(self), microphone=(self), camera=(), payment=(), usb=()`
+  - `Cross-Origin-Opener-Policy: same-origin`
   - `X-Content-Type-Options: nosniff`
   - `Referrer-Policy: no-referrer`
-  - `X-Frame-Options: DENY`
+  - `X-Frame-Options: DENY`, `X-Permitted-Cross-Domain-Policies: none`
+  - The native iOS and Android apps load from Capacitor's own origin, so this policy does not restrict them.
 - Request logs keep the method and path only. Query strings, which carry the user's location, are not logged.
 
 ### Database
@@ -90,7 +96,7 @@ Phase 1 has no accounts, so MoveAU does not store personal information on its se
 
 ## Before production
 
-- [ ] Serve over HTTPS only; add HSTS and a Content-Security-Policy suited to MapLibre (worker and blob URLs).
+- [x] Security headers set on every response: HSTS, a Content-Security-Policy suited to MapLibre (worker and blob URLs), Permissions-Policy, Cross-Origin-Opener-Policy, and the existing nosniff / no-referrer / DENY headers. HTTPS itself is enforced by the host.
 - [ ] Set `APP_ENV=production`, `ADMIN_API_TOKEN` and `CORS_ORIGINS`.
 - [ ] Put admin endpoints behind a private network or allow-list as well as the token.
 - [ ] Turn on dependency and secret scanning in GitHub.

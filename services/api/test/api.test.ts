@@ -286,6 +286,16 @@ describe('providers, costs and admin', () => {
     await open.close();
   });
 
+  it('sets hardened security headers on every response', async () => {
+    const { headers } = await get('/api/v1/meta');
+    expect(headers['strict-transport-security']).toContain('max-age=');
+    expect(headers['content-security-policy']).toContain("worker-src 'self' blob:");
+    expect(headers['content-security-policy']).toContain("frame-ancestors 'none'");
+    expect(headers['permissions-policy']).toContain('geolocation=(self)');
+    expect(headers['cross-origin-opener-policy']).toBe('same-origin');
+    expect(headers['x-content-type-options']).toBe('nosniff');
+  });
+
   it('returns JSON errors for unknown routes', async () => {
     const { status, body } = await get('/api/v1/nothing-here');
     expect(status).toBe(404);
