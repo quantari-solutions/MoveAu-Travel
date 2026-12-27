@@ -1,0 +1,37 @@
+MoveAU — Proprietary Software License
+Copyright © 2026 Quantari Solutions. All rights reserved.
+
+This software, together with its source code, design, user interface, structure,
+documentation and related materials (the "Software"), is the confidential and
+proprietary property of Quantari Solutions.
+
+All rights are reserved. Except as expressly permitted in writing by Quantari
+Solutions, no person may, in whole or in part, by any means:
+
+  - use, run, host or operate the Software;
+  - copy, reproduce, republish or distribute the Software;
+  - modify, adapt, translate or create derivative works of the Software;
+  - sell, rent, lease, sublicense or otherwise transfer the Software;
+  - reverse engineer, decompile, disassemble or otherwise attempt to derive the
+    source code, structure or ideas of the Software, except to the limited
+    extent this restriction is prohibited by applicable law;
+  - remove, obscure or alter any copyright, trademark or other proprietary
+    notice; or
+  - circumvent, probe or test the security of the Software or its systems, or
+    use it to access data belonging to others.
+
+The Software is made available only for authorised development and testing by
+Quantari Solutions and the testers it authorises. No ownership or licence is
+transferred by making the Software or this repository available.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
+FOR A PARTICULAR PURPOSE AND NON-INFRINGEMENT. IN NO EVENT SHALL QUANTARI
+SOLUTIONS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY ARISING FROM, OUT
+OF OR IN CONNECTION WITH THE SOFTWARE OR ITS USE.
+
+This Software includes third-party open-source components, each under its own
+licence; see docs/legal/COPYRIGHT-AND-IP.md. Those licences apply to those
+components only and do not grant any right in the rest of the Software.
+
+Contact: Quantari Solutions, 0413 799 594.

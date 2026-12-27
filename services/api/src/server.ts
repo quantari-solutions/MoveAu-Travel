@@ -172,10 +172,36 @@ export async function buildServer(options: ServerOptions): Promise<FastifyInstan
     });
   }
 
+  // Security headers on every response (the server serves both the API and, in some deployments, the web app).
+  // The content security policy suits MapLibre (map workers and tiles use blob: and data: URLs) and the built app,
+  // which loads only its own scripts and styles — there are no inline scripts. The native iOS and Android apps load
+  // from Capacitor's own origin, so this policy does not touch them.
+  const CSP = [
+    "default-src 'self'",
+    "base-uri 'self'",
+    "object-src 'none'",
+    "frame-ancestors 'none'",
+    "img-src 'self' data: blob: https:",
+    "style-src 'self' 'unsafe-inline'",
+    "script-src 'self' 'wasm-unsafe-eval'",
+    "worker-src 'self' blob:",
+    "connect-src 'self' https:",
+    "font-src 'self' data: https:",
+    "manifest-src 'self'",
+    "media-src 'self' blob: data:",
+    "form-action 'self'",
+  ].join('; ');
   app.addHook('onSend', async (_request, reply, payload) => {
     reply.header('X-Content-Type-Options', 'nosniff');
     reply.header('Referrer-Policy', 'no-referrer');
     reply.header('X-Frame-Options', 'DENY');
+    reply.header('Content-Security-Policy', CSP);
+    // HTTPS only, for two years, once a browser has seen this header.
+    reply.header('Strict-Transport-Security', 'max-age=63072000; includeSubDomains');
+    // Only the features the app actually uses are allowed, and only to itself.
+    reply.header('Permissions-Policy', 'geolocation=(self), microphone=(self), camera=(), payment=(), usb=()');
+    reply.header('Cross-Origin-Opener-Policy', 'same-origin');
+    reply.header('X-Permitted-Cross-Domain-Policies', 'none');
     return payload;
   });
 

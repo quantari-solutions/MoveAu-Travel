@@ -22,7 +22,15 @@ function authorise(context: AppContext, request: FastifyRequest): void {
 export function adminRoutes(app: FastifyInstance, context: AppContext): void {
   app.addHook('onRequest', async (request, reply) => {
     reply.header('Cache-Control', 'no-store');
-    authorise(context, request);
+    const path = request.url.split('?')[0];
+    try {
+      authorise(context, request);
+    } catch (error) {
+      // Audit trail of refused admin attempts: path and method only, never the token or the caller.
+      request.log.warn({ event: 'admin-access', ok: false, method: request.method, path, code: error instanceof ApiError ? error.code : 'ERROR' });
+      throw error;
+    }
+    request.log.info({ event: 'admin-access', ok: true, method: request.method, path });
   });
   const security = [{ bearerAuth: [] }];
 
