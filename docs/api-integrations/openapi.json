@@ -2380,6 +2380,55 @@
         }
       }
     },
+    "/api/v1/usage/ping": {
+      "post": {
+        "summary": "Add one to the anonymous, aggregate usage count for a coarse area (opt-in)",
+        "tags": [
+          "usage"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "platform"
+                ],
+                "properties": {
+                  "platform": {
+                    "type": "string",
+                    "enum": [
+                      "ios",
+                      "android",
+                      "web"
+                    ]
+                  },
+                  "state": {
+                    "type": "string",
+                    "maxLength": 3
+                  },
+                  "region": {
+                    "type": "string",
+                    "maxLength": 60
+                  },
+                  "version": {
+                    "type": "string",
+                    "maxLength": 20
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
     "/api/v1/app/latest": {
       "get": {
         "summary": "The newest iPhone and Android test builds, for in-app updates",
@@ -2845,6 +2894,37 @@
         "summary": "Polling intervals fitted to each provider quota",
         "tags": [
           "admin"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/usage-demographics": {
+      "get": {
+        "summary": "Anonymous, aggregate usage by coarse area, platform and version (small areas suppressed)",
+        "tags": [
+          "admin"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 366,
+              "default": 30
+            },
+            "in": "query",
+            "name": "days",
+            "required": false
+          }
         ],
         "security": [
           {
