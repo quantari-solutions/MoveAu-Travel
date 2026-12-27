@@ -238,6 +238,19 @@ for (const harness of harnesses) {
       expect(await store.qualityIssues(5)).toEqual([issue]);
     });
 
+    it('adds up anonymous usage counts per day, area, platform and version', async () => {
+      await store.recordUsagePing({ date: '2026-12-26', state: 'NSW', region: 'Parramatta', platform: 'android', version: '0.2.204' });
+      await store.recordUsagePing({ date: '2026-12-26', state: 'NSW', region: 'Parramatta', platform: 'android', version: '0.2.204' });
+      await store.recordUsagePing({ date: '2026-12-26', state: 'NSW', region: 'Bondi', platform: 'ios', version: '0.2.204' });
+      await store.recordUsagePing({ date: '2026-12-25', state: 'VIC', region: 'Carlton', platform: 'web', version: '0.2.200' });
+      const since = await store.usagePingsSince('2026-12-26');
+      expect(since).toEqual([
+        { date: '2026-12-26', state: 'NSW', region: 'Bondi', platform: 'ios', version: '0.2.204', count: 1 },
+        { date: '2026-12-26', state: 'NSW', region: 'Parramatta', platform: 'android', version: '0.2.204', count: 2 },
+      ]);
+      expect((await store.usagePingsSince('2026-12-25')).length).toBe(3);
+    });
+
     it('seeds enough synthetic history for a prediction, all flagged synthetic', async () => {
       const summary = await seedStore(store, NOW, { historyDays: 28, historyStepMinutes: 15 });
       expect(summary.facilities).toBe(23);
@@ -270,9 +283,9 @@ describe.skipIf(!TEST_URL)('PostGIS migrations', () => {
 
   it('applies every migration once and refuses an edited one', async () => {
     const migrations = await loadMigrations();
-    expect(migrations.map((m) => m.version)).toEqual(['0001_foundation', '0002_transport', '0003_parking', '0004_fuel_traffic', '0005_users_journeys', '0006_vehicle_operator', '0007_parking_zones']);
-    expect((await migrate(client, migrations)).applied).toHaveLength(7);
-    expect((await migrate(client, migrations)).alreadyApplied).toHaveLength(7);
+    expect(migrations.map((m) => m.version)).toEqual(['0001_foundation', '0002_transport', '0003_parking', '0004_fuel_traffic', '0005_users_journeys', '0006_vehicle_operator', '0007_parking_zones', '0008_usage_analytics']);
+    expect((await migrate(client, migrations)).applied).toHaveLength(8);
+    expect((await migrate(client, migrations)).alreadyApplied).toHaveLength(8);
     const edited = migrations.map((m, i) => (i === 2 ? { ...m, checksum: 'changed' } : m));
     await expect(migrate(client, edited)).rejects.toThrow(/changed after it was applied/);
   });
@@ -296,7 +309,7 @@ describe.skipIf(!TEST_URL)('PostGIS migrations', () => {
     await client.query(`create role ${reader}`);
     try {
       await client.query(`grant usage on schema ${migrationSchema} to ${reader}; grant select on schema_migrations to ${reader}`);
-      expect((await client.query('select count(*)::int as n from schema_migrations')).rows[0].n).toBe(7);
+      expect((await client.query('select count(*)::int as n from schema_migrations')).rows[0].n).toBe(8);
       await client.query(`set role ${reader}`);
       expect((await client.query('select count(*)::int as n from schema_migrations')).rows[0].n).toBe(0);
     } finally {
@@ -372,7 +385,7 @@ describe('PostgresStore connections', () => {
 describe('createdRelations', () => {
   it('finds every table and view the migrations create', async () => {
     const { tables, views } = createdRelations(await loadMigrations());
-    expect(tables).toHaveLength(45); // 44 MoveAU tables and the migrations table
+    expect(tables).toHaveLength(46); // 45 MoveAU tables and the migrations table
     expect(new Set(tables).size).toBe(tables.length);
     expect(tables).toContain('fuel_prices');
     expect(views).toEqual(['road_closures']);

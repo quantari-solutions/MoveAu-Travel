@@ -44,6 +44,13 @@
 - **Speech.** Voice input and spoken answers use the browser's own speech features, or in the iOS and Android apps the phone's own speech services. Some browsers (Chrome and Edge, for example), Apple and Google may send the recorded audio to their own speech service to turn it into text. MoveAU receives only the resulting words. The Profile screen and the iOS permission text say this.
 - **Food preferences.** Diets, liked and avoided cuisines and a budget are kept on the device. They go to the MoveAU API with a trip request, only to pick food suggestions, and are not written to logs or the database. A diet such as halal or kosher can reveal religious belief, which the Privacy Act treats as sensitive information (APP 3.3): if food preferences are ever stored on a server, that needs consent first.
 
+### Anonymous usage (opt-in)
+
+- **Off by default.** The app sends a usage count only when the traveller turns on "Share anonymous usage" in Profile, under a plain collection notice (APP 5).
+- **What is counted.** One count per session for a coarse area (the nearest bundled suburb to a position the phone already has, worked out on the device — no new location prompt), the platform ('ios'/'android'/'web') and the app version. If the phone has no position, only the platform goes.
+- **What is never collected or stored.** No account, no device identifier, no IP address and no precise location. The count is a bare counter (`usage_pings`: date, state, region, platform, version, count); it is not tied to a phone and cannot be traced to a person. The ping endpoint logs nothing identifying. This follows data minimisation (APP 3) and keeps coordinates out of analytics.
+- **Who can see it.** The owner's usage dashboard (tap the MoveAU logo three times, then the admin token — the same `ADMIN_API_TOKEN` that gates every admin endpoint). It shows aggregates only, and areas with fewer than five counts are held back (k-anonymity) so no single person can be singled out.
+
 ## Personal information in Phase 1
 
 Phase 1 has no accounts, so MoveAU does not store personal information on its servers.

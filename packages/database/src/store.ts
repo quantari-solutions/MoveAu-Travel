@@ -78,6 +78,22 @@ export interface UsageRow {
   failed: number;
 }
 
+export interface UsagePing {
+  /** YYYY-MM-DD (UTC). */
+  date: string;
+  /** Coarse area the count is for: an Australian state/territory and a suburb or region name. Either may be empty when unknown. */
+  state: string;
+  region: string;
+  /** Where the app runs: 'ios', 'android' or 'web'. May be empty. */
+  platform: string;
+  /** The app version, to see adoption over time. May be empty. */
+  version: string;
+}
+
+export interface UsagePingRow extends UsagePing {
+  count: number;
+}
+
 export interface QualityIssue {
   providerId: string | null;
   entity: string;
@@ -146,6 +162,15 @@ export interface DataStore {
    */
   recordUsage(providerId: string, sku: string, date: string, ok: boolean, units?: number): Promise<void>;
   usageSince(date: string): Promise<UsageRow[]>;
+
+  /**
+   * Anonymous, aggregate usage: adds one to the counter for a day, coarse area,
+   * platform and app version. There is no account or device id; no IP address
+   * or precise location is ever stored. The app sends this only when the
+   * traveller has turned on "Share anonymous usage".
+   */
+  recordUsagePing(ping: UsagePing): Promise<void>;
+  usagePingsSince(date: string): Promise<UsagePingRow[]>;
 
   recordQualityIssue(issue: QualityIssue): Promise<void>;
   qualityIssues(limit: number): Promise<QualityIssue[]>;

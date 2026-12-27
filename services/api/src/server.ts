@@ -15,6 +15,7 @@ import { createAdapters, type ProviderAdapter } from '@moveau/provider-adapters'
 import { createClaudeUnderstander, type Understander } from './assistant-claude';
 import { ApiError, envelope, type AppContext } from './http';
 import { adminRoutes } from './routes/admin';
+import { usageRoutes } from './routes/usage';
 import { assistantRoutes } from './routes/assistant';
 import { voiceRoutes } from './routes/voice';
 import { SpokenVoice } from './spoken-voice';
@@ -240,6 +241,7 @@ export async function buildServer(options: ServerOptions): Promise<FastifyInstan
         tomtom,
       });
       reportRoutes(api, context, { fetch: upstreamFetch });
+      usageRoutes(api, context);
       appUpdateRoutes(api, context, { fetch: upstreamFetch });
       refreshRoutes(api, context, options.refreshFeeds ?? null);
       providerRoutes(api, context);

@@ -899,6 +899,13 @@ export function Profile({ settings, update, go }: { settings: Settings; update: 
               <summary>More about your data</summary>
               <p className="faint">To plan trips the server asks Google (Places and Routes) for search suggestions, restaurants and directions, and Transport for NSW for trains, buses, ferries and incidents; it does not send your name or profile. The street map comes from OpenFreeMap (OpenStreetMap data), which sees which map tiles are loaded, like any map. Speech uses your phone's or browser's own speech recognition; Apple, Google and some browsers may send what you say to their servers to turn it into text.</p>
             </details>
+            <label className="switch-row" style={{ marginTop: 14 }}>
+              <span>
+                <strong>Share anonymous usage</strong>
+                <span className="faint">Off by default. When on, MoveAU adds one to a count for your area (the nearest suburb to where your phone already is, worked out on the phone), the kind of phone and the app version, so we can see which areas MoveAU is used in. No name, no account, no identifier, no exact location and no IP address is sent or kept, and the count is not tied to this phone. It helps us improve MoveAU where people use it.</span>
+              </span>
+              <input type="checkbox" role="switch" className="switch" checked={settings.shareUsage === true} onChange={(event) => patch({ shareUsage: event.target.checked })} />
+            </label>
           </Card>
           <Card title="About MoveAU">
             <div className="brand" style={{ gap: 14 }}>
