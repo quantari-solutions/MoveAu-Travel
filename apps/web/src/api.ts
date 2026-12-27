@@ -517,6 +517,18 @@ export async function speakAudio(text: string): Promise<Blob> {
   return response.blob();
 }
 
+/** Anonymous, aggregate usage for the owner's dashboard. No identifier, IP or precise location; small areas are held back. */
+export interface UsageDemographics {
+  sinceDate: string;
+  days: number;
+  total: number;
+  areas: Array<{ state: string; region: string; count: number }>;
+  smallAreas: { groups: number; count: number };
+  platforms: Array<{ platform: string; count: number }>;
+  versions: Array<{ version: string; count: number }>;
+  byDay: Array<{ date: string; count: number }>;
+}
+
 export const api = {
   voiceStatus: () => request<VoiceStatus>('/voice/status'),
   placeHours: (googleId: string) => request<PlaceHours>(`/places/hours?id=${encodeURIComponent(googleId)}`),
@@ -571,6 +583,8 @@ export const api = {
   places: (q: string, near?: { lng: number; lat: number } | null) =>
     request<Place[]>(`/places/search?q=${encodeURIComponent(q)}${near ? `&lng=${near.lng.toFixed(3)}&lat=${near.lat.toFixed(3)}` : ''}`),
   report: (report: ProblemReport) => request<ReportReceipt>('/reports', { method: 'POST', body: JSON.stringify(report) }),
+  /** Anonymous, aggregate usage count for a coarse area (opt-in). Sends no identifier and no precise location. */
+  usagePing: (body: { platform: string; state?: string; region?: string; version?: string }) => request<{ recorded: boolean }>('/usage/ping', { method: 'POST', body: JSON.stringify(body) }),
   latestBuilds: () => request<LatestBuilds>('/app/latest'),
   admin: <T,>(path: string, token: string) => request<T>(`/admin/${path}`, { headers: { Authorization: `Bearer ${token}` } }),
 };

@@ -21,6 +21,7 @@ import { useSpeech } from './voice';
 import { beforeRefresh, onRefresh, refreshAll, useJustRefreshed, useRefresh } from './refresh';
 import { checkForUpdate, installUpdate, useUpdateChecks, useUpdates } from './updates';
 import { Go } from './views/Go';
+import { sendUsagePing } from './usage';
 
 // The first screen ("Where to") is in the app's first file; the map, the planner, the Dashboard and Profile are each
 // fetched when first opened, and all of them quietly a moment after the app is up, so a tab never waits on the network.
@@ -36,6 +37,8 @@ const Saved = lazy(() => screens.extras().then((module) => ({ default: module.Sa
 const Profile = lazy(() => screens.profile().then((module) => ({ default: module.Profile })));
 /** The film's 3D scene (and three.js with it): fetched only when the whole film is about to play. */
 const loadFilm = (): Promise<CinemaMaker | null> => import('./introCinema').then((module) => module.createCinema, () => null);
+/** The owner's usage dashboard, opened by tapping the logo three times; fetched only then. */
+const UsageDashboard = lazy(() => import('./views/UsageDashboard').then((module) => ({ default: module.UsageDashboard })));
 
 const TABS = [
   { id: 'go', label: 'Where to', icon: 'search' },
@@ -105,6 +108,9 @@ export function App() {
   const main = useRef<HTMLElement>(null);
   const updates = useUpdates();
   const [updateHidden, setUpdateHidden] = useState(false);
+  // The owner's usage dashboard, opened by three quick taps on the logo.
+  const [usageOpen, setUsageOpen] = useState(false);
+  const logoTaps = useRef<number[]>([]);
   const [intro, setIntro] = useState<IntroMode | null>(() => introMode(introGate, Date.now()));
   const [replay, setReplay] = useState(0);
   // The film's scene, once fetched; `false` when it could not be, and the still card shows instead. The short opening needs none.
@@ -124,6 +130,12 @@ export function App() {
     const timer = setTimeout(() => Object.values(screens).forEach((load) => void load().catch(() => undefined)), 1_500);
     return () => clearTimeout(timer);
   }, [intro]);
+  // Anonymous, aggregate usage count once a session, only if the traveller turned it on. Sent after a pause, so the map has a position to name a coarse area from.
+  useEffect(() => {
+    if (intro || !settings.shareUsage) return;
+    const timer = setTimeout(() => sendUsagePing({ shareUsage: settings.shareUsage }), 20_000);
+    return () => clearTimeout(timer);
+  }, [intro, settings.shareUsage]);
   const welcomeShown = useWelcome(intro !== null);
   const now = useNow(15_000);
   const endIntro = useCallback(() => {
@@ -245,8 +257,29 @@ export function App() {
         <Intro key={`${intro}${replay}`} mode={intro} replay={replay > 0} sound={settings.introSound === true} always={settings.introAlways === true} cinema={film || null} onDone={endIntro} />
       ) : null}
       {!intro && !settings.onboarded ? <Onboarding settings={settings} update={update} go={go} /> : null}
+      {usageOpen ? (
+        <div className="usage-overlay">
+          <Suspense fallback={<div className="screen-wait" role="status" aria-label="Loading" />}>
+            <UsageDashboard onClose={() => setUsageOpen(false)} />
+          </Suspense>
+        </div>
+      ) : null}
       <header className="topbar">
-        <a className="topbar-logo" href="#go" aria-label="MoveAU: where to?">
+        <a
+          className="topbar-logo"
+          href="#go"
+          aria-label="MoveAU: where to?"
+          onClick={(event) => {
+            const at = Date.now();
+            const taps = [...logoTaps.current.filter((t) => at - t < 1200), at];
+            logoTaps.current = taps;
+            if (taps.length >= 3) {
+              event.preventDefault();
+              logoTaps.current = [];
+              setUsageOpen(true);
+            }
+          }}
+        >
           <img src={`${import.meta.env.BASE_URL}moveau-mark.png`} alt="" width={28} height={28} />
         </a>
         {/* The map has its own search ("Where to?"), so Ask MoveAU sits on the other screens only. */}

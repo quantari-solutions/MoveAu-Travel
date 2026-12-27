@@ -109,6 +109,25 @@ export function suburbsMatching(query: string, near: { lng: number; lat: number 
 }
 
 /** How many suburbs the app carries. */
+/**
+ * The nearest bundled suburb to a point, within `maxMetres`, or null. Used only
+ * to turn a position the phone already has into a coarse area name for the
+ * optional anonymous usage count; it asks for no new location permission.
+ */
+export function nearestSuburb(point: { lng: number; lat: number }, maxMetres = 25_000): Suburb | null {
+  const all = index();
+  let best: Suburb | null = null;
+  let bestMetres = maxMetres;
+  for (const entry of all) {
+    const metres = metresBetween([point.lng, point.lat], [entry.suburb.location.lng, entry.suburb.location.lat]);
+    if (metres < bestMetres) {
+      bestMetres = metres;
+      best = entry.suburb;
+    }
+  }
+  return best;
+}
+
 export function suburbCount(): number {
   return index().length;
 }

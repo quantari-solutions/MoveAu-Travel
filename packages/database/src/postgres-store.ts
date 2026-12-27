@@ -27,6 +27,8 @@ import {
   type QualityIssue,
   type StoredHealth,
   type UsageRow,
+  type UsagePing,
+  type UsagePingRow,
 } from './store';
 
 type Row = Record<string, unknown>;
@@ -584,6 +586,19 @@ export class PostgresStore implements DataStore {
   async usageSince(date: string): Promise<UsageRow[]> {
     const { rows } = await this.pool.query('select * from api_usage where usage_date >= $1 order by usage_date, sku', [date]);
     return rows.map((row) => ({ providerId: String(row.provider_id), sku: String(row.sku), date: isoDate(row.usage_date), requests: int(row.requests), failed: int(row.failed) }));
+  }
+
+  async recordUsagePing(ping: UsagePing): Promise<void> {
+    await this.pool.query(
+      `insert into usage_pings (usage_date, state, region, platform, app_version, count) values ($1, $2, $3, $4, $5, 1)
+       on conflict (usage_date, state, region, platform, app_version) do update set count = usage_pings.count + 1`,
+      [ping.date, ping.state, ping.region, ping.platform, ping.version],
+    );
+  }
+
+  async usagePingsSince(date: string): Promise<UsagePingRow[]> {
+    const { rows } = await this.pool.query('select * from usage_pings where usage_date >= $1 order by usage_date, region, platform', [date]);
+    return rows.map((row) => ({ date: isoDate(row.usage_date), state: String(row.state), region: String(row.region), platform: String(row.platform), version: String(row.app_version), count: int(row.count) }));
   }
 
   async recordQualityIssue(issue: QualityIssue): Promise<void> {

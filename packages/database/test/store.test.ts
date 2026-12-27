@@ -238,6 +238,19 @@ for (const harness of harnesses) {
       expect(await store.qualityIssues(5)).toEqual([issue]);
     });
 
+    it('adds up anonymous usage counts per day, area, platform and version', async () => {
+      await store.recordUsagePing({ date: '2026-12-26', state: 'NSW', region: 'Parramatta', platform: 'android', version: '0.2.204' });
+      await store.recordUsagePing({ date: '2026-12-26', state: 'NSW', region: 'Parramatta', platform: 'android', version: '0.2.204' });
+      await store.recordUsagePing({ date: '2026-12-26', state: 'NSW', region: 'Bondi', platform: 'ios', version: '0.2.204' });
+      await store.recordUsagePing({ date: '2026-12-25', state: 'VIC', region: 'Carlton', platform: 'web', version: '0.2.200' });
+      const since = await store.usagePingsSince('2026-12-26');
+      expect(since).toEqual([
+        { date: '2026-12-26', state: 'NSW', region: 'Bondi', platform: 'ios', version: '0.2.204', count: 1 },
+        { date: '2026-12-26', state: 'NSW', region: 'Parramatta', platform: 'android', version: '0.2.204', count: 2 },
+      ]);
+      expect((await store.usagePingsSince('2026-12-25')).length).toBe(3);
+    });
+
     it('seeds enough synthetic history for a prediction, all flagged synthetic', async () => {
       const summary = await seedStore(store, NOW, { historyDays: 28, historyStepMinutes: 15 });
       expect(summary.facilities).toBe(23);
@@ -372,7 +385,7 @@ describe('PostgresStore connections', () => {
 describe('createdRelations', () => {
   it('finds every table and view the migrations create', async () => {
     const { tables, views } = createdRelations(await loadMigrations());
-    expect(tables).toHaveLength(45); // 44 MoveAU tables and the migrations table
+    expect(tables).toHaveLength(46); // 45 MoveAU tables and the migrations table
     expect(new Set(tables).size).toBe(tables.length);
     expect(tables).toContain('fuel_prices');
     expect(views).toEqual(['road_closures']);

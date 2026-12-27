@@ -6,6 +6,7 @@ import { planJobs } from '@moveau/ingestion-worker';
 import { ApiError, envelope, type AppContext } from '../http';
 import { monthStart, monthToDate } from '../spend';
 import { effectiveStatus, providerView } from './providers';
+import { aggregateDemographics } from './usage';
 
 function authorise(context: AppContext, request: FastifyRequest): void {
   const expected = context.config.ADMIN_API_TOKEN;
@@ -75,4 +76,24 @@ export function adminRoutes(app: FastifyInstance, context: AppContext): void {
     const plan = planJobs(context.adapters, context.config);
     return envelope(context, { jobs: plan.jobs.map((job) => ({ id: job.id, intervalSeconds: job.intervalSeconds })), quotas: plan.plans, skipped: plan.skipped });
   });
+
+  app.get<{ Querystring: { days: number } }>(
+    '/admin/usage-demographics',
+    {
+      schema: {
+        tags: ['admin'],
+        security,
+        summary: 'Anonymous, aggregate usage by coarse area, platform and version (small areas suppressed)',
+        querystring: { type: 'object', properties: { days: { type: 'integer', minimum: 1, maximum: 366, default: 30 } } },
+      },
+    },
+    async (request) => {
+      const days = request.query.days;
+      const since = new Date(context.now() - (days - 1) * 86_400_000).toISOString().slice(0, 10);
+      const rows = await context.store.usagePingsSince(since);
+      return envelope(context, { sinceDate: since, days, ...aggregateDemographics(rows) }, [
+        'Anonymous and aggregate. No account, device id, IP address or precise location is stored; areas with only a few counts are held back so no one can be singled out.',
+      ]);
+    },
+  );
 }

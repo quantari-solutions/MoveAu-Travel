@@ -24,6 +24,8 @@ import {
   type QualityIssue,
   type StoredHealth,
   type UsageRow,
+  type UsagePing,
+  type UsagePingRow,
 } from './store';
 
 const copy = <T>(value: T): T => structuredClone(value);
@@ -51,6 +53,7 @@ export class MemoryStore implements DataStore {
   private runs: IngestionRun[] = [];
   private healthById = new Map<string, StoredHealth>();
   private usage = new Map<string, UsageRow>();
+  private usagePings = new Map<string, UsagePingRow>();
   private issues: QualityIssue[] = [];
 
   constructor(options: { now?: () => number } = {}) {
@@ -226,6 +229,17 @@ export class MemoryStore implements DataStore {
 
   async usageSince(date: string): Promise<UsageRow[]> {
     return [...this.usage.values()].filter((row) => row.date >= date).sort((a, b) => a.date.localeCompare(b.date) || a.sku.localeCompare(b.sku)).map(copy);
+  }
+
+  async recordUsagePing(ping: UsagePing): Promise<void> {
+    const key = `${ping.date}|${ping.state}|${ping.region}|${ping.platform}|${ping.version}`;
+    const row = this.usagePings.get(key) ?? { ...ping, count: 0 };
+    row.count += 1;
+    this.usagePings.set(key, row);
+  }
+
+  async usagePingsSince(date: string): Promise<UsagePingRow[]> {
+    return [...this.usagePings.values()].filter((row) => row.date >= date).sort((a, b) => a.date.localeCompare(b.date) || a.region.localeCompare(b.region) || a.platform.localeCompare(b.platform)).map(copy);
   }
 
   async recordQualityIssue(issue: QualityIssue): Promise<void> {

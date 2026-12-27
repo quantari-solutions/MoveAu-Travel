@@ -66,6 +66,15 @@ export interface Settings {
   introSound: boolean;
   /** Play the opening film even when the phone has animations turned off or is light on memory. */
   introAlways: boolean;
+  /**
+   * Share anonymous usage: off by default. When on, the app adds one to a count
+   * for a coarse area (the suburb or region the phone is already near, worked
+   * out on the device), the platform and the app version, so the maker can see
+   * which areas MoveAU is used in. No account, no identifier, no precise
+   * location and no IP address is sent or stored; the count is not tied to this
+   * phone.
+   */
+  shareUsage: boolean;
 }
 
 export type TravelStyle = 'mixed' | 'drive' | 'transit' | 'active';
@@ -139,6 +148,7 @@ const DEFAULTS: Settings = {
   onboarded: false,
   introSound: false,
   introAlways: false,
+  shareUsage: false,
 };
 
 /** The Opal card to send with a trip or a question: nothing for Adult, which the server assumes. */
