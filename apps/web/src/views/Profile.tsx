@@ -785,18 +785,14 @@ export function Profile({ settings, update, go }: { settings: Settings; update: 
   const toast = saved ? <div className="saved-toast" role="status"><Icon name="saved" /> Saved</div> : null;
 
   if (open === null) {
-    const initial = settings.name.trim()[0]?.toUpperCase();
     return (
       <div className="page">
-        <ScreenTitle title="Profile" />
-        <div className="profile-hello">
-          <span className="profile-avatar" aria-hidden="true">{initial ?? <Icon name="profile" />}</span>
-          <div>
-            <strong>{settings.name.trim() || 'Welcome'}</strong>
-            <span className="faint">Everything here stays on this phone.</span>
-          </div>
-        </div>
-        <Card>
+        <ScreenTitle title="Profile" sub="Everything here stays on this phone." />
+        <details className="fold voice-fold">
+          <summary><Icon name="mic" /> Set up by voice</summary>
+          <ProfileVoiceCard settings={settings} update={patch} />
+        </details>
+        <Card className="profile-categories">
           <ul className="categories">
             {CATEGORIES.filter((category) => category.id !== 'vehicles' || settings.travelStyle !== 'active' || settings.car.trim() !== '').map((category) => (
               <li key={category.id}>
@@ -812,10 +808,6 @@ export function Profile({ settings, update, go }: { settings: Settings; update: 
             ))}
           </ul>
         </Card>
-        <details className="fold voice-fold">
-          <summary><Icon name="mic" /> Set up by voice</summary>
-          <ProfileVoiceCard settings={settings} update={patch} />
-        </details>
         {toast}
       </div>
     );

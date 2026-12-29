@@ -1,7 +1,11 @@
-import type { CSSProperties, ReactNode } from 'react';
+import { useRef, type CSSProperties, type ReactNode } from 'react';
 import type { TransportMode } from '@moveau/shared-types';
 import type { DataState, Indicator } from './api';
+import { useNow } from './clock';
+import { agoWords, STARTED_AT, useDataMode } from './dataMode';
 import { stateLabel } from './format';
+import { tap } from './native';
+import { refreshAll, useRefresh } from './refresh';
 import { placeIcon, stopMode } from './places';
 import { modeColour } from './transitLines';
 
@@ -38,12 +42,59 @@ export function Card({ title, action, children, className = '' }: { title?: Reac
   );
 }
 
-/** The large title at the top of a screen. */
-export function ScreenTitle({ title, sub, children }: { title: ReactNode; sub?: ReactNode; children?: ReactNode }) {
+/** "Live. Updated 12 sec ago": when the screen's figures were last fetched, and whether they are live or sample data. */
+export function LiveLine() {
+  const mode = useDataMode();
+  const { doneAt, refreshing } = useRefresh();
+  const now = useNow(5_000);
+  const words = mode === null ? 'Connecting to live data…' : refreshing ? 'Updating…' : `${mode === 'live' ? 'Live' : 'Sample data'}. Updated ${agoWords(doneAt ?? STARTED_AT, now)}`;
+  return <p className="live-line faint" role="status">{words}</p>;
+}
+
+/** Opens Ask MoveAU, wherever its bar lives. */
+export const openAsk = (): void => void dispatchEvent(new Event('moveau:ask'));
+
+/**
+ * The top of a screen: a small line above (the greeting), the large title,
+ * and on the right the Ask MoveAU and Refresh buttons, then the "Live.
+ * Updated…" line. Three quick taps on the title call `onTripleTap`.
+ */
+export function ScreenTitle({ title, sub, eyebrow, children, tools = true, onTripleTap }: { title: ReactNode; sub?: ReactNode; eyebrow?: ReactNode; children?: ReactNode; tools?: boolean; onTripleTap?: () => void }) {
+  const refresh = useRefresh();
+  const taps = useRef<number[]>([]);
+  const onTitle = () => {
+    if (!onTripleTap) return;
+    const at = Date.now();
+    taps.current = [...taps.current.filter((t) => at - t < 1200), at];
+    if (taps.current.length >= 3) {
+      taps.current = [];
+      onTripleTap();
+    }
+  };
   return (
     <header className="screen-head">
-      <h1 className="large-title">{title}</h1>
-      {sub ? <p className="muted">{sub}</p> : null}
+      {eyebrow ? <p className="eyebrow">{eyebrow}</p> : null}
+      <div className="screen-row">
+        <h1 className="large-title" onClick={onTripleTap ? onTitle : undefined}>{title}</h1>
+        {tools ? (
+          <div className="screen-tools">
+            <button type="button" className="ask-open-btn" onClick={() => { tap(); openAsk(); }} aria-label="Ask MoveAU">
+              <Icon name="chat" /> <span className="ask-open-word">Ask</span>
+            </button>
+            <button
+              type="button"
+              className={`icon-btn refresh-btn${refresh.refreshing ? ' spinning' : ''}`}
+              aria-label={refresh.refreshing ? 'Refreshing' : 'Refresh: update everything for where you are now'}
+              aria-busy={refresh.refreshing}
+              onClick={() => { tap(); void refreshAll(); }}
+            >
+              <Icon name="refresh" />
+            </button>
+          </div>
+        ) : null}
+      </div>
+      {tools ? <LiveLine /> : null}
+      {sub ? <p className="muted screen-sub">{sub}</p> : null}
       {children}
     </header>
   );
@@ -90,6 +141,9 @@ export function PlaceIcon({ place }: { place: { kind: string | null; modes?: str
 }
 
 const ICONS: Record<string, ReactNode> = {
+  chat: <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H10l-4.6 3.6c-.6.5-1.4 0-1.4-.7V5.5z" />,
+  clock: <path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zm0-14v5l3 2" />,
+  menu: <path d="M4 7h16M4 12h16M4 17h16" />,
   home: <path d="M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z" />,
   map: <path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2zM9 4v14M15 6v14" />,
   layers: <path d="m12 3 9 5-9 5-9-5 9-5zM3 12l9 5 9-5M3 16l9 5 9-5" />,

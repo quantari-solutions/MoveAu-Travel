@@ -840,8 +840,8 @@ export function DashboardSections({ settings, update, go, nearby, places }: { se
     <>
       <div className="dash-top">
         <span className="faint">{thisWeek.trips ? 'Your week so far' : lastWeek.trips ? `Last week: ${trips(lastWeek.trips)}, ${distanceWords(lastWeek.metres)}` : 'Kept on this phone only'}</span>
-        <button type="button" className="btn-outline small" aria-expanded={customising} onClick={() => { tap(); setCustomising((open) => !open); }}>
-          <Icon name="edit" /> Customise
+        <button type="button" className="btn-outline" aria-expanded={customising} onClick={() => { tap(); setCustomising((open) => !open); }}>
+          Customise
         </button>
       </div>
       <LiveStrip log={log} />

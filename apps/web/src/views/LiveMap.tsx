@@ -6,6 +6,9 @@ import type { FeatureCollection } from 'geojson';
 import { api, type AccessibleSpot, type CongestionLevel, type EvCharger, type FuelItem, type ParkingItem, type Place, type RankedStation, type TrafficIncident } from '../api';
 import { sendCommand } from '../commands';
 import { Icon } from '../components';
+import { useNow } from '../clock';
+import { agoWords, STARTED_AT, useDataMode } from '../dataMode';
+import { refreshAll, useRefresh } from '../refresh';
 import { addCheck, recordProblem } from '../diagnostics';
 import { retryLocation, useLocation } from '../location';
 import { SimulatorPanel } from './SimulatorPanel';
@@ -179,6 +182,11 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
   /** Counts attempts to start the map: a refused graphics context is often free again a moment later. */
   const [mapAttempt, setMapAttempt] = useState(0);
   const [legendOpen, setLegendOpen] = useState(false);
+  // Map tools: share, satellite, simulator and my location, behind one button at the bottom right.
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const dataMode = useDataMode();
+  const refreshState = useRefresh();
+  const nowTick = useNow(5_000);
   const [follow, setFollow] = useState<Follow>('follow');
   const followRef = useRef<Follow>('follow');
   followRef.current = follow;
@@ -1147,7 +1155,7 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
       ) : null}
 
       {!navigating ? (
-        <div className={`map-fabs${directionsOpen ? ' raised' : ''}`}>
+        <div className={`map-fabs${directionsOpen ? ' raised' : ''}${toolsOpen ? ' open' : ''}`}>
           {/* With Directions open the panel covers the lower map: the microphone goes first so it is never hidden. */}
           {directionsOpen ? <VoiceCommand settings={settings} update={onSettings} navigating={false} /> : null}
           {Math.abs(bearing) > 1 ? (
@@ -1155,17 +1163,24 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
               <span className="compass-needle" style={{ transform: `rotate(${-bearing}deg)` }} aria-hidden="true">▲</span>
             </button>
           ) : null}
-          {!directionsOpen ? <button type="button" className={`fab glass share${share ? ' on' : ''}`} aria-label="Share live location" title="Share live location" aria-pressed={share !== null} onClick={() => { tap(); setSelected({ kind: 'share' }); }}>
-            <Icon name="share" />
-          </button> : null}
-          <button type="button" className={`fab glass satellite${satellite ? ' on' : ''}`} aria-label={satellite ? 'Street map' : 'Satellite'} title={satellite ? 'Street map' : 'Satellite'} aria-pressed={satellite} onClick={() => { tap(); onSettings({ mapStyle: satellite ? 'light' : 'satellite' }); }}>
-            <Icon name="layers" />
-          </button>
-          <button type="button" className={`fab glass sim${simOn ? ' on' : ''}`} aria-label={simOn ? 'Turn the drive simulator off and use the GPS' : 'Turn the drive simulator on (testing)'} title={simOn ? 'Simulator on: tap to go live' : 'Simulator off: tap to test'} aria-pressed={simOn} onClick={() => { tap(); if (!simOn) setLegendOpen(false); setSimulatorOn(!simOn); }}>
-            <span className="sim-fab-text">SIM</span>
-          </button>
-          <button type="button" className={`fab glass locate ${follow}`} aria-label={followLabel} title={followLabel} aria-pressed={follow !== 'off'} onClick={locate}>
-            <Icon name={follow === 'compass' ? 'compass' : 'locate'} />
+          {toolsOpen ? (
+            <div className="map-tools-menu glass" role="menu" aria-label="Map tools">
+              {!directionsOpen ? <button type="button" role="menuitem" className={`map-tool${share ? ' on' : ''}`} aria-pressed={share !== null} onClick={() => { tap(); setToolsOpen(false); setSelected({ kind: 'share' }); }}>
+                <Icon name="share" /> <span>Share live location</span>
+              </button> : null}
+              <button type="button" role="menuitem" className={`map-tool${satellite ? ' on' : ''}`} aria-pressed={satellite} onClick={() => { tap(); onSettings({ mapStyle: satellite ? 'light' : 'satellite' }); }}>
+                <Icon name="layers" /> <span>{satellite ? 'Street map' : 'Satellite'}</span>
+              </button>
+              <button type="button" role="menuitem" className={`map-tool${simOn ? ' on' : ''}`} aria-pressed={simOn} title={simOn ? 'Simulator on: tap to go live' : 'Simulator off: tap to test'} onClick={() => { tap(); if (!simOn) setLegendOpen(false); setSimulatorOn(!simOn); }}>
+                <span className="sim-fab-text">SIM</span> <span>{simOn ? 'Simulator on' : 'Drive simulator'}</span>
+              </button>
+              <button type="button" role="menuitem" className={`map-tool locate ${follow}`} aria-pressed={follow !== 'off'} onClick={() => { setToolsOpen(false); locate(); }}>
+                <Icon name={follow === 'compass' ? 'compass' : 'locate'} /> <span>{followLabel}</span>
+              </button>
+            </div>
+          ) : null}
+          <button type="button" className="map-tools-btn glass" aria-expanded={toolsOpen} aria-haspopup="menu" onClick={() => { tap(); setToolsOpen((open) => !open); }}>
+            <Icon name="menu" /> Map tools
           </button>
         </div>
       ) : (
@@ -1244,9 +1259,15 @@ export function LiveMap({ settings, onSettings, theme, savedToggle, isSaved, onB
       ) : null}
 
       {!navigating && !directionsOpen ? (
+        <button type="button" className={`map-live glass${refreshState.refreshing ? ' spinning' : ''}`} onClick={() => { tap(); void refreshAll(); }} aria-busy={refreshState.refreshing} aria-label="Refresh the map's live data">
+          <span>{dataMode === null ? 'Connecting to live data…' : refreshState.refreshing ? 'Updating…' : `${dataMode === 'live' ? 'Live' : 'Sample data'}. Updated ${agoWords(refreshState.doneAt ?? STARTED_AT, nowTick)}`}</span>
+          <Icon name="refresh" />
+        </button>
+      ) : null}
+      {!navigating && !directionsOpen ? (
         <aside className={`legend glass${legendOpen ? ' open' : ''}`} aria-label="Map key">
-          <button type="button" className="section-label" onClick={() => setLegendOpen((open) => !open)} aria-expanded={legendOpen}>
-            Key {legendOpen ? '−' : '+'}
+          <button type="button" className="legend-toggle" onClick={() => { tap(); setLegendOpen((open) => !open); }} aria-expanded={legendOpen}>
+            Map key{legendOpen ? ' −' : ''}
           </button>
           {legendOpen ? (
             <div className="legend-body">

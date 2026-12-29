@@ -1,10 +1,15 @@
 import { useEffect, useState } from 'react';
 import type { Place } from '../api';
-import { Icon } from '../components';
+import { useNow } from '../clock';
+import { Icon, ScreenTitle } from '../components';
+import { clockTime, welcome } from '../format';
 import { spokenTrip } from '../go';
 import { startLocation, useLocation } from '../location';
 import { requestDirections, requestJourney, requestTrip } from '../mapFocus';
+import { requestProfile } from '../profileNav';
+import { useMorningPlan } from '../morning';
 import { tap } from '../native';
+import type { Settings } from '../settings';
 import { bestPlace, searchPlaces } from '../places';
 import { useVoiceInput } from '../voice';
 import { readHistory, type RecentTrip } from '../recentTrips';
@@ -18,8 +23,62 @@ import { PlaceField, type Spot } from './PlaceField';
  * (every step on Plan trip, from Transport for NSW). Both start from where
  * the phone is. Recent trips are underneath, one tap to go again.
  */
-export function Go() {
+const clockOf = (epochMs: number) => new Date(epochMs).toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit' }).replace(/\s/g, ' ');
+
+/** "today", "yesterday", "Saturday", or "12 Nov" for older trips. */
+function dayWords(at: number, now: number): string {
+  const day = (ms: number) => new Date(ms).toDateString();
+  if (day(at) === day(now)) return 'today';
+  if (day(at) === day(now - 86_400_000)) return 'yesterday';
+  if (now - at < 6 * 86_400_000) return new Date(at).toLocaleDateString('en-AU', { weekday: 'long' });
+  return new Date(at).toLocaleDateString('en-AU', { day: 'numeric', month: 'short' });
+}
+
+/** The next working morning from My routine: when to leave, when you arrive, and the ride, with See trip and Edit routine. */
+function RoutineNow({ settings }: { settings: Settings }) {
+  const plan = useMorningPlan();
+  const routine = settings.routine;
+  if (!plan || !routine?.work) return null;
+  const work = routine.work;
+  const home = routine.home;
+  const seeTrip = () => {
+    tap();
+    if (home?.location && work.location) requestJourney({ from: { name: home.name, location: home.location }, to: { name: work.name, location: work.location } });
+    else if (work.location) requestTrip({ name: work.name, address: '', location: work.location, kind: 'place' });
+  };
+  const edit = () => {
+    tap();
+    requestProfile('routine');
+    location.hash = 'profile';
+  };
+  return (
+    <section className="routine-now card" aria-label="Your routine">
+      <p className="faint routine-kicker">Your routine, wake up {clockOf(plan.wakeAt)}</p>
+      <h2 className="routine-leave">Leave at {clockOf(plan.leaveAt)}</h2>
+      <p className="muted">for work by {clockOf(plan.arriveBy)}. You arrive at {clockOf(plan.arriveAt)}.</p>
+      <div className="routine-line" aria-hidden="true">
+        <span className="routine-node" />
+        <span className="routine-dots" />
+        <span className="routine-node" />
+        <span className="routine-bar" />
+        <span className="routine-node end" />
+      </div>
+      <div className="routine-legs">
+        <span><strong>{plan.mode === 'drive' ? 'Drive' : 'Walk'}</strong><span className="faint">{plan.mode === 'drive' ? plan.title : 'to the stop'}</span></span>
+        <span><strong>{plan.lines.length ? plan.lines.join(', ') : plan.title}</strong><span className="faint">{plan.ride ?? `arrive ${clockOf(plan.arriveAt)}`}</span></span>
+      </div>
+      {plan.warnings[0] ? <p className="notice calm">{plan.warnings[0]}</p> : null}
+      <div className="routine-actions">
+        <button type="button" className="btn-primary" onClick={seeTrip}>See trip</button>
+        <button type="button" className="btn-outline" onClick={edit}>Edit routine</button>
+      </div>
+    </section>
+  );
+}
+
+export function Go({ settings, onTripleTap }: { settings: Settings; onTripleTap?: () => void }) {
   const { fix } = useLocation();
+  const now = useNow(15_000);
   const [to, setTo] = useState<Spot | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [saved, setSaved] = useState<SavedTrip[]>(() => readSavedTrips());
@@ -93,10 +152,7 @@ export function Go() {
 
   return (
     <div className="page go">
-      <header className="go-head">
-        <h1 className="large-title">Where to?</h1>
-        <p className="faint go-from"><Icon name="locate" /> From {fix ? 'your location' : 'your location (finding it…)'}</p>
-      </header>
+      <ScreenTitle eyebrow={`${welcome(now, settings.name).split('.')[0]}, ${clockTime(now)}`} title="Where to?" onTripleTap={onTripleTap} />
       <div className="go-search">
         <div className="go-field">
           <PlaceField label="To" value={to} here={false} onClear={() => { setNote(null); setTo(null); }} onPick={(spot) => { setNote(null); setTo(spot); }} onHere={() => undefined} />
@@ -140,11 +196,11 @@ export function Go() {
             <Icon name="chevron" />
           </button>
         </div>
-      ) : (
-        <p className="faint go-hint">Type a suburb, station, street, shop or restaurant, or tap the microphone and say it.</p>
-      )}
+      ) : null}
+      <p className="faint go-from"><Icon name="locate" /> From {fix ? 'your location' : 'your location (finding it…)'}</p>
+      {to ? null : <RoutineNow settings={settings} />}
       <section className="go-list" aria-labelledby="go-history-title">
-        <h2 className="go-list-title" id="go-history-title">History</h2>
+        <h2 className="go-list-title" id="go-history-title">Last 3 trips</h2>
         {recent.length ? (
           <ul className="cells">
             {recent.map((item) => {
@@ -153,11 +209,12 @@ export function Go() {
               return (
                 <li key={item.at} className="history-row">
                   <button type="button" className="cell history-cell" onClick={() => again(item)} aria-label={`${item.kind === 'drive' ? 'Drive' : 'Public transport'} from ${item.from.name} to ${item.to.name}, again`}>
-                    <span className="cell-icon accent"><Icon name={item.kind === 'drive' ? 'map' : 'trips'} /></span>
+                    <span className="cell-icon accent"><Icon name="clock" /></span>
                     <span className="cell-main">
                       <span className="cell-title">{titleFor(item.to)}</span>
-                      <span className="cell-sub">{item.kind === 'drive' ? 'Drive' : 'Public transport'} from {item.from.name}</span>
+                      <span className="cell-sub">{item.kind === 'drive' ? 'Drive' : 'Public transport'}, {dayWords(item.at, now)}</span>
                     </span>
+                    <Icon name="chevron" />
                   </button>
                   {place ? (
                     <button type="button" className={`icon-btn history-forget${on ? ' on' : ''}`} aria-pressed={on} onClick={() => toggleSave({ name: place.name, location: place.location, ...(item.to.stopId ? { stopId: item.to.stopId } : {}) })} aria-label={on ? `Remove ${item.to.name} from saved` : `Save the trip to ${item.to.name}`} title={on ? 'Saved' : 'Save'}>
