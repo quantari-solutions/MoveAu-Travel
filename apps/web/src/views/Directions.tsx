@@ -1568,22 +1568,24 @@ export function Directions({
             ) : null}
             {!arrived && stops[0] ? <span className="faint nav-next-stop">Next stop: {stops[0].name}</span> : null}
           </div>
-          {route.mode === 'drive' ? (
-            <button type="button" className="btn-outline small nav-tolls" aria-pressed={tolls === 'avoid'} title="Take or avoid toll roads; the route is planned again from here" onClick={() => { tap(); setTolls((value) => (value === 'avoid' ? 'allow' : 'avoid')); }}>
-              {tolls === 'avoid' ? 'No tolls' : 'Tolls'}
-            </button>
-          ) : null}
-          <button type="button" className="icon-btn" aria-label={voiceOn ? 'Mute directions' : 'Speak directions'} aria-pressed={voiceOn} onClick={() => { setVoiceOn((on) => !on); speech.cancel(); }}>
-            <Icon name={voiceOn ? 'volume' : 'mute'} />
-          </button>
-          {paused ? (
-            <button type="button" className="btn-outline" onClick={() => setPaused(false)}>
-              Re-centre
-            </button>
-          ) : null}
           <button type="button" className="btn-danger" onClick={endNavigation}>
             {arrived ? 'Done' : 'End'}
           </button>
+          <div className="nav-tiles">
+            {route.mode === 'drive' ? (
+              <button type="button" className="nav-tile" aria-pressed={tolls !== 'avoid'} title="Take or avoid toll roads; the route is planned again from here" onClick={() => { tap(); setTolls((value) => (value === 'avoid' ? 'allow' : 'avoid')); }}>
+                <Icon name="extras" /> <span>{tolls === 'avoid' ? 'No tolls' : 'Tolls'}</span>
+              </button>
+            ) : null}
+            <button type="button" className="nav-tile" aria-pressed={!voiceOn} aria-label={voiceOn ? 'Mute directions' : 'Speak directions'} onClick={() => { setVoiceOn((on) => !on); speech.cancel(); }}>
+              <Icon name={voiceOn ? 'mute' : 'volume'} /> <span>{voiceOn ? 'Mute' : 'Unmute'}</span>
+            </button>
+            {paused ? (
+              <button type="button" className="nav-tile" onClick={() => setPaused(false)}>
+                <Icon name="locate" /> <span>Re-centre</span>
+              </button>
+            ) : null}
+          </div>
         </div>
       </>
     );

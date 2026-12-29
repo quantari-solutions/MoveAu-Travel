@@ -218,6 +218,15 @@ export function AskBar({ settings, update, go }: { settings: Settings; update: (
     return () => document.documentElement.classList.remove('ask-open');
   }, [open]);
 
+  // A screen's Ask button opens the box (it lives in the app shell, over every screen).
+  useEffect(() => {
+    const onAsk = () => {
+      setOpen(true);
+      setTimeout(() => input.current?.focus(), 50);
+    };
+    addEventListener('moveau:ask', onAsk);
+    return () => removeEventListener('moveau:ask', onAsk);
+  }, []);
   // Close on Escape, a click outside the box and its answer, or Android's back button.
   useEffect(() => {
     if (!open) return;

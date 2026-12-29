@@ -413,6 +413,7 @@ function PlanTrip({ settings, theme }: { settings: Settings; theme: 'dark' | 'li
           {loading ? 'Planning…' : 'Plan trip'}
         </button>
       </form>
+      {!ride && !journey ? <p className="muted plan-hint">You will see public transport first, then driving, park and ride, taxi, walking and cycling.</p> : null}
       {recent.length > 1 ? (
         <div className="recent-trips" role="group" aria-label="Recent trips">
           {recent.map((item) => (

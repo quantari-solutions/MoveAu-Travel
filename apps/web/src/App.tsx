@@ -1,6 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
-import { useNow } from './clock';
-import { clockTime, welcome } from './format';
+import { setDataMode } from './dataMode';
 import { api } from './api';
 import { AskBar } from './AskBar';
 import { Intro, type CinemaMaker } from './Intro';
@@ -16,9 +15,9 @@ import { useShareSender } from './liveShare';
 import { startNative, tap } from './native';
 import { useApi, useSaved, useSettings } from './settings';
 import { refreshMorning } from './alarms';
-import { planLine, reminderDue, useMorningPlan } from './morning';
+import { reminderDue } from './morning';
 import { useSpeech } from './voice';
-import { beforeRefresh, onRefresh, refreshAll, useJustRefreshed, useRefresh } from './refresh';
+import { beforeRefresh, onRefresh } from './refresh';
 import { checkForUpdate, installUpdate, useUpdateChecks, useUpdates } from './updates';
 import { Go } from './views/Go';
 import { sendUsagePing } from './usage';
@@ -71,34 +70,6 @@ addCheck('location accuracy (m)', () => {
  * bottom (a side rail on tablets and desktops). The same shell runs in the
  * iOS and Android apps and in a browser.
  */
-/** How long the app must have been away before the welcome shows again when it comes back. */
-const WELCOME_AFTER_AWAY_MS = 30 * 60_000;
-/** How long the welcome stays on screen. */
-const WELCOME_FOR_MS = 10_000;
-
-/** The welcome strip: shown when the app opens, and again when it comes back after half an hour or more away. */
-function useWelcome(covered: boolean): boolean {
-  const [shown, setShown] = useState(true);
-  const hiddenAt = useRef<number | null>(null);
-  // Its time on screen starts once the opening animation is out of the way.
-  useEffect(() => {
-    if (!shown || covered) return;
-    const timer = setTimeout(() => setShown(false), WELCOME_FOR_MS);
-    return () => clearTimeout(timer);
-  }, [shown, covered]);
-  useEffect(() => {
-    const onVisible = () => {
-      if (document.visibilityState === 'visible') {
-        if (hiddenAt.current !== null && Date.now() - hiddenAt.current >= WELCOME_AFTER_AWAY_MS) setShown(true);
-        hiddenAt.current = null;
-      } else hiddenAt.current = Date.now();
-    };
-    document.addEventListener('visibilitychange', onVisible);
-    return () => document.removeEventListener('visibilitychange', onVisible);
-  }, []);
-  return shown;
-}
-
 export function App() {
   const [tab, setTab] = useState<Tab>(fromHash);
   const [settings, update] = useSettings();
@@ -110,7 +81,6 @@ export function App() {
   const [updateHidden, setUpdateHidden] = useState(false);
   // The owner's usage dashboard, opened by three quick taps on the logo.
   const [usageOpen, setUsageOpen] = useState(false);
-  const logoTaps = useRef<number[]>([]);
   const [intro, setIntro] = useState<IntroMode | null>(() => introMode(introGate, Date.now()));
   const [replay, setReplay] = useState(0);
   // The film's scene, once fetched; `false` when it could not be, and the still card shows instead. The short opening needs none.
@@ -136,8 +106,6 @@ export function App() {
     const timer = setTimeout(() => sendUsagePing({ shareUsage: settings.shareUsage }), 20_000);
     return () => clearTimeout(timer);
   }, [intro, settings.shareUsage]);
-  const welcomeShown = useWelcome(intro !== null);
-  const now = useNow(15_000);
   const endIntro = useCallback(() => {
     introGate.played = true;
     setIntro(null);
@@ -188,8 +156,6 @@ export function App() {
   useEffect(() => setAutomaticReports(settings.autoReports), [settings.autoReports]);
   // The morning plan is made again, from live times, each time the app opens and whenever the routine changes.
   const routineKey = JSON.stringify(settings.routine);
-  const morning = useMorningPlan();
-  const morningLine = planLine(morning, now);
   // MoveAU is the traveller's reminder: around wake-up and leaving time it says the plan out loud, once.
   const reminderVoice = useSpeech(settings.voice);
   // Read when the reminder is due, so a change in settings (speaking turned off, another voice) counts at once.
@@ -215,8 +181,6 @@ export function App() {
   }, []);
   // Refresh also looks for a new version of the app.
   useEffect(() => onRefresh(() => void checkForUpdate()), []);
-  const refresh = useRefresh();
-  const justRefreshed = useJustRefreshed();
   useEffect(() => {
     addCheck('server data', () => meta.data?.data.dataMode ?? (meta.error ? `unreachable: ${meta.error}` : 'not answered yet'));
     addCheck('server version', () => meta.data?.data.version ?? null);
@@ -243,6 +207,7 @@ export function App() {
   };
   const mode = meta.data?.data.dataMode ?? null;
   const live = mode === 'live';
+  useEffect(() => setDataMode(mode === 'live' ? 'live' : mode ? 'demo' : null), [mode]);
   // On board a train, metro, bus, ferry or light rail: the phone's speed and direction against the live positions.
   const { fix } = useLocation();
   // A live location share keeps sending on every tab, for as long as it runs.
@@ -264,51 +229,10 @@ export function App() {
           </Suspense>
         </div>
       ) : null}
-      <header className="topbar">
-        <a
-          className="topbar-logo"
-          href="#go"
-          aria-label="MoveAU: where to?"
-          onClick={(event) => {
-            const at = Date.now();
-            const taps = [...logoTaps.current.filter((t) => at - t < 1200), at];
-            logoTaps.current = taps;
-            if (taps.length >= 3) {
-              event.preventDefault();
-              logoTaps.current = [];
-              setUsageOpen(true);
-            }
-          }}
-        >
-          <img src={`${import.meta.env.BASE_URL}moveau-mark.png`} alt="" width={28} height={28} />
-        </a>
-        {/* The map has its own search ("Where to?"), so Ask MoveAU sits on the other screens only. */}
-        {tab === 'map' || tab === 'go' ? (
-          <span className="topbar-brand">
-            <span className="brand-name gradient-text">MoveAU</span>
-          </span>
-        ) : (
-          <AskBar settings={settings} update={update} go={go} />
-        )}
-        {justRefreshed && !refresh.refreshing ? <span className="refresh-done" role="status">Updated</span> : null}
-        <button
-          type="button"
-          className={`icon-btn refresh-btn${refresh.refreshing ? ' spinning' : ''}`}
-          aria-label={refresh.refreshing ? 'Refreshing' : 'Refresh: update everything for where you are now'}
-          aria-busy={refresh.refreshing}
-          onClick={() => {
-            tap();
-            void refreshAll();
-          }}
-        >
-          <Icon name="refresh" />
-        </button>
-        {mode === null ? null : live ? (
-          <span className="tag good demo-pill" title="Live data">LIVE</span>
-        ) : (
-          <span className="tag demo-pill" title="This server is showing sample data, not live data">SAMPLE</span>
-        )}
-      </header>
+      {/* Ask MoveAU: opened by the Ask button at the top of each screen, full screen over everything. */}
+      <div className="ask-global">
+        <AskBar settings={settings} update={update} go={go} />
+      </div>
       {/* The strips under the header share one row and stack: the welcome and "Connecting…" must never draw over each other. */}
       <div className="strips">
       {onBoard ? (
@@ -318,15 +242,6 @@ export function App() {
             On board {modeName(onBoard.mode)}{onBoard.label ? ` ${onBoard.label}` : ''}
           </span>
           <span className="faint clock">{onBoard.speedKmh !== null ? `${onBoard.speedKmh} km/h` : ''}</span>
-        </div>
-      ) : null}
-      {welcomeShown ? (
-        <div className="update-strip welcome" role="status" aria-live="polite">
-          <span>
-            {welcome(now, settings.name)}
-            {morningLine ? <span className="faint morning-line"> {morningLine}</span> : null}
-          </span>
-          <span className="faint clock">{clockTime(now)}</span>
         </div>
       ) : null}
       {updates.available && updates.latest && !updateHidden ? (
@@ -353,7 +268,7 @@ export function App() {
       <main className="main" id="main" ref={main}>
         <Suspense fallback={<div className="screen-wait" role="status" aria-label="Loading" />}>
         {tab === 'map' ? <LiveMap settings={settings} onSettings={update} theme={settings.mapStyle === 'dark' ? theme : 'light'} savedToggle={toggleSaved} isSaved={isSaved} onBoard={onBoard} /> : null}
-        {tab === 'go' ? <Go /> : null}
+        {tab === 'go' ? <Go settings={settings} onTripleTap={() => setUsageOpen(true)} /> : null}
         {tab === 'trips' ? <Trips settings={settings} live={mode !== 'demo'} theme={settings.mapStyle === 'dark' ? theme : 'light'} /> : null}
         {tab === 'extras' ? <Saved saved={saved} toggle={toggleSaved} isSaved={isSaved} go={go} settings={settings} update={update} /> : null}
         {tab === 'profile' ? <Profile settings={settings} update={update} go={go} /> : null}
