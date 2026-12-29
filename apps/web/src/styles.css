@@ -2646,6 +2646,21 @@ button.row:active {
   margin-top: -2px;
   font-size: 14px;
 }
+/* The smallest phones: the title gives way, and Ask is its icon alone. */
+@media (max-width: 374px) {
+  .screen-row .large-title {
+    font-size: 28px;
+    overflow-wrap: anywhere;
+  }
+  .ask-open-word {
+    display: none;
+  }
+  .ask-open-btn {
+    width: 44px;
+    padding: 0;
+    justify-content: center;
+  }
+}
 .screen-sub {
   font-size: 17px;
 }

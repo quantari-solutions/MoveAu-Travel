@@ -79,7 +79,7 @@ export function ScreenTitle({ title, sub, eyebrow, children, tools = true, onTri
         {tools ? (
           <div className="screen-tools">
             <button type="button" className="ask-open-btn" onClick={() => { tap(); openAsk(); }} aria-label="Ask MoveAU">
-              <Icon name="chat" /> Ask
+              <Icon name="chat" /> <span className="ask-open-word">Ask</span>
             </button>
             <button
               type="button"
