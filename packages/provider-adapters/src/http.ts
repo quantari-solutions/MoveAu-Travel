@@ -48,11 +48,20 @@ async function readBounded(response: Response, maxBytes: number): Promise<Uint8A
   return out;
 }
 
+/**
+ * How long to wait after a 429 that names no Retry-After. Transport for NSW
+ * sends one for a burst of calls in the same second (every feed fetched at
+ * once when the server wakes), not for a spent quota, so a short wait is right:
+ * five minutes left the car park counts out of date exactly when the app was
+ * opened.
+ */
+export const RATE_LIMIT_DEFAULT_MS = 20_000;
+
 function retryAfter(response: Response): number | null {
   if (response.status === 401 || response.status === 403) return 15 * 60_000; // auth, rate or quota: back off hard
   if (response.status === 429) {
     const seconds = Number(response.headers.get('retry-after'));
-    return Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : 5 * 60_000;
+    return Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : RATE_LIMIT_DEFAULT_MS;
   }
   if (response.status >= 500) return 60_000;
   return null;

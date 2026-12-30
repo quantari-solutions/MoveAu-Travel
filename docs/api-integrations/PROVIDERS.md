@@ -43,6 +43,7 @@ Verification levels for an adapter:
 - **TfNSW.** One key quota covers every TfNSW API.
   - The worker plans all TfNSW feeds against one daily budget. The default is 48,000 requests, which leaves 20% spare under the 60,000 quota.
   - Each poll counts every request it makes. The car park feed makes one request per facility.
+  - The 5-per-second limit answers a burst with HTTP 429 and no Retry-After. The car park feed spaces its calls 120 ms apart, asks a rate-limited car park again after 1.5 s (twice), keeps the car parks it has already read, and waits 20 s before the next poll rather than five minutes. Before 31 Dec 2026 one 429 threw the whole poll away for five minutes, which showed the Park&Ride pins as out of date ("P ?") right after the server woke up.
   - If the plan does not fit, polling is stretched or a feed is dropped. The plan is never allowed to exceed the cap.
   - The plan is at `/api/v1/admin/polling-plan`.
 - **FuelCheck.** With 2,500 calls a month, the worker loads all prices once a day and then asks only for new prices about every 30 minutes (about 1,500 calls a month). It stops at the local monthly cap (`NSW_FUELCHECK_MONTHLY_REQUEST_LIMIT`, default 2,400).

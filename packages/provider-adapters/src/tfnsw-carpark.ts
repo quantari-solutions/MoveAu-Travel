@@ -184,8 +184,15 @@ export function parseFacilityList(document: unknown): Array<{ id: string; name: 
   return entries.filter((entry): entry is { id: string; name: string } => /^\d+$/.test(entry.id) && entry.name !== null && !/historical only/i.test(entry.name));
 }
 
-export function createTfnswCarparkAdapter(options: { facilityIds?: string[]; dailyLimit?: number; budget?: SharedBudget } = {}): ProviderAdapter {
+/** Between two car park calls, so twelve of them never land in the same second (TfNSW answers a burst with 429). */
+export const CARPARK_PACE_MS = 120;
+/** A 429 on one car park: wait this long and ask once more before giving that car park up for this poll. */
+export const CARPARK_RETRY_WAIT_MS = 1_500;
+export const CARPARK_RETRIES = 2;
+
+export function createTfnswCarparkAdapter(options: { facilityIds?: string[]; dailyLimit?: number; budget?: SharedBudget; sleep?: (ms: number) => Promise<void> } = {}): ProviderAdapter {
   const facilityIds = options.facilityIds ?? DEFAULT_FACILITY_IDS;
+  const sleep = options.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   let budget: RequestBudget | null = null;
   let backoffUntil = 0;
 
@@ -203,27 +210,47 @@ export function createTfnswCarparkAdapter(options: { facilityIds?: string[]; dai
       const occupancy: ParkingOccupancy[] = [];
       const notes: string[] = [];
       let rejected = 0;
+      // A rate limit (429) or outage (5xx) met on the way: the car parks read before it are still saved, and
+      // the poll reports the wait the provider asked for, so the next poll is not thrown away as well.
+      let provider: ProviderHttpError | null = null;
+      let rateLimited = 0;
+      let first = true;
       for (const facilityId of facilityIds) {
+        if (provider) break;
         if (!budget.tryConsume(context.now())) {
           notes.push('Local TfNSW daily request cap reached; remaining car parks skipped.');
           break;
         }
-        try {
-          const document = await requestJson(context.fetch, `${TFNSW_API_BASE}${CARPARK_PATH}?facility=${encodeURIComponent(facilityId)}`, {
-            headers: { Authorization: `apikey ${context.config.TFNSW_API_KEY}` },
-            maxBytes: 512 * 1024,
-          });
-          const result = normaliseCarpark(document, context.now());
-          facilities.push(result.facility);
-          occupancy.push(result.occupancy);
-          if (result.issues.length) notes.push(`Facility ${facilityId}: ${result.issues.join(', ')}`);
-        } catch (error) {
-          if (error instanceof ProviderHttpError && error.retryAfterMs) {
-            backoffUntil = context.now() + error.retryAfterMs;
-            return { ok: false, error: error.message, fetchedAt: now, retryAfterMs: error.retryAfterMs };
+        if (!first) await sleep(CARPARK_PACE_MS);
+        first = false;
+        for (let attempt = 0; ; attempt++) {
+          try {
+            const document = await requestJson(context.fetch, `${TFNSW_API_BASE}${CARPARK_PATH}?facility=${encodeURIComponent(facilityId)}`, {
+              headers: { Authorization: `apikey ${context.config.TFNSW_API_KEY}` },
+              maxBytes: 512 * 1024,
+            });
+            const result = normaliseCarpark(document, context.now());
+            facilities.push(result.facility);
+            occupancy.push(result.occupancy);
+            if (result.issues.length) notes.push(`Facility ${facilityId}: ${result.issues.join(', ')}`);
+          } catch (error) {
+            // A burst limit clears within a second or two: ask again rather than lose the whole poll to it.
+            if (error instanceof ProviderHttpError && error.status === 429 && attempt < CARPARK_RETRIES && budget.tryConsume(context.now())) {
+              rateLimited++;
+              await sleep(CARPARK_RETRY_WAIT_MS * (attempt + 1));
+              continue;
+            }
+            if (error instanceof ProviderHttpError && error.retryAfterMs) provider = error;
+            else rejected++;
           }
-          rejected++;
+          break;
         }
+      }
+      if (rateLimited) notes.push(`TfNSW rate limit met ${rateLimited} time(s); asked again after a short wait.`);
+      if (provider) {
+        backoffUntil = context.now() + provider.retryAfterMs!;
+        if (!facilities.length) return { ok: false, error: provider.message, fetchedAt: now, retryAfterMs: provider.retryAfterMs };
+        notes.push(`${provider.message} ${facilityIds.length - facilities.length} car park(s) not read this poll.`);
       }
       if (!facilities.length && rejected) return { ok: false, error: 'No car park responses could be read.', fetchedAt: now, retryAfterMs: 60_000 };
       return { ok: true, data: { facilities, occupancy }, fetchedAt: now, rejected, notes };

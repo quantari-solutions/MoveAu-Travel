@@ -138,6 +138,41 @@ describe('TfNSW Car Park adapter behaviour', () => {
     expect(shared.get(context).snapshot().remaining).toBe(0);
   });
 
+  it('asks again after a burst 429 and keeps the car parks already read', async () => {
+    const waits: number[] = [];
+    const adapter = createTfnswCarparkAdapter({ facilityIds: ['26', '27', '28'], sleep: async (ms) => { waits.push(ms); } });
+    let calls = 0;
+    const fetcher = fakeFetch((url) => {
+      calls++;
+      // Car park 27 is rate limited once, then answers; 28 is rate limited every time.
+      if (url.endsWith('facility=27') && calls === 2) return new Response('', { status: 429 });
+      if (url.endsWith('facility=28')) return new Response('', { status: 429 });
+      return Response.json({ ...TFNSW_SAMPLE, facility_id: url.slice(-2) });
+    });
+    const result = await adapter.fetchParking!({ config: base, now: () => 1_000_000, fetch: fetcher });
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.data.facilities.map((f) => f.providerFacilityId)).toEqual(['26', '27']);
+      expect(result.notes.join(' ')).toMatch(/rate limit met 3 time/);
+      expect(result.notes.join(' ')).toMatch(/1 car park\(s\) not read/);
+    }
+    expect(calls).toBe(6); // 26; 27 twice; 28 three times
+    expect(waits).toEqual([120, 1500, 120, 1500, 3000]);
+    // The provider's wait is honoured on the next poll, and it is short: a burst limit, not a spent quota.
+    const next = await adapter.fetchParking!({ config: base, now: () => 1_000_000 + 5_000, fetch: fetcher });
+    expect(next.ok).toBe(false);
+    if (!next.ok) expect(next.retryAfterMs).toBe(15_000);
+    const later = await adapter.fetchParking!({ config: base, now: () => 1_000_000 + 25_000, fetch: fakeFetch(() => Response.json(TFNSW_SAMPLE)) });
+    expect(later.ok).toBe(true);
+  });
+
+  it('reports a 429 on the first car park as a short wait, not five minutes', async () => {
+    const adapter = createTfnswCarparkAdapter({ facilityIds: ['26'], sleep: async () => undefined });
+    const result = await adapter.fetchParking!({ config: base, now: () => 1_000_000, fetch: fakeFetch(() => new Response('', { status: 429 })) });
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.retryAfterMs).toBe(20_000);
+  });
+
   it('backs off after a 403 over-quota response without leaking the body', async () => {
     const adapter = createTfnswCarparkAdapter({ facilityIds: ['26'] });
     const forbidden = fakeFetch(() => new Response('{"secret":"do-not-echo"}', { status: 403, headers: { 'X-Error-Detail': 'Account Over Quota Limit' } }));
