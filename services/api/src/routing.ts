@@ -1,3 +1,4 @@
+import { bearingBetween, exitNumber, ordinal } from './sign-geometry';
 import type { LngLat, TrafficIncident } from '@moveau/shared-types';
 import type { RouteCamera, RouteCameraRoad } from './cameras';
 
@@ -716,10 +717,6 @@ function osrmInstruction(step: OsrmStep, last: boolean): { type: number; instruc
   }
 }
 
-function ordinal(n: number): string {
-  return ['first', 'second', 'third', 'fourth', 'fifth', 'sixth'][n - 1] ?? `${n}th`;
-}
-
 export function routeFromOsrm(route: OsrmRoute, mode: TravelMode): Omit<Route, 'incidents' | 'cameras' | 'cameraRoads' | 'speedZones'> {
   const geometry: Array<[number, number]> = [];
   const steps: RouteStep[] = [];
@@ -752,4 +749,137 @@ export function routeFromOsrm(route: OsrmRoute, mode: TravelMode): Omit<Route, '
   });
   if (!geometry.length) geometry.push(...route.geometry.coordinates);
   return { mode, distanceMetres: Math.round(route.distance), durationSeconds: Math.round(route.duration), geometry, steps, ...(legs.length > 1 ? { legs } : {}) };
+}
+
+// ---------------------------------------------------------------------------
+// Speed limits in stretches, and roundabouts a route goes through
+// ---------------------------------------------------------------------------
+
+/** Points per trace request: a short stretch is matched in well under a second, where a whole long route can time out. */
+export const TRACE_CHUNK_POINTS = 350;
+
+export interface TraceChunk {
+  geometry: Array<[number, number]>;
+  /** Where along the whole route this stretch starts and how long it is, so its zones can be placed. */
+  startMetres: number;
+  lengthMetres: number;
+}
+
+/**
+ * The route's line cut into stretches short enough to be matched quickly, each starting where the one before ended.
+ * The line is thinned first to at most TRACE_POINTS_MAX points, as one trace request would be.
+ */
+export function traceChunks(geometry: Array<[number, number]>, along: number[]): TraceChunk[] {
+  const every = Math.max(1, Math.ceil(geometry.length / TRACE_POINTS_MAX));
+  const indices: number[] = [];
+  for (let i = 0; i < geometry.length; i++) if (i % every === 0 || i === geometry.length - 1) indices.push(i);
+  const chunks: TraceChunk[] = [];
+  for (let start = 0; start < indices.length - 1; start += TRACE_CHUNK_POINTS - 1) {
+    const part = indices.slice(start, start + TRACE_CHUNK_POINTS);
+    if (part.length < 2) break;
+    chunks.push({ geometry: part.map((i) => geometry[i]!), startMetres: along[part[0]!]!, lengthMetres: along[part[part.length - 1]!]! - along[part[0]!]! });
+  }
+  return chunks;
+}
+
+/** The zones of each stretch moved to their place along the whole route, neighbours with one limit joined. */
+export function joinZones(parts: Array<{ startMetres: number; zones: SpeedZone[] }>): SpeedZone[] {
+  const out: SpeedZone[] = [];
+  for (const part of [...parts].sort((a, b) => a.startMetres - b.startMetres)) {
+    for (const zone of part.zones) {
+      const start = Math.round(zone.startMetres + part.startMetres);
+      const end = Math.round(zone.endMetres + part.startMetres);
+      const last = out[out.length - 1];
+      if (last && last.kmh === zone.kmh && Math.abs(last.endMetres - start) <= 2) last.endMetres = end;
+      else out.push({ startMetres: start, endMetres: end, kmh: zone.kmh });
+    }
+  }
+  return out;
+}
+
+export interface RoundaboutOnMap {
+  lng: number;
+  lat: number;
+  /** About how far from the centre the ring runs, metres; 0 for a mini roundabout. */
+  radius: number;
+  /** The bearing from the centre of each road leaving it. */
+  exits: number[];
+}
+
+/** Manoeuvre numbers already about a roundabout (enter, exit). */
+const ROUNDABOUT_TYPES = new Set([26, 27]);
+
+/**
+ * A route's steps with its roundabouts said properly, from the mapped roundabouts (OpenStreetMap, with each exit's
+ * bearing). A turn the router described as "Turn left onto X" where the route goes round a roundabout becomes "At
+ * the roundabout, take the first exit onto X"; a roundabout the route goes straight through without a word gets a
+ * step of its own, so it is announced ahead like a turn. Steps the router already made about the roundabout stay.
+ * Roundabouts the route only passes beside are left alone: a route counts as going through one only when its line
+ * runs along the ring and leaves by a mapped exit.
+ */
+export function withRoundabouts<T extends { geometry: Array<[number, number]>; steps: RouteStep[] }>(route: T, roundabouts: RoundaboutOnMap[]): T {
+  if (!roundabouts.length || route.geometry.length < 2) return route;
+  const geometry = route.geometry;
+  const along = cumulativeAlong(geometry);
+  let steps = route.steps.map((step) => ({ ...step }));
+  let changed = false;
+  for (const roundabout of roundabouts) {
+    const centre: [number, number] = [roundabout.lng, roundabout.lat];
+    const ring = roundabout.radius >= 8;
+    const reach = Math.max(roundabout.radius, 6) + 8;
+    // The points of the line inside the roundabout.
+    let first = -1;
+    let last = -1;
+    let nearest = Infinity;
+    for (let i = 0; i < geometry.length; i++) {
+      const distance = metresBetween(geometry[i]!, centre);
+      nearest = Math.min(nearest, distance);
+      if (distance <= reach) {
+        if (first < 0) first = i;
+        last = i;
+      }
+    }
+    // Through it, not beside it: the line runs along the ring (or through a mini roundabout's point).
+    if (first < 0 || nearest > (ring ? roundabout.radius + 4 : 6)) continue;
+    const entryPoint = ring ? geometry[first]! : geometry[Math.max(0, first - 1)]!;
+    const leavePoint = ring ? geometry[last]! : geometry[Math.min(geometry.length - 1, last + 1)]!;
+    if (entryPoint === leavePoint) continue;
+    const exit = exitNumber(bearingBetween(centre, entryPoint), bearingBetween(centre, leavePoint), roundabout.exits);
+    if (exit === null) continue;
+    // The step whose manoeuvre is at this roundabout, if the router made one.
+    const at = steps.findIndex((step, index) => index > 0 && ((step.startIndex >= first - 1 && step.startIndex <= last + 1) || metresBetween(geometry[step.startIndex]!, centre) <= reach + 15));
+    if (at >= 0) {
+      const step = steps[at]!;
+      if (ROUNDABOUT_TYPES.has(step.type)) continue;
+      const onto = step.streetNames[0] ? ` onto ${step.streetNames[0]}` : '';
+      const instruction = `At the roundabout, take the ${ordinal(exit)} exit${onto}.`;
+      steps[at] = { ...step, type: 26, instruction, spokenBefore: instruction, spokenAlert: instruction };
+      changed = true;
+      continue;
+    }
+    // Straight through with no word from the router: a step of its own, cut out of the step it falls in.
+    const k = steps.findIndex((step) => step.startIndex <= first && first < step.endIndex);
+    if (k < 0) continue;
+    const owner = steps[k]!;
+    // Not within a few car lengths of the manoeuvre before or after: that one already covers it.
+    if (along[first]! - along[owner.startIndex]! < 30 || along[owner.endIndex]! - along[first]! < 30) continue;
+    const share = (along[first]! - along[owner.startIndex]!) / Math.max(1, along[owner.endIndex]! - along[owner.startIndex]!);
+    const instruction = `At the roundabout, take the ${ordinal(exit)} exit${owner.streetNames[0] ? ` to stay on ${owner.streetNames[0]}` : ''}.`;
+    const inserted: RouteStep = {
+      instruction,
+      spokenBefore: instruction,
+      spokenAlert: instruction,
+      spokenAfter: null,
+      type: 26,
+      streetNames: owner.streetNames,
+      distanceMetres: Math.round(along[owner.endIndex]! - along[first]!),
+      durationSeconds: Math.round(owner.durationSeconds * (1 - share)),
+      startIndex: first,
+      endIndex: owner.endIndex,
+    };
+    steps[k] = { ...owner, endIndex: first, distanceMetres: Math.round(along[first]! - along[owner.startIndex]!), durationSeconds: Math.round(owner.durationSeconds * share), spokenAfter: null };
+    steps = [...steps.slice(0, k + 1), inserted, ...steps.slice(k + 1)];
+    changed = true;
+  }
+  return changed ? { ...route, steps } : route;
 }

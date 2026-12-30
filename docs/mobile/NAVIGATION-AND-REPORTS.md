@@ -362,6 +362,37 @@ Driving, walking and cycling routes and their turn-by-turn steps come from **Goo
   from memory (log `road-signs-data`: `cells`, `counts`); Overpass is asked only until the file has loaded. A sign missing from the data is not shown; drivers must
   always obey the signs on the road. Nothing is read from satellite imagery.
 
+## Signs that face the driver, roundabout exits, speed limits that arrive (30 Dec 2026)
+
+Five things noticed on the road, and what changed:
+
+- **Give way signs and crossings on side streets showed to drivers on the main road.** A sign was matched to the route
+  by distance alone, and a side street's give way sign sits a few metres from the main road. The offline build now
+  reads the road each stop sign, give way sign and crossing stands on (osmium `getparents`, then the OPL text), and
+  records which way it faces: the axis of its road, or, for a sign at the end of a side street or tagged with a
+  direction, the one direction of travel it is for. The phone keeps only signs within about 50° of the route's own
+  heading there, so a side street's sign (at about 90°) and the far side of a junction's sign (at 180°) are left out.
+  A sign whose road cannot be told (a four-way stop at the crossing point) still shows to everyone.
+- **Traffic lights sometimes doubled or missed.** The far side of a junction's lights counted as a second set; one
+  junction's lights now count once within 60 m, and a set can be up to 25 m from the line (a wide junction turned
+  across). In NSW the lights remain Transport for NSW's official list.
+- **Roundabouts not indicated, or not in advance.** A roundabout was matched by its centre within 30 m of the line,
+  which a large roundabout's ring never is. The data now carries each roundabout's radius (a ring split into several
+  mapped ways is one roundabout) and the bearing of every exit from its centre; the card reaches the centre from as
+  far as the ring runs. On the server, a driving route's steps are checked against the roundabouts its line goes
+  through: a step the router described as a plain turn there becomes **"At the roundabout, take the first exit onto
+  X"**, and a roundabout the route goes straight through without a word gets a step of its own, so it is announced
+  ahead like any turn ("In 300 metres, at the roundabout, take the second exit"). Exits are counted clockwise from the
+  entry (Australia drives on the left) and the route must leave by a mapped exit, so a road passing beside a
+  roundabout is left alone. Log: `directions-roundabouts` (how many were added).
+- **"Turn left" where it should have been "take the first exit".** The same change: Google's step at a roundabout it
+  does not know as one is rewritten from the map data.
+- **Speed limit signs never showed.** The limits were read with one Valhalla trace of the whole route and a 4-second
+  wait, which a long route overran, silently, leaving every route without limits. The line is now matched in
+  stretches of 350 points at once (5 seconds each, in parallel), the result is logged (`directions-speed-limits`:
+  zones, chunks, failed), and a route that still arrives without limits asks `POST /directions/speed-limits` for
+  them once guidance starts (12 seconds a stretch, cached an hour on the server).
+
 ## Lane guidance
 
 While a drive is guided, the banner shows the lanes of the road arriving at the next manoeuvre (from 800 m out), left to right, with the lanes to use picked out, and the spoken warnings add "Use the left lane" and the like. The lanes are OpenStreetMap's markings, read through the Valhalla router: its own routes carry them, and a route from another router has its line matched back to the roads (`/trace_route`) so a step gets lanes only where a manoeuvre sits at the same place. A turn with no marked lanes shows none. The app does not know which lane the car is in.

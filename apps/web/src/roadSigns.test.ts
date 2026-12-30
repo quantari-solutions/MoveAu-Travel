@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { cumulative, type Point } from './nav';
-import { cellAt, cellsAlong, cellsInView, nextSign, signsOnRoute, signsStillAhead, signWarnDistance, type RoadSign } from './roadSigns';
+import { cellAt, cellsAlong, cellsInView, facesHeading, nextSign, onRouteMetres, signsOnRoute, signsStillAhead, signWarnDistance, type RoadSign } from './roadSigns';
 
 // A straight road due east through Sydney, about 4.6 km long.
 const line: Point[] = [
@@ -40,6 +40,31 @@ describe('road signs on the route', () => {
     );
     expect(onRoute.map((item) => item.sign.id)).toEqual(['lights', 'stop', 'round']);
     expect(onRoute[0]!.metresAlong).toBeCloseTo(0.005 * metresPerDegree, -1);
+  });
+
+  it('leaves out the signs that face a side street or the other way, and reaches a big roundabout from its centre', () => {
+    // The route heads east. A give way sign at the end of a side street faces north; a crossing on a side street lies north–south;
+    // a stop sign on the far side of a junction faces west; a crossing across the main road lies east–west.
+    const onRoute = signsOnRoute(
+      [
+        { ...sign('side-give-way', 'give_way', 151.2, 2), dir: 0 },
+        { ...sign('side-crossing', 'crossing', 151.205, 3), axis: 0 },
+        { ...sign('far-stop', 'stop', 151.21, -2), dir: 270 },
+        { ...sign('our-crossing', 'crossing', 151.215, 1), axis: 92 },
+        { ...sign('our-stop', 'stop', 151.22, 2), dir: 85 },
+        { ...sign('unknown-stop', 'stop', 151.225, 2) },
+        { ...sign('big-roundabout', 'roundabout', 151.23, 45), radius: 40, exits: [0, 90, 180, 270] },
+        { ...sign('beside', 'roundabout', 151.234, 45), radius: 15, exits: [0, 180] },
+      ],
+      line,
+      along,
+    );
+    expect(onRoute.map((item) => item.sign.id)).toEqual(['our-crossing', 'our-stop', 'unknown-stop', 'big-roundabout']);
+    expect(facesHeading({ axis: 90 }, 272)).toBe(true);
+    expect(facesHeading({ dir: 90 }, 272)).toBe(false);
+    expect(facesHeading({}, 123)).toBe(true);
+    expect(onRouteMetres({ ...sign('r', 'roundabout', 151.2), radius: 0 })).toBe(12);
+    expect(onRouteMetres(sign('r', 'roundabout', 151.2))).toBe(30);
   });
 
   it('counts one roundabout and one give way where a roundabout has a mark on every arm', () => {

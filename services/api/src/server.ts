@@ -259,6 +259,7 @@ export async function buildServer(options: ServerOptions): Promise<FastifyInstan
       });
       directionsRoutes(api, context, {
         fetch: upstreamFetch,
+        roadSigns: options.roadSigns ?? null,
         tfnsw,
         cameras: options.cameras ?? null,
         suburbs: options.suburbs ?? null,

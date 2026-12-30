@@ -25,6 +25,17 @@ export interface RoadSign {
   lat: number;
   /** Where it comes from: Transport for NSW's official list, or OpenStreetMap. */
   source: 'tfnsw' | 'osm';
+  /**
+   * For a stop, give way sign or crossing: the bearing of the road it stands on, 0–179, so it is shown only to
+   * traffic along that road and not to a driver passing the end of the side street it is on. Absent when not known.
+   */
+  axis?: number;
+  /** For a sign that is for one direction of travel only: the bearing of that travel, 0–359. */
+  dir?: number;
+  /** For a roundabout: about how far from the centre its ring runs, in metres (0 for a mini roundabout). */
+  radius?: number;
+  /** For a roundabout: the bearing from its centre of each road leaving it, 0–359, so exits can be counted. */
+  exits?: number[];
 }
 
 /** The size of a square, in degrees. */
@@ -96,6 +107,8 @@ export interface RoadSignsDeps {
 export interface RoadSigns {
   /** The signs in one square; null when OpenStreetMap could not be asked and nothing is kept for it. */
   cell(x: number, y: number): Promise<RoadSign[] | null>;
+  /** The mapped signs of one square already in memory (the offline file, or a square asked for before); null when neither has it. Never asks anyone. */
+  cellNow(x: number, y: number): RoadSign[] | null;
 }
 
 const FRESH_MS = 24 * 60 * 60_000;
@@ -162,6 +175,9 @@ export function createRoadSigns(deps: RoadSignsDeps): RoadSigns {
       if (!official) return mapped;
       // Official lights in place of mapped ones; with OpenStreetMap down the official lights still show.
       return [...(mapped ?? []).filter((sign) => sign.kind !== 'signals'), ...official];
+    },
+    cellNow(x, y) {
+      return deps.offline?.cell(x, y) ?? cache.get(`${x},${y}`)?.signs ?? null;
     },
   };
 

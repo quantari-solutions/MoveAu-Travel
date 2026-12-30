@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
@@ -7,7 +7,8 @@ import { loadConfig } from '@moveau/configuration';
 import { MemoryStore } from '@moveau/database';
 import { buildServer } from '../src/index';
 import { createOfflineSigns, OFFLINE_KINDS, readDataFile, unpackCell } from '../src/offline-signs';
-import { build, clusterLights } from '../scripts/build-road-signs';
+import { build, clusterLights, facing } from '../scripts/build-road-signs';
+import { exitNumber } from '../src/sign-geometry';
 import { cellOf, createRoadSigns, signKind, signOf, signsQuery } from '../src/road-signs';
 import { createOfficialLights, csvFields, isTfnswHost, lightsFromCsv } from '../src/traffic-lights';
 
@@ -143,22 +144,57 @@ describe('road signs built offline', () => {
     expect(readDataFile(Buffer.from('not gzip'))).toBeNull();
   });
 
-  it('builds the file from an osmium export: one site per junction, ring centres, nothing unneeded', async () => {
+  it('builds the file from an osmium OPL export: one site per junction, which way each sign faces, rings with their exits', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'signs-'));
-    const input = join(dir, 'signs.geojsonseq');
-    const feature = (geometry: unknown, properties: Record<string, string>) => `\u001e${JSON.stringify({ type: 'Feature', geometry, properties })}\n`;
-    writeFileSync(
-      input,
-      feature({ type: 'Point', coordinates: [151.207, -33.87] }, { highway: 'traffic_signals' }) +
-        feature({ type: 'Point', coordinates: [151.2071, -33.8701] }, { highway: 'traffic_signals' }) +
-        feature({ type: 'Point', coordinates: [151.211, -33.876] }, { highway: 'crossing', crossing: 'unmarked' }) +
-        feature({ type: 'LineString', coordinates: [[151.22, -33.89], [151.2204, -33.89], [151.2204, -33.8904], [151.22, -33.8904], [151.22, -33.89]] }, { junction: 'roundabout', highway: 'primary' }),
-    );
+    const input = join(dir, 'signs.opl');
+    writeFileSync(input, readFileSync(join(__dirname, 'fixtures', 'road-signs.opl')));
     const { file, counts } = await build(input);
-    expect(counts).toEqual({ signals: 1, roundabout: 1 });
+    expect(counts).toEqual({ crossing: 1, give_way: 1, stop: 1, roundabout: 2, signals: 1 });
     const data = readDataFile(file)!;
-    expect(unpackCell(7561, -1695, data.cells['7561,-1695']!, data.kinds)[0]).toMatchObject({ kind: 'roundabout', lng: 151.2202, lat: -33.8902 });
+    expect(data.version).toBe(2);
+    const cell = (x: number, y: number) => unpackCell(x, y, data.cells[`${x},${y}`]!, data.kinds, data.cellDegrees, 4, data.rings);
+    const main = cell(7560, -1694);
+    // The zebra crossing is across the east–west main road; the give way sign is at the end of the side street, for traffic heading north
+    // to the main road; the stop sign is tagged for the backward direction of the main road, so west.
+    expect(main.find((sign) => sign.kind === 'crossing')).toMatchObject({ lng: 151.201, lat: -33.87, axis: 90 });
+    expect(main.find((sign) => sign.kind === 'give_way')).toMatchObject({ lng: 151.202, dir: 0 });
+    expect(main.find((sign) => sign.kind === 'stop')).toMatchObject({ lng: 151.203, dir: 270 });
+    // A ring: its centre, its radius, and the exits (east, south, west); the north arm is a one-way in only.
+    expect(main.find((sign) => sign.kind === 'roundabout')).toMatchObject({ lng: 151.21, lat: -33.88, radius: 20, exits: [90, 180, 270] });
+    // A mini roundabout: its exits are the roads leading away (north, the one-way east, south).
+    expect(cell(7561, -1695)[0]).toMatchObject({ kind: 'roundabout', lng: 151.22, lat: -33.89, radius: 0, exits: [0, 90, 180] });
+    // Two mapped lights at one junction are one, with nothing more known.
+    expect(cell(7559, -1693)).toEqual([{ id: 'o7559_-1693_0', kind: 'signals', lng: 151.2, lat: -33.86, source: 'osm' }]);
     expect(clusterLights([[151.2, -33.87], [151.2003, -33.87], [151.21, -33.87]])).toHaveLength(2);
+    // The server reads the new file, and still the old one.
+    expect(unpackCell(7560, -1694, [1, 10000, 5000], OFFLINE_KINDS)).toEqual([{ id: 'o7560_-1694_0', kind: 'stop', lng: 151.21, lat: -33.875, source: 'osm' }]);
+  });
+
+  it('knows which way a sign faces from the road it stands on', () => {
+    const coords = new Map<number, [number, number]>([
+      [1, [151.2, -33.87]],
+      [2, [151.201, -33.87]],
+      [3, [151.202, -33.87]],
+      [7, [151.201, -33.871]],
+    ]);
+    const main = { id: 100, tags: { highway: 'primary' }, nodes: [1, 2, 3] };
+    const side = { id: 200, tags: { highway: 'residential' }, nodes: [7, 2] };
+    const node = (id: number, tags: Record<string, string> = {}) => ({ id, lng: coords.get(id)![0], lat: coords.get(id)![1], tags });
+    // At the end of the side street, meeting the main road: for traffic heading north up the side street.
+    expect(facing(node(2), [main, side], coords, 'give_way')).toEqual({ dir: 0 });
+    // In the middle of a two-way road: along it, both ways.
+    expect(facing(node(2), [main], coords, 'stop')).toEqual({ axis: 90 });
+    expect(facing(node(2, { direction: 'forward' }), [main], coords, 'stop')).toEqual({ dir: 90 });
+    expect(facing(node(2), [{ ...main, tags: { highway: 'primary', oneway: '-1' } }], coords, 'stop')).toEqual({ dir: 270 });
+    // A crossing is for both directions of the road it crosses, never of the footpath.
+    expect(facing(node(2), [main, { id: 300, tags: { highway: 'footway' }, nodes: [7, 2] }], coords, 'crossing')).toEqual({ axis: 90 });
+    // Two roads that do not line up, neither ending here: for everyone.
+    expect(facing(node(2), [main, { ...side, nodes: [7, 2, 1] }], coords, 'stop')).toEqual({});
+    expect(exitNumber(180, 90, [90, 180, 270])).toBe(2);
+    expect(exitNumber(180, 270, [90, 180, 270])).toBe(1);
+    expect(exitNumber(180, 0, [0, 90, 180])).toBe(1);
+    // Leaving where no road leaves: not through the roundabout at all.
+    expect(exitNumber(180, 30, [90, 180, 270])).toBeNull();
   });
 });
 
