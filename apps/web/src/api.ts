@@ -546,6 +546,8 @@ export const api = {
     request<{ stations: RankedStation[] }>(`/fuel/cheapest?lng=${lng}&lat=${lat}&radius=${radius}&fuelType=${fuelType}&litres=${litres}&consumption=${consumption}`),
   evChargers: (lng: number, lat: number, radius = 10_000) => request<{ chargers: EvCharger[] }>(`/ev/chargers?lng=${lng}&lat=${lat}&radius=${Math.max(500, Math.min(50_000, Math.round(radius)))}`),
   roadSigns: (x: number, y: number) => request<{ signs: RoadSign[] }>(`/road-signs?x=${x}&y=${y}`),
+  /** The speed limits along a driving route's line, for a route that came without them. */
+  speedLimits: (geometry: Array<[number, number]>) => request<{ speedZones: SpeedZone[] }>('/directions/speed-limits', { method: 'POST', body: JSON.stringify({ geometry }) }),
   savings: (input: Record<string, number | null>) => request<SavingsResult>('/fuel/savings', { method: 'POST', body: JSON.stringify(input) }),
   incidents: (bbox?: string) => request<TrafficIncident[]>(`/traffic/incidents${bbox ? `?bbox=${bbox}` : ''}`),
   flow: (bbox?: string) =>

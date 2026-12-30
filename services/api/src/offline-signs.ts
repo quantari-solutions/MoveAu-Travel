@@ -10,14 +10,25 @@ import { CELL_DEGREES, type RoadSign, type RoadSignKind } from './road-signs';
 export const OFFLINE_KINDS: RoadSignKind[] = ['signals', 'stop', 'give_way', 'crossing', 'rail', 'roundabout', 'bump'];
 export const ROAD_SIGNS_DATA_URL = 'https://github.com/quantari-solutions/MoveAu-Travel/releases/download/road-signs-data/road-signs-au.json.gz';
 
-interface DataFile {
+/**
+ * The file. Version 1 packs each sign as three numbers: kind, and its position in millionths of a degree from the
+ * square's south-west corner. Version 2 adds a fourth: -1 for nothing more; 0–179 the axis of the road a stop, give
+ * way or crossing stands on; 1000 + a bearing for a sign that is for one direction of travel; 2000 + an index into
+ * `rings` for a roundabout, where a ring is [radius in metres, ...bearings of its exits].
+ */
+export interface DataFile {
   version: number;
   generatedAt: string;
   cellDegrees: number;
   kinds: RoadSignKind[];
   counts: Record<string, number>;
   cells: Record<string, number[]>;
+  rings?: number[][];
 }
+
+export const EXTRA_NONE = -1;
+export const EXTRA_DIR = 1000;
+export const EXTRA_RING = 2000;
 
 export interface OfflineSigns {
   /** The signs in one square; null until the file is loaded. A square with nothing mapped is an empty list. */
@@ -26,12 +37,22 @@ export interface OfflineSigns {
 }
 
 /** The signs of one square from the file's packed numbers. */
-export function unpackCell(x: number, y: number, packed: number[], kinds: RoadSignKind[], cellDegrees = CELL_DEGREES): RoadSign[] {
+export function unpackCell(x: number, y: number, packed: number[], kinds: RoadSignKind[], cellDegrees = CELL_DEGREES, stride: 3 | 4 = 3, rings: number[][] = []): RoadSign[] {
   const signs: RoadSign[] = [];
-  for (let i = 0; i + 2 < packed.length; i += 3) {
+  for (let i = 0; i + 2 < packed.length; i += stride) {
     const kind = kinds[packed[i]!];
     if (!kind) continue;
-    signs.push({ id: `o${x}_${y}_${i / 3}`, kind, lng: Number((x * cellDegrees + packed[i + 1]! / 1e6).toFixed(6)), lat: Number((y * cellDegrees + packed[i + 2]! / 1e6).toFixed(6)), source: 'osm' });
+    const sign: RoadSign = { id: `o${x}_${y}_${i / stride}`, kind, lng: Number((x * cellDegrees + packed[i + 1]! / 1e6).toFixed(6)), lat: Number((y * cellDegrees + packed[i + 2]! / 1e6).toFixed(6)), source: 'osm' };
+    const extra = stride === 4 ? (packed[i + 3] ?? EXTRA_NONE) : EXTRA_NONE;
+    if (extra >= EXTRA_RING) {
+      const ring = rings[extra - EXTRA_RING];
+      if (ring) {
+        sign.radius = ring[0]!;
+        sign.exits = ring.slice(1);
+      }
+    } else if (extra >= EXTRA_DIR) sign.dir = extra - EXTRA_DIR;
+    else if (extra >= 0) sign.axis = extra;
+    signs.push(sign);
   }
   return signs;
 }
@@ -39,7 +60,7 @@ export function unpackCell(x: number, y: number, packed: number[], kinds: RoadSi
 export function readDataFile(gzipped: Buffer): DataFile | null {
   try {
     const body = JSON.parse(gunzipSync(gzipped).toString('utf8')) as DataFile;
-    if (body.version !== 1 || body.cellDegrees !== CELL_DEGREES || !Array.isArray(body.kinds) || typeof body.cells !== 'object') return null;
+    if ((body.version !== 1 && body.version !== 2) || body.cellDegrees !== CELL_DEGREES || !Array.isArray(body.kinds) || typeof body.cells !== 'object') return null;
     return body;
   } catch {
     return null;
@@ -86,7 +107,7 @@ export function createOfflineSigns(deps: Deps): OfflineSigns {
     cell(x, y) {
       if (!data) return null;
       const packed = data.cells[`${x},${y}`];
-      return packed ? unpackCell(x, y, packed, data.kinds, data.cellDegrees) : [];
+      return packed ? unpackCell(x, y, packed, data.kinds, data.cellDegrees, data.version === 2 ? 4 : 3, data.rings ?? []) : [];
     },
     async load() {
       const ok = await load();

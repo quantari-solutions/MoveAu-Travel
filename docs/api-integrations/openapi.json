@@ -2230,6 +2230,47 @@
         }
       }
     },
+    "/api/v1/directions/speed-limits": {
+      "post": {
+        "summary": "The posted speed limits along a driving route's line, as stretches with one limit each (OpenStreetMap maxspeed through Valhalla), for a route that came without them",
+        "tags": [
+          "directions"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "geometry"
+                ],
+                "properties": {
+                  "geometry": {
+                    "type": "array",
+                    "minItems": 2,
+                    "maxItems": 6000,
+                    "items": {
+                      "type": "array",
+                      "minItems": 2,
+                      "maxItems": 2,
+                      "items": {
+                        "type": "number"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
     "/api/v1/reports": {
       "post": {
         "summary": "Send a problem report from the app",

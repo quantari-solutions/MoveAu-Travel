@@ -1,0 +1,31 @@
+n1 v1 dV c0 t i0 u T x151.2 y-33.87
+n2 v1 dV c0 t i0 u Thighway=crossing,crossing=zebra x151.201 y-33.87
+n3 v1 dV c0 t i0 u Thighway=give_way x151.202 y-33.87
+n4 v1 dV c0 t i0 u Thighway=stop,direction=backward x151.203 y-33.87
+n5 v1 dV c0 t i0 u T x151.204 y-33.87
+n6 v1 dV c0 t i0 u T x151.202 y-33.872
+n7 v1 dV c0 t i0 u T x151.202 y-33.871
+n11 v1 dV c0 t i0 u T x151.21 y-33.8802
+n12 v1 dV c0 t i0 u T x151.2102 y-33.88
+n13 v1 dV c0 t i0 u T x151.21 y-33.8798
+n14 v1 dV c0 t i0 u T x151.2098 y-33.88
+n20 v1 dV c0 t i0 u T x151.21 y-33.8812
+n21 v1 dV c0 t i0 u T x151.2112 y-33.88
+n22 v1 dV c0 t i0 u T x151.21 y-33.8788
+n23 v1 dV c0 t i0 u T x151.2088 y-33.88
+n30 v1 dV c0 t i0 u Thighway=mini_roundabout x151.22 y-33.89
+n31 v1 dV c0 t i0 u T x151.22 y-33.891
+n32 v1 dV c0 t i0 u T x151.22 y-33.889
+n33 v1 dV c0 t i0 u T x151.221 y-33.89
+n40 v1 dV c0 t i0 u Thighway=traffic_signals x151.2 y-33.86
+n41 v1 dV c0 t i0 u Thighway=traffic_signals x151.2001 y-33.8601
+w100 v1 dV c0 t i0 u Thighway=primary,name=Main%20%St Nn1,n2,n3,n4,n5
+w200 v1 dV c0 t i0 u Thighway=residential,name=Side%20%Rd%2c%%20%east Nn6,n7,n3
+w300 v1 dV c0 t i0 u Thighway=residential,junction=roundabout Nn11,n12,n13,n14,n11
+w400 v1 dV c0 t i0 u Thighway=residential Nn20,n11
+w500 v1 dV c0 t i0 u Thighway=residential,oneway=yes Nn12,n21
+w600 v1 dV c0 t i0 u Thighway=residential,oneway=yes Nn22,n13
+w700 v1 dV c0 t i0 u Thighway=residential Nn14,n23
+w800 v1 dV c0 t i0 u Thighway=residential Nn31,n30,n32
+w900 v1 dV c0 t i0 u Thighway=service,oneway=yes Nn30,n33
+w950 v1 dV c0 t i0 u Thighway=footway Nn1,n6

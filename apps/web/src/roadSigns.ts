@@ -1,6 +1,6 @@
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import { api } from './api';
-import { snapToLine, type Point } from './nav';
+import { bearing, snapToLine, type Point } from './nav';
 
 /**
  * Road signs on the phone: which 2 km squares to ask the server for, the icons drawn on the map, and the next sign on
@@ -15,6 +15,14 @@ export interface RoadSign {
   lng: number;
   lat: number;
   source: 'tfnsw' | 'osm';
+  /** For a stop, give way sign or crossing: the bearing of the road it stands on (0–179). */
+  axis?: number;
+  /** For a sign for one direction of travel only: the bearing of that travel (0–359). */
+  dir?: number;
+  /** For a roundabout: about how far from the centre its ring runs, metres (0 for a mini roundabout). */
+  radius?: number;
+  /** For a roundabout: the bearing from the centre of each road leaving it. */
+  exits?: number[];
 }
 
 export const SIGN_CELL = 0.02;
@@ -32,7 +40,33 @@ export const SIGN_NAMES: Record<RoadSignKind, string> = {
 };
 
 /** How far from the route line a sign may be and still be on it: a roundabout's centre sits in the middle of its ring. */
-const ON_ROUTE_METRES: Record<RoadSignKind, number> = { signals: 18, stop: 9, give_way: 9, crossing: 10, rail: 15, roundabout: 30, bump: 8 };
+const ON_ROUTE_METRES: Record<RoadSignKind, number> = { signals: 25, stop: 9, give_way: 9, crossing: 10, rail: 15, roundabout: 30, bump: 8 };
+
+/** A roundabout's centre is as far from the road as its ring is wide: the bigger the roundabout, the further. */
+export function onRouteMetres(sign: RoadSign): number {
+  if (sign.kind === 'roundabout' && sign.radius !== undefined) return Math.max(12, sign.radius + 12);
+  return ON_ROUTE_METRES[sign.kind];
+}
+
+/** The smaller angle between two bearings, 0–180. */
+const angleBetween = (a: number, b: number) => {
+  const d = Math.abs((((a - b) % 360) + 360) % 360);
+  return d > 180 ? 360 - d : d;
+};
+
+/**
+ * Whether a sign is for traffic heading this way: along the road it stands on and, when it faces one way, that way.
+ * A give way sign on a side street is at about 90° to a driver on the main road, so it is not theirs, and one on
+ * the far side of a junction faces the other way. A sign with no known road is taken to be for everyone.
+ */
+export function facesHeading(sign: Pick<RoadSign, 'axis' | 'dir'>, heading: number, within = 50): boolean {
+  if (sign.dir !== undefined) return angleBetween(heading, sign.dir) <= within;
+  if (sign.axis !== undefined) {
+    const d = angleBetween(heading, sign.axis);
+    return (d > 90 ? 180 - d : d) <= within;
+  }
+  return true;
+}
 
 export const cellKey = (x: number, y: number) => `${x},${y}`;
 export const cellAt = (lng: number, lat: number) => ({ x: Math.floor(lng / SIGN_CELL), y: Math.floor(lat / SIGN_CELL) });
@@ -112,14 +146,22 @@ export interface SignOnRoute {
  * mark on each of its arms, and each arm has its own give way sign: the driver meets one roundabout and gives
  * way once, on the way in, so the rest of that junction's marks are not theirs.
  */
-const SAME_SIGN_METRES: Record<RoadSignKind, number> = { signals: 25, stop: 40, give_way: 60, crossing: 25, rail: 25, roundabout: 80, bump: 25 };
+const SAME_SIGN_METRES: Record<RoadSignKind, number> = { signals: 60, stop: 40, give_way: 60, crossing: 25, rail: 25, roundabout: 80, bump: 25 };
 
-/** The signs that lie on the route, with how far along it each is. Signs of one kind close together (one junction) count once: the first met. */
+/**
+ * The signs that lie on the route and face the driver, with how far along it each is. A sign is on the route when it
+ * is close to the line and for traffic heading the way the route does there. Signs of one kind close together (one
+ * junction) count once: the first met.
+ */
 export function signsOnRoute(signs: RoadSign[], line: Point[], along: number[]): SignOnRoute[] {
   const found: SignOnRoute[] = [];
   for (const sign of signs) {
     const snap = snapToLine(line, along, [sign.lng, sign.lat]);
-    if (snap.metresFromLine <= ON_ROUTE_METRES[sign.kind]) found.push({ sign, metresAlong: Math.round(snap.metresAlong) });
+    if (snap.metresFromLine > onRouteMetres(sign)) continue;
+    const from = line[snap.segment];
+    const to = line[snap.segment + 1];
+    if (from && to && !facesHeading(sign, bearing(from, to))) continue;
+    found.push({ sign, metresAlong: Math.round(snap.metresAlong) });
   }
   found.sort((a, b) => a.metresAlong - b.metresAlong);
   return found.filter((item, index) => !found.slice(0, index).some((other) => other.sign.kind === item.sign.kind && item.metresAlong - other.metresAlong < SAME_SIGN_METRES[item.sign.kind]));

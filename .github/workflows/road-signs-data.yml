@@ -15,6 +15,7 @@ on:
       - 'services/api/scripts/build-road-signs.ts'
       - 'services/api/src/road-signs.ts'
       - 'services/api/src/offline-signs.ts'
+      - 'services/api/src/sign-geometry.ts'
   workflow_dispatch:
 
 permissions:
@@ -50,7 +51,7 @@ jobs:
           curl -fsSL --retry 3 -o australia.osm.pbf https://download.geofabrik.de/australia-oceania/australia-latest.osm.pbf
           ls -lh australia.osm.pbf
 
-      - name: Keep the signs only
+      - name: Keep the signs, the roads they stand on, and every point of those roads
         run: |
           osmium tags-filter australia.osm.pbf \
             n/highway=traffic_signals,stop,give_way,crossing,mini_roundabout \
@@ -58,11 +59,13 @@ jobs:
             n/traffic_calming=bump,hump,table,cushion \
             w/junction=roundabout \
             -o signs.osm.pbf
-          osmium export signs.osm.pbf -f geojsonseq -o signs.geojsonseq
-          ls -lh signs.osm.pbf signs.geojsonseq
+          osmium getparents australia.osm.pbf -I signs.osm.pbf -s -o with-roads.osm.pbf
+          osmium getid australia.osm.pbf -I with-roads.osm.pbf -r -o full.osm.pbf
+          osmium cat full.osm.pbf -f opl -o signs.opl
+          ls -lh signs.osm.pbf with-roads.osm.pbf full.osm.pbf signs.opl
 
       - name: Build the file
-        run: npx tsx services/api/scripts/build-road-signs.ts signs.geojsonseq road-signs-au.json.gz
+        run: npx tsx services/api/scripts/build-road-signs.ts signs.opl road-signs-au.json.gz
 
       - name: Publish on the road-signs-data release
         run: |

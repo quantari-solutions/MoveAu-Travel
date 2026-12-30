@@ -7,7 +7,8 @@ import { GOOGLE_PLACES_DESCRIPTOR } from '@moveau/provider-adapters';
 import { GooglePlacesError, type GooglePlaces } from '../google-places';
 import { ApiError, envelope, latSchema, lngSchema, type AppContext } from '../http';
 import { CAMERA_NOTICE, camerasAlong, mobileRoadsAlong, type Cameras } from '../cameras';
-import { boundsOf, cumulativeAlong, eateriesFromPhoton, EATERY_KINDS, incidentsAlong, placesFromPhoton, type Eatery, ROUTE_PREFERENCES, passesNear, TOLL_CHOICES, type TollChoice, routeFromTrip, routeFromOsrm, osrmUrl, type OsrmResponse, USER_AGENT, valhallaRequest, type Place, type PhotonResponse, type Route, type RoutePreference, type SpeedZone, speedZonesFromTrace, traceRequest, laneTraceRequest, withTracedLanes, type TravelMode, type ValhallaResponse, type ValhallaTraceResponse } from '../routing';
+import { boundsOf, cumulativeAlong, eateriesFromPhoton, EATERY_KINDS, incidentsAlong, placesFromPhoton, type Eatery, ROUTE_PREFERENCES, passesNear, TOLL_CHOICES, type TollChoice, routeFromTrip, routeFromOsrm, osrmUrl, type OsrmResponse, USER_AGENT, valhallaRequest, type Place, type PhotonResponse, type Route, type RoutePreference, type SpeedZone, speedZonesFromTrace, traceRequest, traceChunks, joinZones, withRoundabouts, type RoundaboutOnMap, laneTraceRequest, withTracedLanes, type TravelMode, type ValhallaResponse, type ValhallaTraceResponse } from '../routing';
+import { cellOf, type RoadSigns } from '../road-signs';
 import { networkCode, placesFromStopFinder, stopFinderParams, TfnswError, type TfnswClient } from '../tfnsw';
 import type { SuburbIndex } from '../suburbs';
 const GOOGLE_ROUTE_NOTICE = 'Route and directions: Powered by Google. Travel times do not include live traffic; incidents are live.';
@@ -81,6 +82,8 @@ export interface DirectionsDeps {
   googleRoutes?: GoogleRoutes | null;
   /** TomTom live-traffic routing (drivers) and incidents; null when off. Free, within its own daily cap. */
   tomtom?: TomTom | null;
+  /** The mapped road signs, for the roundabouts a driving route goes through; null when off. */
+  roadSigns?: RoadSigns | null;
 }
 
 /** Adds the postcode to a TfNSW place when the suburb table knows it: "Rouse Hill, NSW" becomes "Rouse Hill NSW 2155"; a suburb's "NSW" becomes "NSW 2762". */
@@ -258,14 +261,49 @@ export function directionsRoutes(app: FastifyInstance, context: AppContext, deps
   const routeCache = new TtlCache<Array<Omit<Route, 'incidents' | 'cameras' | 'cameraRoads'>>>(60_000, 200);
   /** Which router gave each cached route, so the credit shown is the right one. */
   const routeSource = new TtlCache<'google' | 'tomtom' | 'osm' | 'osrm'>(60_000, 200);
-  /** The speed limits along a driving route; empty when Valhalla could not say. Never an error: the route stands without them. */
-  const speedZones = async (geometry: Array<[number, number]>, routeMetres: number): Promise<SpeedZone[]> => {
-    try {
-      const { body } = await getJson<ValhallaTraceResponse>(deps, `${context.config.VALHALLA_URL.replace(/\/$/, '')}/trace_attributes`, 'speed limit', 4_000, traceRequest(geometry));
-      return speedZonesFromTrace(body, routeMetres);
-    } catch {
-      return [];
+  const SPEED_LIMIT_NOTICE = 'Speed limits: © OpenStreetMap contributors (maxspeed tags, read through Valhalla). A road without one shows no limit; always obey the signs on the road.';
+  /**
+   * The speed limits along a driving route, read in short stretches at once (one trace of a whole long route took
+   * longer than the route was worth waiting for, and gave nothing). Stretches that could not be read leave gaps; the
+   * route stands without them. Never an error.
+   */
+  const speedZones = async (geometry: Array<[number, number]>, routeMetres: number, timeoutMs: number): Promise<{ zones: SpeedZone[]; chunks: number; failed: number; ms: number }> => {
+    const started = Date.now();
+    const along = cumulativeAlong(geometry);
+    const chunks = traceChunks(geometry, along);
+    let failed = 0;
+    const parts = await Promise.all(
+      chunks.map(async (chunk) => {
+        try {
+          const { body } = await getJson<ValhallaTraceResponse>(deps, `${context.config.VALHALLA_URL.replace(/\/$/, '')}/trace_attributes`, 'speed limit', timeoutMs, traceRequest(chunk.geometry));
+          return { startMetres: chunk.startMetres, zones: speedZonesFromTrace(body, chunk.lengthMetres) };
+        } catch {
+          failed += 1;
+          return null;
+        }
+      }),
+    );
+    const zones = joinZones(parts.filter((part): part is { startMetres: number; zones: SpeedZone[] } => part !== null));
+    // The whole line stretched to the route's own length, as one trace would have been.
+    const traced = along[along.length - 1] ?? 0;
+    const stretch = traced > 0 && routeMetres > 0 ? routeMetres / traced : 1;
+    return { zones: stretch === 1 ? zones : zones.map((zone) => ({ ...zone, startMetres: Math.round(zone.startMetres * stretch), endMetres: Math.round(zone.endMetres * stretch) })), chunks: chunks.length, failed, ms: Date.now() - started };
+  };
+  /** The mapped roundabouts (with their exits) in the squares a route's line runs through, from what the server already holds. */
+  const roundaboutsAlong = (geometry: Array<[number, number]>): RoundaboutOnMap[] => {
+    if (!deps.roadSigns) return [];
+    const seen = new Set<string>();
+    const out: RoundaboutOnMap[] = [];
+    for (const [lng, lat] of geometry) {
+      const cell = cellOf(lng, lat);
+      const key = `${cell.x},${cell.y}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      for (const sign of deps.roadSigns.cellNow(cell.x, cell.y) ?? []) {
+        if (sign.kind === 'roundabout' && sign.exits?.length) out.push({ lng: sign.lng, lat: sign.lat, radius: sign.radius ?? 0, exits: sign.exits });
+      }
     }
+    return out;
   };
   /** The lanes along a driving route another router gave; the steps come back unchanged when Valhalla could not say. Never an error. */
   const lanesOnto = async <T extends { steps: Route['steps']; geometry: Array<[number, number]> }>(trip: T): Promise<T> => {
@@ -527,12 +565,21 @@ export function directionsRoutes(app: FastifyInstance, context: AppContext, deps
         // Lanes come with Valhalla's own routes; another router's route has its line matched back to the roads for them.
         const tracedLanes = mode === 'drive' && source !== 'osm';
         const found = trips;
-        const [zones, laned] = await Promise.all([
-          mode === 'drive' ? Promise.all(found.map((trip) => speedZones(trip.geometry, trip.distanceMetres))) : Promise.resolve(found.map(() => [] as SpeedZone[])),
+        const [limits, laned] = await Promise.all([
+          mode === 'drive' ? Promise.all(found.map((trip) => speedZones(trip.geometry, trip.distanceMetres, 5_000))) : Promise.resolve([]),
           tracedLanes ? Promise.all(found.map((trip) => lanesOnto(trip))) : Promise.resolve(found),
         ]);
-        if (mode === 'drive') request.log.info({ event: 'directions-lanes', source, steps: laned.reduce((sum, trip) => sum + trip.steps.filter((step) => step.lanes).length, 0) });
-        routes = laned.map((trip, index) => ({ ...trip, speedZones: zones[index] ?? [] }));
+        if (mode === 'drive') {
+          request.log.info({ event: 'directions-lanes', source, steps: laned.reduce((sum, trip) => sum + trip.steps.filter((step) => step.lanes).length, 0) });
+          request.log.info({ event: 'directions-speed-limits', source, routes: limits.length, zones: limits.reduce((sum, item) => sum + item.zones.length, 0), chunks: limits.reduce((sum, item) => sum + item.chunks, 0), failed: limits.reduce((sum, item) => sum + item.failed, 0), ms: Math.max(0, ...limits.map((item) => item.ms)) });
+        }
+        // Roundabouts said properly, from the mapped ones: "At the roundabout, take the second exit", also where the router only said "turn left" or nothing.
+        const rounded = mode === 'drive' ? laned.map((trip) => withRoundabouts(trip, roundaboutsAlong(trip.geometry))) : laned;
+        if (mode === 'drive') {
+          const said = rounded.reduce((sum, trip, index) => sum + trip.steps.filter((step) => step.type === 26).length - laned[index]!.steps.filter((step) => step.type === 26).length, 0);
+          if (said > 0) request.log.info({ event: 'directions-roundabouts', source, added: said });
+        }
+        routes = rounded.map((trip, index) => ({ ...trip, speedZones: limits[index]?.zones ?? [] }));
         routeCache.set(key, routes, now);
         routeSource.set(key, source, now);
       } else backStreets = routes.some((item) => item.backStreets);
@@ -712,4 +759,38 @@ export function directionsRoutes(app: FastifyInstance, context: AppContext, deps
       return envelope(context, topPlaces(bestMatchFirst(nearFirst(mergePlaces(suburbs, places, 60), near), q, near), q, 12), [googleOn ? GOOGLE_PLACES_NOTICE : PLACES_NOTICE, ...(partial ? [PLACES_PARTIAL_NOTICE] : [])]);
     },
   );
+  // A driving route that came without its speed limits (the stretches could not all be read in time) asks for them again here.
+  const limitCache = new TtlCache<SpeedZone[]>(60 * 60_000, 300);
+  app.post<{ Body: { geometry: Array<[number, number]> } }>(
+    '/directions/speed-limits',
+    {
+      config: { rateLimit: { max: 30, timeWindow: '1 minute' } },
+      schema: {
+        tags: ['directions'],
+        summary: "The posted speed limits along a driving route's line, as stretches with one limit each (OpenStreetMap maxspeed through Valhalla), for a route that came without them",
+        body: {
+          type: 'object',
+          required: ['geometry'],
+          properties: { geometry: { type: 'array', minItems: 2, maxItems: 6000, items: { type: 'array', minItems: 2, maxItems: 2, items: { type: 'number' } } } },
+        },
+      },
+    },
+    async (request) => {
+      const geometry = request.body.geometry;
+      const first = geometry[0]!;
+      const last = geometry[geometry.length - 1]!;
+      const key = `${geometry.length}:${first[0].toFixed(5)},${first[1].toFixed(5)}:${last[0].toFixed(5)},${last[1].toFixed(5)}`;
+      const now = context.now();
+      let zones = limitCache.get(key, now);
+      if (!zones) {
+        const along = cumulativeAlong(geometry);
+        const read = await speedZones(geometry, along[along.length - 1] ?? 0, 12_000);
+        request.log.info({ event: 'speed-limits', zones: read.zones.length, chunks: read.chunks, failed: read.failed, ms: read.ms });
+        zones = read.zones;
+        if (read.failed === 0) limitCache.set(key, zones, now);
+      }
+      return envelope(context, { speedZones: zones }, [SPEED_LIMIT_NOTICE]);
+    },
+  );
+
 }

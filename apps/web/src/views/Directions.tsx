@@ -1388,6 +1388,22 @@ export function Directions({
   }, []);
   const incidentsOnRoute = useMemo(() => (stage === 'navigate' ? incidentsNow : (route?.incidents ?? [])), [stage, incidentsNow, route]);
 
+  // A driving route that came without its speed limits (the server could not read them all in time) asks for them
+  // once more when guidance starts, so the limit sign is not missing for the whole drive.
+  const limitsAsked = useRef<WeakSet<object>>(new WeakSet());
+  useEffect(() => {
+    if (stage !== 'navigate' || !route || route.mode !== 'drive' || route.speedZones?.length || limitsAsked.current.has(route.geometry)) return;
+    const geometry = route.geometry;
+    limitsAsked.current.add(geometry);
+    api
+      .speedLimits(geometry)
+      .then((answer) => {
+        if (!answer.data.speedZones.length) return;
+        setRoutes((current) => current?.map((item) => (item.geometry === geometry ? { ...item, speedZones: answer.data.speedZones } : item)) ?? current);
+      })
+      .catch(() => undefined);
+  }, [stage, route]);
+
   // Road signs on the route: the squares under the next 3 km are asked for as the car goes (every 500 m), and the
   // signs that lie on the route are kept with how far along it each is. Each sign shows once, as the car nears it.
   const [routeSigns, setRouteSigns] = useState<SignOnRoute[]>([]);
