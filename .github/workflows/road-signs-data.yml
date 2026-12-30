@@ -47,8 +47,10 @@ jobs:
         run: sudo apt-get update -q && sudo apt-get install -y -q osmium-tool
 
       - name: Download the Australia extract
+        # Geofabrik refuses a connection now and then; its download is tried for a while, then OSM France's extract of the same data stands in.
         run: |
-          curl -fsSL --retry 3 -o australia.osm.pbf https://download.geofabrik.de/australia-oceania/australia-latest.osm.pbf
+          curl -fsSL --retry 6 --retry-delay 20 --retry-all-errors -o australia.osm.pbf https://download.geofabrik.de/australia-oceania/australia-latest.osm.pbf \
+            || curl -fsSL --retry 6 --retry-delay 20 --retry-all-errors -o australia.osm.pbf https://download.openstreetmap.fr/extracts/oceania/australia.osm.pbf
           ls -lh australia.osm.pbf
 
       - name: Keep the signs, the roads they stand on, and every point of those roads
