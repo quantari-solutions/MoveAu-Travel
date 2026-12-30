@@ -152,7 +152,7 @@ describe('refresh', () => {
       return Response.json(carparkBody(new URL(String(input)).searchParams.get('facility') ?? '0'));
     }) as typeof fetch;
     const store = new MemoryStore({ now: () => now });
-    const worker = new IngestionWorker({ store, config: loadConfig({ ...liveTfnswEnv, WORKER_IDLE_AFTER_SECONDS: '0', ...env }), adapters: [createTfnswCarparkAdapter({ facilityIds: ['26', '27'] })], now: () => now, fetch: fetcher });
+    const worker = new IngestionWorker({ store, config: loadConfig({ ...liveTfnswEnv, WORKER_IDLE_AFTER_SECONDS: '0', ...env }), adapters: [createTfnswCarparkAdapter({ facilityIds: ['26', '27'], sleep: async () => undefined })], now: () => now, fetch: fetcher });
     return { store, worker, urls, advance: (ms: number) => (now += ms) };
   };
 
@@ -233,7 +233,7 @@ describe('polling only while the app is used', () => {
     }) as typeof fetch;
     const store = new MemoryStore({ now: () => now });
     await syncAllProviders(store);
-    const worker = new IngestionWorker({ store, config: liveTfnsw, adapters: [createTfnswCarparkAdapter({ facilityIds: ['26', '27'] })], now: () => now, fetch: fetcher });
+    const worker = new IngestionWorker({ store, config: liveTfnsw, adapters: [createTfnswCarparkAdapter({ facilityIds: ['26', '27'], sleep: async () => undefined })], now: () => now, fetch: fetcher });
     const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
     worker.start();
     await settle();
