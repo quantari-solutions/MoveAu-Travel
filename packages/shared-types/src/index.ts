@@ -389,6 +389,8 @@ export interface JourneyLeg {
   towards?: string | null;
   /** For a ride: every stop it calls at from boarding to getting off, in order, when the planner lists them. */
   stops?: LegStop[];
+  /** For a ride: its own adult Opal fare in cents, when the planner prices the ride on its own (the journey's fare is the sum). */
+  fareCents?: number | null;
 }
 
 // ---------------------------------------------------------------------------

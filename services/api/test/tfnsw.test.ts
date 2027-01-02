@@ -709,6 +709,8 @@ describe('Opal fares when the planner gives none', () => {
   it('keeps Transport for NSW’s own fare when it gives one', () => {
     const [journey] = journeysFromTrip(TRIP).journeys;
     expect(journey!.fareCents).toBe(476);
+    // The ticket covers the walk and the metro: it is the metro's own fare, shown beside it.
+    expect(journey!.legs.map((item) => item.fareCents ?? null)).toEqual([null, 476]);
     // TfNSW's fare is the adult one; MoveAU still answers for every card (here unknown: the stops have no locations).
     expect(Object.keys(journey!.fareEstimates ?? {})).toEqual(['adult', 'child', 'concession']);
     expect(journey!.fareEstimates?.child).toMatchObject({ maxCents: null, explanation: "MoveAU couldn't work out how far the train goes." });
