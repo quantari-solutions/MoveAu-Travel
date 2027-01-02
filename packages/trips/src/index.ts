@@ -120,6 +120,8 @@ export interface LiveLeg {
   /** For a ride: its destination sign, and the stops it calls at from boarding to getting off. */
   towards?: string | null;
   stops?: LegStop[];
+  /** The adult Opal fare for this ride, in cents, when the planner prices it on its own. */
+  fareCents?: number | null;
 }
 
 export interface LiveAlert {
@@ -692,6 +694,7 @@ export function liveLegs(journey: LiveTransitJourney, startAt: number): JourneyL
         ...(item.path && item.path.length >= 2 ? { path: item.path } : {}),
         ...(item.towards ? { towards: item.towards } : {}),
         ...(item.stops && item.stops.length >= 2 ? { stops: item.stops } : {}),
+        ...(typeof item.fareCents === 'number' ? { fareCents: item.fareCents } : {}),
       });
     }
     cursor = end;

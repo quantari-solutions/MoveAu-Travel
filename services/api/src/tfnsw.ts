@@ -451,7 +451,7 @@ export function journeysFromTrip(body: unknown, options: TripParseOptions = {}):
       continue;
     }
 
-    // Adult fares for the journey: one ticket per stretch of legs.
+    // Adult fares for the journey: one ticket per stretch of legs. A ticket for one ride is that ride's own fare, shown beside it.
     let fareCents: number | null = null;
     const counted = new Set<string>();
     for (const rawTicket of arr(obj(journey?.fare)?.tickets)) {
@@ -459,10 +459,16 @@ export function journeysFromTrip(body: unknown, options: TripParseOptions = {}):
       const person = (str(ticket?.person, 20) ?? str(obj(ticket?.properties)?.riderCategoryName, 30) ?? '').toUpperCase();
       const price = num(ticket?.priceBrutto);
       if (person !== 'ADULT' || price === null || price < 0 || price > 100) continue;
-      const stretch = `${num(ticket?.fromLeg) ?? '?'}-${num(ticket?.toLeg) ?? '?'}`;
+      const fromLeg = num(ticket?.fromLeg);
+      const toLeg = num(ticket?.toLeg);
+      const stretch = `${fromLeg ?? '?'}-${toLeg ?? '?'}`;
       if (counted.has(stretch)) continue;
       counted.add(stretch);
-      fareCents = (fareCents ?? 0) + Math.round(price * 100);
+      const cents = Math.round(price * 100);
+      fareCents = (fareCents ?? 0) + cents;
+      // The planner numbers legs as it sent them, walks included, which is how `legs` is built too.
+      const rides = fromLeg !== null && toLeg !== null ? legs.slice(fromLeg, toLeg + 1).filter((item) => item.mode !== 'walk' && item.mode !== 'cycle') : [];
+      if (rides.length === 1) rides[0]!.fareCents = cents;
     }
 
     journeys.push({
