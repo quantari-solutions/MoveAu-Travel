@@ -44,8 +44,24 @@ export function dayClock(at: number, now: number): string {
 /** When the journey's first service leaves its stop: after the walk there, which `departAt` includes. */
 export const serviceLeavesAt = (option: Pick<TransitOption, 'legs' | 'departAt'>): number => option.legs.find(isRide)?.startAt ?? option.departAt;
 
-/** Whether the journey's first service has gone (a minute's grace). Someone walking to the stop has not missed it. */
-export const hasLeft = (option: Pick<TransitOption, 'legs' | 'departAt'>, now: number): boolean => serviceLeavesAt(option) < now - 60_000;
+/** How long after its leave-by time a journey stays on the board: someone already on their way has not missed it. */
+export const SET_OFF_GRACE_MS = 3 * 60_000;
+
+/**
+ * Whether the journey can no longer be made: its first service has gone (a minute's grace), or the time to set off
+ * passed more than a few minutes ago, so the walk to the stop no longer fits before the service leaves.
+ */
+export const hasLeft = (option: Pick<TransitOption, 'legs' | 'departAt'>, now: number): boolean => serviceLeavesAt(option) < now - 60_000 || option.departAt < now - SET_OFF_GRACE_MS;
+
+/**
+ * When a board of journeys leaving now next needs planning again: the moment its earliest journey can no longer be made.
+ * Null when nothing is left to wait for (then plan again at once) or when no journey has times.
+ */
+export function nextReplanAt(options: Array<Pick<TransitOption, 'legs' | 'departAt'>>, now: number): number | null {
+  const coming = options.filter((option) => !hasLeft(option, now));
+  if (!coming.length) return null;
+  return Math.min(...coming.map((option) => Math.min(option.departAt + SET_OFF_GRACE_MS, serviceLeavesAt(option) + 60_000))) + 1_000;
+}
 
 /**
  * The places in the list of the journeys that can still be caught, in the planner's order, so a board left open moves on

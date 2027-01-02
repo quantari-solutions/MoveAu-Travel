@@ -7,6 +7,7 @@ import { existsSync } from 'node:fs';
 import cors from '@fastify/cors';
 import rateLimit from '@fastify/rate-limit';
 import fastifyStatic from '@fastify/static';
+import { sep } from 'node:path';
 import swagger from '@fastify/swagger';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { corsOrigins, hearingChoice, paidApiAllowed, type AppConfig } from '@moveau/configuration';
@@ -290,10 +291,19 @@ export async function buildServer(options: ServerOptions): Promise<FastifyInstan
   );
 
   if (options.webRoot && existsSync(options.webRoot)) {
-    await app.register(fastifyStatic, { root: options.webRoot, prefix: '/' });
+    // Built files carry a hash in their names and may be kept; the app shell is checked with the server on every visit, so a
+    // phone opens the newest app as soon as it is deployed.
+    await app.register(fastifyStatic, {
+      root: options.webRoot,
+      prefix: '/',
+      setHeaders: (reply, path) => {
+        const shell = path.endsWith('.html') || path.endsWith('.webmanifest');
+        reply.header('Cache-Control', shell ? 'no-cache' : path.includes(`${sep}assets${sep}`) ? 'public, max-age=31536000, immutable' : 'public, max-age=3600');
+      },
+    });
     // Client-side routes fall back to the app shell.
     app.setNotFoundHandler((request, reply) => {
-      if (request.method === 'GET' && !request.url.startsWith('/api/')) return reply.sendFile('index.html');
+      if (request.method === 'GET' && !request.url.startsWith('/api/')) return reply.header('Cache-Control', 'no-cache').sendFile('index.html');
       return reply.status(404).send({ error: { code: 'NOT_FOUND', message: 'Not found.' } });
     });
   } else {
