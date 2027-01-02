@@ -16,7 +16,7 @@ import { HERE, PlaceField, type Spot } from './PlaceField';
 
 export { PlaceField, type Spot };
 import { OpeningNotice } from './OpeningNotice';
-import { boardOptions } from '../board';
+import { boardOptions, nextReplanAt } from '../board';
 
 const SORTS = ['fastest', 'cheapest', 'fewest_transfers', 'least_walking'] as const;
 
@@ -360,6 +360,37 @@ function PlanTrip({ settings, theme }: { settings: Settings; theme: 'dark' | 'li
       }),
     [],
   );
+
+  // A plan for leaving now is planned again, from now, the moment its earliest journey can no longer be made, and when the
+  // page comes back to the front after a while: a board left open never shows a trip that has already gone.
+  const plannedAt = useRef(0);
+  useEffect(() => {
+    plannedAt.current = briefing ? Date.now() : 0;
+  }, [briefing]);
+  useEffect(() => {
+    if (!briefing || when !== 'now' || loading) return;
+    const again = () => {
+      const { plan: replan } = current.current;
+      const ends = planned.current;
+      if (!ends) return;
+      const fresh = getLocation().fix;
+      const move = (spot: Spot) => (spot.name === HERE && fresh ? { name: HERE, location: { lng: fresh.lng, lat: fresh.lat } } : spot);
+      void replan(move(ends.from), move(ends.to));
+    };
+    const options = boardOptions(briefing.modes.find((mode) => mode.kind === 'public_transport') ?? null);
+    const dueAt = options.length ? nextReplanAt(options, Date.now()) : null;
+    // Nothing left to catch: plan again now, but never more often than once a minute.
+    const delay = Math.max((dueAt ?? Date.now()) - Date.now(), 60_000 - (Date.now() - plannedAt.current), 5_000);
+    const timer = setTimeout(again, Math.min(delay, 30 * 60_000));
+    const onShow = () => {
+      if (document.visibilityState === 'visible' && Date.now() - plannedAt.current > 5 * 60_000) again();
+    };
+    document.addEventListener('visibilitychange', onShow);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onShow);
+    };
+  }, [briefing, when, loading]);
 
   const submit = (event: FormEvent) => {
     event.preventDefault();

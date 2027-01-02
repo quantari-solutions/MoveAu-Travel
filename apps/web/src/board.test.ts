@@ -140,7 +140,7 @@ describe('step by step', () => {
   });
 });
 
-import { dayClock, journeyCountdown, lateNotice, leavesNow, stillToLeave } from './board';
+import { dayClock, journeyCountdown, lateNotice, leavesNow, nextReplanAt, stillToLeave } from './board';
 
 describe('departures on another day', () => {
   const night = Date.parse('2026-12-16T21:00:00+11:00');
@@ -165,12 +165,16 @@ describe('a board left open', () => {
   // Set off at 0, 10 and 20; a 6 min walk, then the train.
   const options = [0, 10, 20].map((start) => journey(at(start), [walk(6), { ...train(40), startAt: at(start + 6) }]));
   const transit = { options } as unknown as Parameters<typeof stillToLeave>[0];
-  it('moves on when a service leaves, not while the traveller is walking to it', () => {
+  it('moves on a few minutes after the time to set off, when the walk no longer fits before the service leaves', () => {
     expect(stillToLeave(transit, options, at(0))).toEqual([0, 1, 2]);
-    expect(stillToLeave(transit, options, at(4))).toEqual([0, 1, 2]);
-    expect(journeyCountdown(options[0]!, at(4))).toBe('2 mins');
-    expect(stillToLeave(transit, options, at(8))).toEqual([1, 2]);
+    expect(stillToLeave(transit, options, at(2))).toEqual([0, 1, 2]);
+    expect(journeyCountdown(options[0]!, at(2))).toBe('4 mins');
+    // Four minutes after the time to set off, a six-minute walk cannot be made: the next journey is the one to show.
+    expect(stillToLeave(transit, options, at(4))).toEqual([1, 2]);
     expect(stillToLeave(transit, options, at(60))).toEqual([]);
+    // A board of journeys leaving now plans again as its earliest journey slips away.
+    expect(nextReplanAt(options, at(0))).toBe(at(3) + 1_000);
+    expect(nextReplanAt(options, at(60))).toBeNull();
   });
   it('keeps the one answer of a planner that gives no departures', () => {
     expect(stillToLeave({} as Parameters<typeof stillToLeave>[0], options.slice(0, 1), at(60))).toEqual([0]);
