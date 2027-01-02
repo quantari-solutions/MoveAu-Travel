@@ -5,7 +5,7 @@ import { MemoryStore } from '@moveau/database';
 import { normaliseCarpark, parseCarparkHistory } from '@moveau/provider-adapters';
 import { bestLiveJourney, liveDisruptions, liveLegs, type LiveTransitJourney, type ParkingRecordLike } from '@moveau/trips';
 import { buildServer } from '../src/index';
-import { gatherLiveTrip, LATE_FIRST_MS, type LiveTripInput, parkAndRideCandidates, plannerGap, rideToStationCandidates, stopToStop, wantsLongerWalk } from '../src/live-trips';
+import { gatherLiveTrip, LATE_FIRST_MS, type LiveTripInput, parkAndRideCandidates, plannerGap, plannerMessages, rideToStationCandidates, stopToStop, wantsLongerWalk } from '../src/live-trips';
 import { checkProviders, summariseVehicles } from '../src/provider-check';
 import { mergePlaces } from '../src/routes/directions';
 import { sydneyDate, thinReadings } from '../src/routes/parking';
@@ -304,6 +304,23 @@ describe('live journeys in a trip briefing', () => {
       const noIds = service(platform('2155301', 'Rouse Hill Station', null), { name: 'Martin Place Station', type: 'stop' }, NOW + 600_000);
       expect((await gather([noIds], { ...asked, fromName: 'Rouse Hill Metro Station', toName: 'Martin Place' })).live!.transit.journeys).toHaveLength(1);
       expect((await gather([noIds], { ...asked, fromName: 'Rouse Hill Metro Station', toName: 'Wynyard Station' })).live!.transit.journeys).toEqual([]);
+    });
+
+    it('asks again with a longer walk for an arrive-by trip when the first answer is empty, and says "plan again" when the planner only sent an error', async () => {
+      const empty = { version: '10.6.14.22', systemMessages: [{ type: 'error', module: 'BROKER', code: -4000, text: 'no itinerary found', subType: 'x' }] };
+      const found = service({ name: 'A', type: 'stop' }, { name: 'B', type: 'stop' }, NOW - 2 * HOUR);
+      const walks: string[] = [];
+      const planner = (answers: unknown[]) => ({ get: async (_path: string, params: Record<string, string>) => { walks.push(params.trITMOTvalue100!); return answers.shift(); } }) as unknown as TfnswClient;
+      const gatherWith = (answers: unknown[]) =>
+        gatherLiveTrip({ fetch: (async () => new Response('down', { status: 503 })) as typeof fetch, tfnsw: planner(answers), valhallaUrl: null, log: () => undefined }, { from, to, at: NOW, now: NOW, timeKind: 'arrive', parkAndRide: [] });
+      const { live } = await gatherWith([empty, { journeys: [found] }]);
+      expect(walks).toEqual(['20', '40']);
+      expect(live!.transit).toMatchObject({ gap: null, journeys: [{ arriveAt: NOW - 2 * HOUR + HOUR / 2 }] });
+      const none = await gatherWith([empty, empty]);
+      expect(none.live!.transit.journeys).toEqual([]);
+      expect(none.live!.transit.gap).toMatch(/couldn't plan this trip just now/);
+      const quiet = await gatherWith([{ journeys: [] }, { journeys: [] }]);
+      expect(quiet.live!.transit.gap).toMatch(/found no public transport/);
     });
 
     it('keeps a Park&Ride with a stale or far-off "full", its spaces unknown; leaves out one full now for a trip now', async () => {
@@ -708,8 +725,14 @@ describe('a longer walk when the nearest stops have finished', () => {
     expect(wantsLongerWalk([{ departAt: NOW + LATE_FIRST_MS + 60_000 }], NOW, 'depart', here, there)).toBe(true);
     expect(wantsLongerWalk([{ departAt: NOW + 10 * 60_000 }], NOW, 'depart', here, there)).toBe(false);
   });
-  it('does not for arrive-by trips or station to station', () => {
-    expect(wantsLongerWalk([], NOW, 'arrive', here, there)).toBe(false);
+  it('asks again for an arrive-by trip only when nothing was found, and never station to station', () => {
+    expect(wantsLongerWalk([], NOW, 'arrive', here, there)).toBe(true);
+    expect(wantsLongerWalk([{ departAt: NOW + LATE_FIRST_MS + 60_000 }], NOW, 'arrive', here, there)).toBe(false);
     expect(wantsLongerWalk([], NOW, 'depart', { ...here, stopId: '1' }, { ...there, stopId: '2' })).toBe(false);
+    expect(wantsLongerWalk([], NOW, 'arrive', { ...here, stopId: '1' }, { ...there, stopId: '2' })).toBe(false);
+  });
+  it('reads the planner\'s error messages from an empty answer, codes and text only', () => {
+    expect(plannerMessages({ version: '10.6.14.22', systemMessages: [{ type: 'error', module: 'BROKER', code: -4000, text: 'no itinerary found', subType: 'x' }, { type: 'warning', code: 1, text: 'ignored' }] })).toEqual(['-4000: no itinerary found']);
+    expect(plannerMessages({ journeys: [] })).toEqual([]);
   });
 });

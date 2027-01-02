@@ -161,20 +161,41 @@ export function stopToStop(journeys: LiveTransitJourney[], fromName: string, toN
 /** A first departure this long after the time asked for means the nearby stops have finished for now. */
 export const LATE_FIRST_MS = 90 * 60_000;
 
-/** Whether a longer walk is worth asking for: nothing found, or nothing until much later (a stop's last bus has gone). */
+/**
+ * Whether a longer walk is worth asking for: nothing found at all (whatever the time asked for), or, leaving at a
+ * time, nothing until much later (a stop's last bus has gone). Station to station has no walk to lengthen.
+ */
 export function wantsLongerWalk(journeys: Array<{ departAt: number }>, at: number, timeKind: 'depart' | 'arrive', from: TripEnd, to: TripEnd): boolean {
-  if (timeKind !== 'depart' || (from.stopId && to.stopId)) return false;
-  const first = Math.min(...journeys.map((journey) => journey.departAt));
-  return !journeys.length || first - at > LATE_FIRST_MS;
+  if (from.stopId && to.stopId) return false;
+  if (!journeys.length) return true;
+  if (timeKind !== 'depart') return false;
+  return Math.min(...journeys.map((journey) => journey.departAt)) - at > LATE_FIRST_MS;
 }
 
-async function planTransit(deps: LiveTripDeps, from: TripEnd, to: TripEnd, at: number, timeKind: 'depart' | 'arrive', purpose: string): Promise<LiveTransitJourney[]> {
-  const journeys = await askPlanner(deps, from, to, at, timeKind, purpose);
-  if (!wantsLongerWalk(journeys, at, timeKind, from, to)) return journeys;
-  // The nearest stops have nothing soon: ask again letting the walk reach a station further away.
-  const further = await askPlanner(deps, from, to, at, timeKind, `${purpose}-longer-walk`, LONGER_WALK_MINUTES).catch(() => []);
+/** What the planner said instead of journeys: its system messages of type error, as "code: text" (never a place or a time). */
+export function plannerMessages(body: unknown): string[] {
+  const messages = raw(body)?.systemMessages;
+  return (Array.isArray(messages) ? messages : [])
+    .map(raw)
+    .filter((message): message is Raw => message !== null && message.type === 'error')
+    .map((message) => `${typeof message.code === 'number' ? message.code : '?'}: ${typeof message.text === 'string' ? message.text.slice(0, 80) : ''}`.trim());
+}
+
+/** The planner's journeys, and what it said when it had none. */
+export interface Planned {
+  journeys: LiveTransitJourney[];
+  /** Error messages the planner sent with an empty answer; empty when it simply found nothing. */
+  messages: string[];
+}
+
+async function planTransit(deps: LiveTripDeps, from: TripEnd, to: TripEnd, at: number, timeKind: 'depart' | 'arrive', purpose: string): Promise<Planned> {
+  const first = await askPlanner(deps, from, to, at, timeKind, purpose);
+  if (!wantsLongerWalk(first.journeys, at, timeKind, from, to)) return first;
+  // The nearest stops have nothing soon, or nothing at all: ask again letting the walk reach a station further away.
+  const further = await askPlanner(deps, from, to, at, timeKind, `${purpose}-longer-walk`, LONGER_WALK_MINUTES).catch((): Planned => ({ journeys: [], messages: [] }));
   const firstOf = (list: LiveTransitJourney[]) => Math.min(...list.map((journey) => journey.departAt));
-  return further.length && (!journeys.length || firstOf(further) < firstOf(journeys)) ? further : journeys;
+  if (further.journeys.length && (!first.journeys.length || firstOf(further.journeys) < firstOf(first.journeys))) return further;
+  return first.journeys.length ? first : { journeys: [], messages: [...first.messages, ...further.messages] };
 }
 
 /** The planner's journeys, read one at a time so each leg's stop ids can be kept with it. */
@@ -194,15 +215,16 @@ function readJourneys(body: unknown, rail: RailDistances | null): ReturnType<typ
   return { journeys, skipped };
 }
 
-async function askPlanner(deps: LiveTripDeps, from: TripEnd, to: TripEnd, at: number, timeKind: 'depart' | 'arrive', purpose: string, walkMinutes?: number): Promise<LiveTransitJourney[]> {
+async function askPlanner(deps: LiveTripDeps, from: TripEnd, to: TripEnd, at: number, timeKind: 'depart' | 'arrive', purpose: string, walkMinutes?: number): Promise<Planned> {
   const started = Date.now();
   try {
     const body = await deps.tfnsw!.get('/v1/tp/trip', tripParams(from, to, at, timeKind, walkMinutes));
     const { journeys, skipped } = readJourneys(body, deps.rail?.() ?? null);
+    const messages = journeys.length ? [] : plannerMessages(body);
     // Counts only: no places or times in the log.
-    // When nothing could be read, the answer's field names (never its values) show what TfNSW sent.
-    deps.log({ event: 'trip-planner', purpose, ok: true, journeys: journeys.length, skipped, ms: Date.now() - started, ...(journeys.length || Object.keys(skipped).length ? {} : { shape: shapeOf(body) }) });
-    return journeys;
+    // When nothing could be read, the answer's field names (never its values) and its system messages show what TfNSW sent.
+    deps.log({ event: 'trip-planner', purpose, ok: true, journeys: journeys.length, skipped, ms: Date.now() - started, ...(journeys.length || Object.keys(skipped).length ? {} : { shape: shapeOf(body), messages }) });
+    return { journeys, messages };
   } catch (error) {
     deps.log({ event: 'trip-planner', purpose, ok: false, failure: error instanceof TfnswError ? error.failure : 'error', status: error instanceof TfnswError ? error.status : null, code: error instanceof TfnswError ? error.cause_code : null, ms: Date.now() - started });
     throw error;
@@ -293,9 +315,16 @@ export async function gatherLiveTrip(deps: LiveTripDeps, input: LiveTripInput): 
   // Public transport for the whole trip.
   const stopsOnly = !!from.stopId && !!to.stopId && !!input.fromName && !!input.toName;
   const transitPromise = planTransit(deps, from, to, at, timeKind, 'public_transport').then(
-    (found) => {
+    ({ journeys: found, messages }) => {
       const journeys = stopsOnly ? stopToStop(found, input.fromName!, input.toName!, 3, { from: from.stopId, to: to.stopId }) : found;
-      return { journeys, gap: journeys.length ? null : found.length ? `Transport for NSW found no service from ${input.fromName} to ${input.toName} at this time, only journeys through other stops.` : 'Transport for NSW found no public transport for this trip at this time.' };
+      const gap = journeys.length
+        ? null
+        : found.length
+          ? `Transport for NSW found no service from ${input.fromName} to ${input.toName} at this time, only journeys through other stops.`
+          : messages.length
+            ? "Transport for NSW's Trip Planner couldn't plan this trip just now. Plan it again in a moment."
+            : 'Transport for NSW found no public transport for this trip at this time.';
+      return { journeys, gap };
     },
     (error: unknown) => ({ journeys: [] as LiveTransitJourney[], gap: plannerGap(error) }),
   );
@@ -314,7 +343,7 @@ export async function gatherLiveTrip(deps: LiveTripDeps, input: LiveTripInput): 
         const drive = (await roadTime(deps, from, record.facility.location, 'drive')) ?? { ...estimateDrive(from, record.facility.location, at), source: 'estimate' as const };
         const transitAt = timeKind === 'arrive' ? at : at + (drive.minutes + PARKING_MINUTES) * 60_000;
         try {
-          const journeys = await planTransit(deps, record.facility.location, to, transitAt, timeKind, 'park_and_ride');
+          const { journeys } = await planTransit(deps, record.facility.location, to, transitAt, timeKind, 'park_and_ride');
           const journey = bestLiveJourney(journeys, timeKind, transitAt);
           return journey ? { record, drive, journey } : null;
         } catch {
@@ -354,7 +383,7 @@ export async function gatherLiveTrip(deps: LiveTripDeps, input: LiveTripInput): 
         const drive = (await roadTime(deps, from, station.location, 'drive')) ?? { ...estimateDrive(from, station.location, at), source: 'estimate' as const };
         const transitAt = timeKind === 'arrive' ? at : at + (drive.minutes + TAXI_MINUTES) * 60_000;
         try {
-          const journeys = await planTransit(deps, station.location, to, transitAt, timeKind, 'ride_to_station');
+          const { journeys } = await planTransit(deps, station.location, to, transitAt, timeKind, 'ride_to_station');
           const journey = bestLiveJourney(journeys, timeKind, transitAt);
           return journey ? { station, drive, journey } : null;
         } catch {
